@@ -49,12 +49,12 @@ function hermite(y0, y1, m0, m1, h, s) {
  * @param {ArrayLike<number>} T  температуры половины сечения, индекс i·Ny + j
  * @param {number} Nx  узлов по толщине
  * @param {number} Ny  узлов по полуширине
- * @param {ArrayLike<number>} depthMm  координаты по толщине (Nx)
- * @param {ArrayLike<number>} halfWidthMm  координаты по полуширине (Ny), от центра
+ * @param {ArrayLike<number>} xCoordinatesMm  координаты по толщине (Nx), мм
+ * @param {ArrayLike<number>} yCoordinatesMm  координаты по полуширине (Ny) от центра, мм
  * @returns {{X: Float64Array, Y: Float64Array, V: Float64Array, nc: number, nr: number}}
  *   X — ширина (−W…W), Y — глубина, V[r·nc + c]
  */
-export function buildSectionField(T, Nx, Ny, depthMm, halfWidthMm) {
+export function buildSectionField(T, Nx, Ny, xCoordinatesMm, yCoordinatesMm) {
     if (!T || Nx < 2 || Ny < 2 || T.length < Nx * Ny) return null;
 
     // Зеркальная полная ширина: −y[Ny−1] … −y[1], y[0] … y[Ny−1]
@@ -64,7 +64,7 @@ export function buildSectionField(T, Nx, Ny, depthMm, halfWidthMm) {
     for (let k = 0; k < nc0; k++) {
         const j = Math.abs(k - (Ny - 1));
         colSrc[k] = j;
-        X0[k] = k < Ny - 1 ? -halfWidthMm[j] : halfWidthMm[j];
+        X0[k] = k < Ny - 1 ? -yCoordinatesMm[j] : yCoordinatesMm[j];
     }
 
     const fc = Math.max(1, Math.min(MAX_REFINE, Math.floor(TARGET_COLUMNS / (nc0 - 1))));
@@ -81,7 +81,7 @@ export function buildSectionField(T, Nx, Ny, depthMm, halfWidthMm) {
     for (let r = 0; r < nr; r++) {
         const i = Math.min(Nx - 2, Math.floor(r / fr));
         const s = r / fr - i;
-        Y[r] = depthMm[i] + s * (depthMm[i + 1] - depthMm[i]);
+        Y[r] = xCoordinatesMm[i] + s * (xCoordinatesMm[i + 1] - xCoordinatesMm[i]);
     }
 
     // Сначала вдоль ширины в каждом исходном слое, затем вдоль толщины в каждом новом столбце
@@ -101,11 +101,11 @@ export function buildSectionField(T, Nx, Ny, depthMm, halfWidthMm) {
     const colY = new Float64Array(Nx);
     for (let c = 0; c < nc; c++) {
         for (let i = 0; i < Nx; i++) colY[i] = rowsRefined[i * nc + c];
-        pchipTangents(depthMm, colY, Nx, tangents);
+        pchipTangents(xCoordinatesMm, colY, Nx, tangents);
         for (let r = 0; r < nr; r++) {
             const i = Math.min(Nx - 2, Math.floor(r / fr));
             const sr = r / fr - i;
-            V[r * nc + c] = hermite(colY[i], colY[i + 1], tangents[i], tangents[i + 1], depthMm[i + 1] - depthMm[i], sr);
+            V[r * nc + c] = hermite(colY[i], colY[i + 1], tangents[i], tangents[i + 1], xCoordinatesMm[i + 1] - xCoordinatesMm[i], sr);
         }
     }
     return { X, Y, V, nc, nr };
@@ -398,33 +398,10 @@ export function buildIsobands(field, bands) {
     return result;
 }
 
-/**
- * Значение температуры на глубине depth (линейно между слоями) по полуширине
- * и полуширина, на которой она опускается ниже level при движении от центра.
- * @returns {number|null}  null — уже в центре ниже level; halfWidth — выше level по всей ширине
- */
-export function findHalfWidthAboveLevel(T, Nx, Ny, depthMm, halfWidthMm, depth, level) {
-    if (!T || Nx < 1 || Ny < 2 || !Number.isFinite(depth) || !Number.isFinite(level)) return null;
-    let i = 0;
-    while (i < Nx - 2 && depthMm[i + 1] < depth) i++;
-    const span = Nx > 1 ? depthMm[i + 1] - depthMm[i] : 0;
-    const s = Nx > 1 && span > 0 ? Math.max(0, Math.min(1, (depth - depthMm[i]) / span)) : 0;
-    const at = (j) => (Nx > 1 ? T[i * Ny + j] + s * (T[(i + 1) * Ny + j] - T[i * Ny + j]) : T[j]);
-
-    if (at(0) < level) return null;
-    for (let j = 0; j < Ny - 1; j++) {
-        const t1 = at(j), t2 = at(j + 1);
-        if (t1 >= level && t2 < level) {
-            return halfWidthMm[j] + ((t1 - level) / (t1 - t2)) * (halfWidthMm[j + 1] - halfWidthMm[j]);
-        }
-    }
-    return halfWidthMm[Ny - 1];
-}
-
 // Полуширина зоны, в которой ВСЯ толщина листа не холоднее level: по каждому сечению
 // поперёк ширины берётся самый холодный слой, граница — где он опускается ниже level
 // (линейная интерполяция между узлами). null — если даже в центре холоднее level.
-export function findFullThicknessHalfWidth(T, Nx, Ny, halfWidthMm, level) {
+export function findFullThicknessHalfWidth(T, Nx, Ny, yCoordinatesMm, level) {
     if (!T || Nx < 1 || Ny < 1 || !Number.isFinite(level)) return null;
     const colMin = (j) => {
         let m = Infinity;
@@ -439,9 +416,9 @@ export function findFullThicknessHalfWidth(T, Nx, Ny, halfWidthMm, level) {
     for (let j = 0; j < Ny - 1; j++) {
         const next = colMin(j + 1);
         if (prev >= level && next < level) {
-            return halfWidthMm[j] + ((prev - level) / (prev - next)) * (halfWidthMm[j + 1] - halfWidthMm[j]);
+            return yCoordinatesMm[j] + ((prev - level) / (prev - next)) * (yCoordinatesMm[j + 1] - yCoordinatesMm[j]);
         }
         prev = next;
     }
-    return halfWidthMm[Ny - 1];
+    return yCoordinatesMm[Ny - 1];
 }

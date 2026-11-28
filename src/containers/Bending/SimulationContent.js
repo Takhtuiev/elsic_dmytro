@@ -303,13 +303,17 @@ export default function SimulationContent({ value = {}, onChange }) {
                 </ConfigCard>
 
                 <ConfigCard title="Workpiece Geometry">
-                    <RowField
-                        label="Sheet half-width"
-                        value={widthHalfMm}
-                        onChange={(v) => updateValue(() => ({
-                            widthHalfMm: v === "" ? "" : Number(v)
-                        }))}
-                        unit="mm"
+                    {/* Ширина расчётной области считается сама (растёт, пока до края доходит боковое тепло);
+                        здесь только выбор модели: 2D по сечению или 1D по толщине */}
+                    <FormControlLabel
+                        control={
+                            <Switch
+                                size="small"
+                                checked={Number(widthHalfMm) === 0}
+                                onChange={(e) => updateValue(() => ({ widthHalfMm: e.target.checked ? 0 : 20 }))}
+                            />
+                        }
+                        label="1D model (through thickness only)"
                     />
                 </ConfigCard>
             </Box>

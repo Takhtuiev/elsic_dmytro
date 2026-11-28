@@ -35,16 +35,6 @@ const DECIMATE_POINTS_PER_PX = 1.5;      // прореживать, если г�
 const textWidth = (text, fontSize) => String(text).length * fontSize * CHAR_WIDTH;
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 
-// Штриховка заливки: { color, opacity, spacing, width, angle } → id узора (одинаковые — один узор)
-const hatchId = (h) => `hatch-${[h.color, h.opacity, h.spacing, h.width, h.angle].join("-").replace(/[^a-zA-Z0-9_-]/g, "")}`;
-const collectHatches = (...lists) => {
-    const map = new Map();
-    for (const list of lists) for (const it of list || []) {
-        if (it?.hatch) map.set(hatchId(it.hatch), { id: hatchId(it.hatch), spacing: 6, width: 1, angle: 45, opacity: 0.5, ...it.hatch });
-    }
-    return [...map.values()];
-};
-
 // Значение предела: как у делений, а если оно не «круглое» — на один знак точнее
 function formatExact(value, baseDecimals, step) {
     const close = Math.abs(Number(value.toFixed(baseDecimals)) - value) <= Math.max(step * 0.005, Math.abs(value) * 1e-9);
@@ -439,7 +429,7 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
             if (!(hi > lo)) return null;
             const a = ys(lo);
             const b = ys(hi);
-            return { key: `yr-${i}`, y: Math.min(a, b), h: Math.abs(a - b), color: r.color, opacity: isNum(r.opacity) ? r.opacity : RANGE_OPACITY, hatch: r.hatch || null };
+            return { key: `yr-${i}`, y: Math.min(a, b), h: Math.abs(a - b), color: r.color, opacity: isNum(r.opacity) ? r.opacity : RANGE_OPACITY };
         })
         .filter(r => r && r.h > 0);
     // Заливки: points — одно или несколько колец, разделённых null; одна заливка = один path
@@ -467,8 +457,7 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
                 key: polygon.key ?? `poly-${i}`,
                 d,
                 color: polygon.color || palette.success.main,
-                opacity: isNum(polygon.opacity) ? polygon.opacity : 0.15,
-                hatch: polygon.hatch || null
+                opacity: isNum(polygon.opacity) ? polygon.opacity : 0.15
             };
         })
         .filter(Boolean);
@@ -479,7 +468,6 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
         yTicks, xTicks, minorX, minorY, yLimitMarks, xLimitMarks, xLines, xLineNotes, yLineNotes,
         probe: chart.probe?.field ? chart.probe : null,
         yRanges, xRanges, xRangeNotes, fillPolygons, yUnitInCorner, legend: layoutLegend(legendItems, left, width - 4 - headerReserve),
-        hatches: collectHatches(yRanges, fillPolygons, legendItems),
         xUnitVisible: !xTicks.some(t => !t.hidden && plot.r - t.x < textWidth(t.text, TICK_FONT) / 2 + textWidth(units.x, TICK_FONT) + 4) &&
             !xLimitMarks.some(m => plot.r - m.labelX < textWidth(m.text, TICK_FONT) / 2 + textWidth(units.x, TICK_FONT) + 4)
     };
@@ -745,12 +733,6 @@ const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
                         <clipPath id={clipId}>
                             <rect x={model.plot.l} y={model.plot.t} width={model.plot.r - model.plot.l} height={model.plot.b - model.plot.t} />
                         </clipPath>
-                        {/* Штриховки зон (одна на каждый вид штриховки) */}
-                        {model.hatches.map(h => (
-                            <pattern key={h.id} id={`${clipId}-${h.id}`} patternUnits="userSpaceOnUse" width={h.spacing} height={h.spacing} patternTransform={`rotate(${h.angle})`}>
-                                <line x1={0} y1={0} x2={0} y2={h.spacing} stroke={h.color} strokeWidth={h.width} strokeOpacity={h.opacity} />
-                            </pattern>
-                        ))}
                     </defs>
 
                     {/* Фон области графика */}
@@ -762,10 +744,7 @@ const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
 
                     {/* Диапазоны */}
                     {model.yRanges.map(r => (
-                        <React.Fragment key={r.key}>
-                            <rect x={model.plot.l} y={r.y} width={model.plot.r - model.plot.l} height={r.h} fill={r.color} opacity={r.opacity} />
-                            {r.hatch && <rect x={model.plot.l} y={r.y} width={model.plot.r - model.plot.l} height={r.h} fill={`url(#${clipId}-${hatchId(r.hatch)})`} />}
-                        </React.Fragment>
+                        <rect key={r.key} x={model.plot.l} y={r.y} width={model.plot.r - model.plot.l} height={r.h} fill={r.color} opacity={r.opacity} />
                     ))}
                     {model.xRanges.map(r => (
                         <rect key={r.key} x={r.x} y={model.plot.t} width={r.w} height={model.plot.b - model.plot.t} fill={r.color} opacity={r.opacity} />
@@ -786,10 +765,7 @@ const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
                     {/* Заливки областей (изотермы) */}
                     <g clipPath={`url(#${clipId})`} pointerEvents="none">
                         {model.fillPolygons.map(p => (
-                            <React.Fragment key={p.key}>
-                                <path d={p.d} fill={p.color} fillOpacity={p.opacity} fillRule="nonzero" stroke="none" />
-                                {p.hatch && <path d={p.d} fill={`url(#${clipId}-${hatchId(p.hatch)})`} fillRule="nonzero" stroke="none" />}
-                            </React.Fragment>
+                            <path key={p.key} d={p.d} fill={p.color} fillOpacity={p.opacity} fillRule="nonzero" stroke="none" />
                         ))}
                     </g>
 
@@ -896,15 +872,8 @@ const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
                         <g fontSize={TICK_FONT} fill={axisColor}>
                             {model.legend.map((it, i) => (
                                 <g key={`lg-${i}`} transform={`translate(${it.x},4)`}>
-                                    {it.hatch ? (
-                                        <>
-                                            <rect width={8} height={8} rx={1.5} fill="none" stroke={it.stroke || it.color} strokeOpacity={0.9} strokeWidth={0.75} />
-                                            <rect x={0.5} y={0.5} width={7} height={7} rx={1} fill={`url(#${clipId}-${hatchId(it.hatch)})`} />
-                                        </>
-                                    ) : (
-                                        <rect width={8} height={8} rx={1.5} fill={it.color} fillOpacity={isNum(it.opacity) ? it.opacity : 1}
-                                            stroke={it.stroke || it.color} strokeOpacity={0.9} strokeWidth={0.75} />
-                                    )}
+                                    <rect width={8} height={8} rx={1.5} fill={it.color} fillOpacity={isNum(it.opacity) ? it.opacity : 1}
+                                        stroke={it.stroke || it.color} strokeOpacity={0.9} strokeWidth={0.75} />
                                     <text x={11} y={4} dominantBaseline="central">{it.label}</text>
                                 </g>
                             ))}

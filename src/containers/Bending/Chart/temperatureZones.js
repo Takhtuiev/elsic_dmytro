@@ -5,13 +5,12 @@
 // Границы берутся из материала:
 //   Tg (glassTransitionTemp) · T min (minFormingTemp) · T max (maxFormingTemp) · разложение (decompositionTemp)
 //
-// Как читать (два признака — цвет и характер заливки):
-//   ЦВЕТ — сторона шкалы:  синий — холодно, зелёный — норма, тёплый (жёлтый) — горячо, красный — опасно.
-//   ЗАЛИВКА — определённость:
-//     сплошная     — однозначное состояние: гнуть нельзя (синий), рабочее окно (зелёный), разложение (красный);
-//     штриховка    — «можно, но не оптимально»: недогрев (синяя) и перегрев (жёлтая).
-//   Штриховка — привычный в инженерной графике знак переходной / предупредительной области
-//   и не спорит с цветом: обе неоптимальные зоны различаются цветом, но одинаково «не сплошные».
+// Смысл цветов:
+//   синий   — холодно, гнуть нельзя (ниже Tg);
+//   зелёный — рабочее окно формования (T min…T max);
+//   красный — выше температуры разложения, деградация материала;
+//   между ними — промежуточные цвета (смесь соседних по оттенку), лёгкая заливка:
+//   можно, но режим не оптимальный (недогрев Tg…T min, перегрев T max…разложение).
 
 // Границы зон: ключ, поле материала, тон палитры MUI.
 // Цвет границы — цвет зоны, которую она ограничивает
@@ -24,8 +23,8 @@ export const TEMPERATURE_LEVELS = [
 
 
 // Зоны по возрастанию температуры; зона k лежит между границами k−1 и k (крайние — до ±∞).
-// tone / mix — цвет; opacity — плотность сплошной заливки;
-// hatch — штриховка поверх лёгкой подложки (opacity у hatch — плотность линий)
+// tone — цвет палитры; mix — промежуточный между двумя тонами (доля t ко второму);
+// opacity — плотность заливки
 export const TEMPERATURE_ZONES = [
     { key: "Solid Plastic", tone: "info", opacity: 0.13 },
     { key: "High Elastic", mix: ["info", "success", 0.6], opacity: 0.06},
@@ -33,9 +32,6 @@ export const TEMPERATURE_ZONES = [
     { key: "High Temperature", mix: ["success", "error", 0.6], opacity: 0.07},
     { key: "Decomposition Risk", tone: "error", opacity: 0.17 },
 ];
-
-// Штриховка: шаг и толщина линий в пикселях экрана, наклон 45°
-export const HATCH = { spacing: 7, width: 1, angle: 45 };
 
 // --- цвета ------------------------------------------------------------------------
 
@@ -88,19 +84,11 @@ const zoneColor = (z, colors) => (z.mix
     ? mixColor(toneColor(z.mix[0], colors), toneColor(z.mix[1], colors), z.mix[2])
     : toneColor(z.tone, colors));
 
-/**
- * Заливка зоны: { color, opacity, hatch? } — hatch: { color, opacity, spacing, width, angle }.
- * colors — extractThemeColors(theme.palette)
- */
+// Цвет и плотность заливки зоны; colors — extractThemeColors(theme.palette)
 export const temperatureZoneStyle = (key, colors) => {
     const z = zoneDef(key);
     if (!z) return { color: colors?.successMain, opacity: 0.15 };
-    const color = zoneColor(z, colors);
-    return {
-        color,
-        opacity: z.opacity,
-        ...(z.hatch ? { hatch: { ...HATCH, color, ...z.hatch } } : {}),
-    };
+    return { color: zoneColor(z, colors), opacity: z.opacity };
 };
 
 // Цвет линии-границы (изотермы и пределы на осях)
@@ -141,16 +129,10 @@ export const temperatureZoneLabel = ({ lo, hi }) => (
             : `${deg(lo)}–${deg(hi)}`
 );
 
-// Элемент легенды: маркер плотнее заливки, чтобы читался; у штрихованной зоны — штриховка
+// Элемент легенды (маркер чуть плотнее заливки, чтобы читался)
 export const temperatureZoneLegendItem = (zone, colors) => {
-    const { color, opacity, hatch } = temperatureZoneStyle(zone.key, colors);
-    return {
-        label: temperatureZoneLabel(zone),
-        color,
-        opacity: Math.min(1, opacity * 2.2),
-        stroke: color,
-        ...(hatch ? { hatch: { ...hatch, spacing: 3, opacity: Math.min(1, hatch.opacity * 1.3) } } : {}),
-    };
+    const { color, opacity } = temperatureZoneStyle(zone.key, colors);
+    return { label: temperatureZoneLabel(zone), color, opacity: Math.min(1, opacity * 2.2), stroke: color };
 };
 
 /**

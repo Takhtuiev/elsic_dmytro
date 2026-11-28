@@ -128,8 +128,16 @@ function shelfCandidates(d) {
     const outside = length / 2 + (arrowsInside ? 0 : 1.6 * arrowL) + textGap * 2 + w / 2;
     shifts.push({ t: outside, cost: COST.textOutside }, { t: -outside, cost: COST.textOutside });
 
+    // Текст всегда стоит низом к размерной линии (над ней в системе чтения текста).
+    // «Верх» текста — нормаль слева от направления чтения u; если наружная нормаль n
+    // смотрит в «низ» текста, текст встаёт между размерной линией и деталью,
+    // а сама линия отодвигается на высоту текста
+    const up = { x: u.y, y: -u.x };
+    const textBelowLine = up.x * n.x + up.y * n.y < 0;
+
     const offsets = [1.3, 2.3, 3.4, 4.6].map((k) => k * fontSize);
-    offsets.forEach((D, k) => {
+    offsets.forEach((D0, k) => {
+        const D = textBelowLine ? D0 + h + textGap : D0;
         const a0 = add(p0, n, D);
         const a1 = add(p1, n, D);
         const ext0 = [add(p0, n, extGap), add(p0, n, D + extOver)];
@@ -147,7 +155,7 @@ function shelfCandidates(d) {
                 if (sh.t > 0) lineEnd = add(a1, u, sh.t - length / 2 + w / 2);
                 else lineStart = add(a0, u, sh.t + length / 2 - w / 2);
             }
-            const text = add(add(mid, n, D + textGap + h / 2), u, sh.t);
+            const text = add(add(mid, n, textBelowLine ? D - textGap - h / 2 : D + textGap + h / 2), u, sh.t);
             out.push({
                 x: text.x,
                 y: text.y,

@@ -1,7 +1,4 @@
-import {
-    snapGridDensityX,
-    snapGridDensityY
-} from "./heating2DModel";
+import { snapGridDensityX } from "./heating2DModel";
 
 // ============================================================================
 // ЗАДАЧИ ОПТИМИЗАЦИИ
@@ -86,13 +83,16 @@ export const GRID_LOAD_TASK = defineTask({
             path: "simulation.accuracyMode.gridDensityX",
             unit: "/mm⁰·⁶⁴",
             // Ниже минимума модели (5 интервалов) все значения дают одну и ту же сетку
-            range: (bp) => modelGridRange(snapGridDensityX, Number(bp.thicknessMm), 3.5, 25)
+            range: (bp) => modelGridRange(snapGridDensityX, Number(bp.thicknessMm), 2.4, 17.3)
         },
         gridDensityY: {
             label: "Grid density Y",
             path: "simulation.accuracyMode.gridDensityY",
-            unit: "/mm⁰·³⁴",
-            range: (bp) => modelGridRange(snapGridDensityY, Number(bp.simulation?.widthHalfMm), 5, 25)
+            // Интервалов на мм зоны нагрева; ширина области считается сама
+            unit: "/mm",
+            min: 0.7,
+            max: 5,
+            step: 0.01
         },
         tempStepK: {
             label: "Temperature step",
@@ -123,7 +123,9 @@ export const GRID_LOAD_TASK = defineTask({
             // 0.001: варианты сетки у предела нагрузки отличаются по ошибке на тысячные доли —
             // при 0.005 поиск останавливался, считая такие улучшения несущественными
             resolution: 0.001,
-            max: 0.5
+            // Оценка ошибки сетки теперь близка к реальной ошибке температуры (К), а не завышена в 1.6–2 раза:
+            // 0.3 даёт ту же реальную точность, что прежние 0.5
+            max: 0.3
         }
     },
 
