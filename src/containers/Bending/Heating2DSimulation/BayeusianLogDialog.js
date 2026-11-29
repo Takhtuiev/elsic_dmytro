@@ -152,6 +152,17 @@ function formatBound(min, max, resolution) {
     return "—";
 }
 
+function formatParamRange(name, cfg, taskParameters) {
+    if (!cfg) return "";
+    const hasMin = Number.isFinite(cfg.min);
+    const hasMax = Number.isFinite(cfg.max);
+    const f = (v) => formatParamValue(name, v, taskParameters);
+    if (hasMin && hasMax) return `(${f(cfg.min)} – ${f(cfg.max)})`;
+    if (hasMax) return `(≤ ${f(cfg.max)})`;
+    if (hasMin) return `(≥ ${f(cfg.min)})`;
+    return "";
+}
+
 // Подписи осей — коротко, чтобы помещались
 function axisText(value) {
     const abs = Math.abs(value);
@@ -473,17 +484,26 @@ const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, best
                     {bestLog?.candidateParams && (
                         <Box sx={{ mt: 1, pt: 0.75, borderTop: `1px solid ${C.border}` }}>
                             <Typography sx={{ ...headTitleSx, color: C.textMute, mb: 0.25 }}>Parameters</Typography>
-                            {Object.entries(bestLog.candidateParams).map(([name, value]) => {
-                                const cfg = task?.parameters?.[name];
-                                return (
-                                    <KV
-                                        key={name}
-                                        label={cfg?.label || name}
-                                        value={`${formatParamValue(name, value, task?.parameters)}${cfg?.unit ? `${NBSP}${cfg.unit}` : ""}`}
-                                        strong
-                                    />
-                                );
-                            })}
+                            <Box sx={{ display: "grid", gridTemplateColumns: "auto minmax(0, 1fr) auto", columnGap: 1.25, rowGap: "2px", alignItems: "baseline" }}>
+                                {Object.entries(bestLog.candidateParams).map(([name, value]) => {
+                                    const cfg = task?.parameters?.[name];
+                                    const rangeText = formatParamRange(name, cfg, task?.parameters);
+                                    return (
+                                        <React.Fragment key={name}>
+                                            <Typography component="span" sx={{ color: C.textDim, fontSize: FS.sm }}>
+                                                {cfg?.label || name}
+                                            </Typography>
+                                            <Typography component="span" sx={{ ...NUM, color: C.text, fontSize: FS.sm, fontWeight: 700, textAlign: "right", overflowWrap: "anywhere" }}>
+                                                {formatParamValue(name, value, task?.parameters)}
+                                                {cfg?.unit ? `${NBSP}${cfg.unit}` : ""}
+                                            </Typography>
+                                            <Typography component="span" sx={{ ...NUM, color: C.textMute, fontSize: FS.xs, whiteSpace: "nowrap" }}>
+                                                {rangeText}
+                                            </Typography>
+                                        </React.Fragment>
+                                    );
+                                })}
+                            </Box>
                         </Box>
                     )}
 

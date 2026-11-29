@@ -15,7 +15,7 @@ import {
     splitSegments,
     valueAtX
 } from "./chartMath";
-import { placeLabels, spreadAlongAxis } from "./labelPlacement";
+import { placeAxisMarks, placeLabels } from "./labelPlacement";
 
 // ============================================================================
 // Оформление
@@ -164,9 +164,17 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
     );
 
     const fmtYExact = (v) => formatExact(v, yDecimals, yTickInfo.step);
+    const yTickValues = [...yTickInfo.ticks];
+    for (const edge of [yMinV, yMaxV]) {
+        if (Number.isFinite(edge) && !yTickValues.some(v => Math.abs(v - edge) < 1e-9)) {
+            yTickValues.push(edge);
+        }
+    }
+    yTickValues.sort((a, b) => a - b);
+
     const leftLabelChars = Math.max(
         1,
-        ...yTickInfo.ticks.map(t => fmtY(t).length + units.y.length + (units.y.length > 1 ? 1 : 0)),
+        ...yTickValues.map(t => fmtYExact(t).length + units.y.length + (units.y.length > 1 ? 1 : 0)),
         ...yLimits.map(l => fmtYExact(l.value).length)
     );
     const left = Math.round(Math.max(24, textWidth("0".repeat(leftLabelChars), TICK_FONT) + 9));
@@ -311,67 +319,119 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
         }
     }
 
-    // Подписи концов кривых справа, разведённые по вертикали
+    // Подписи концов кривых справа, разведённые по вертикали с лимитом сдвига
     for (let i = endCandidates.length - 1; i >= 0; i--) {
         const a = endCandidates[i];
         if (endCandidates.some((b, j) => j < i && fmtValue(b.point[1]) === fmtValue(a.point[1]) && Math.abs(ys(b.point[1]) - ys(a.point[1])) < 6)) endCandidates.splice(i, 1);
     }
-    const endYs = spreadAlongAxis(endCandidates.map(c => ys(c.point[1])), VALUE_FONT + 2, plot.t + 4, plot.b - 2);
-    const endLabels = endCandidates.map((c, i) => ({
-        key: `end-${c.graph.index}`,
-        x: plot.r + 5,
-        y: endYs[i],
-        anchorY: ys(c.point[1]),
-        text: fmtValue(c.point[1]),
-        color: c.graph.color,
-        opacity: c.graph.opacity
-    }));
+    const endLabels = placeAxisMarks(
+        endCandidates.map((c, i) => ({
+            key: `end-${c.graph.index}`,
+            pos: ys(c.point[1]),
+            size: VALUE_FONT + 2,
+            priority: endCandidates.length - i,
+            anchorY: ys(c.point[1]),
+            text: fmtValue(c.point[1]),
+            color: c.graph.color,
+            opacity: c.graph.opacity
+        })),
+        { lo: plot.t + 4, hi: plot.b - 2, gap: 2, maxShift: 36 }
+    ).map((m) => ({ ...m, x: plot.r + 5, y: m.labelPos }));
 
     // --- Пределы и подписи осей ---
-    const yLimitPx = yLimits.map(l => ys(l.value));
-    const yLimitLabelYs = spreadAlongAxis(yLimitPx, AXIS_LABEL_GAP, plot.t, plot.b);
-    const yLimitMarks = yLimits.map((l, i) => ({
-        value: l.value,
-        y: yLimitPx[i],
-        labelY: yLimitLabelYs[i],
-        color: l.color || palette.text.secondary,
-        text: fmtYExact(l.value)
-    }));
-    const yTicks = yTickInfo.ticks.map(v => {
+    const yLimitMarks = placeAxisMarks(
+        yLimits.map((l, i) => ({
+            value: l.value,
+            y: ys(l.value),
+            pos: ys(l.value),
+            size: TICK_FONT + 2,
+            priority: l.priority ?? (yLimits.length - i),
+            color: l.color || palette.text.secondary,
+            text: fmtYExact(l.value)
+        })),
+        { lo: plot.t, hi: plot.b, gap: 2, maxShift: 16 }
+    ).map((m) => ({ ...m, labelY: m.labelPos }));
+
+    const yTicks = yTickValues.map(v => {
         const y = ys(v);
-        const hidden = yLimitMarks.some(m => Math.abs(m.labelY - y) < AXIS_LABEL_GAP);
-        return { value: v, y, text: fmtY(v), hidden, isLimit: yLimits.some(l => Math.abs(l.value - v) < 1e-9) };
+        const isEdge = Math.abs(v - yMinV) < 1e-9 || Math.abs(v - yMaxV) < 1e-9;
+        const overlapsLimit = yLimitMarks.some(m => Math.abs(m.labelY - y) < AXIS_LABEL_GAP);
+        const overlapsEdge = !isEdge && (
+            Math.abs(y - plot.t) < AXIS_LABEL_GAP ||
+            Math.abs(y - plot.b) < AXIS_LABEL_GAP
+        );
+        return {
+            value: v,
+            y,
+            text: isEdge ? fmtYExact(v) : fmtY(v),
+            hidden: overlapsLimit || overlapsEdge,
+            isLimit: isEdge || yLimits.some(l => Math.abs(l.value - v) < 1e-9)
+        };
     });
 
-    // Единица оси значений — у верхней подписи деления (или в углу, если её там нет)
+    // Единица оси значений — у верхней подписи деления (или в углу, если верх не занят)
     {
         const topTick = yTicks.filter(t => !t.hidden).sort((a, b) => a.y - b.y)[0];
         if (topTick && topTick.y - plot.t < 12) topTick.text += units.y.length > 1 ? ` ${units.y}` : units.y;
     }
-    const yUnitInCorner = !yTicks.some(t => !t.hidden && t.y - plot.t < 12);
+    const yUnitInCorner = !yTicks.some(t => !t.hidden && t.y - plot.t < 12)
+        && !yLimitMarks.some(m => m.labelY - plot.t < 12);
 
     const xLines = (xAxis.lines || [])
         .filter(l => isNum(l?.value) && l.value >= xMinV - 1e-9 && l.value <= xMaxV + 1e-9)
         .map(l => ({ ...l, x: xs(l.value) }));
-    const xTickXs = xTickInfo.ticks.map(v => xs(v));
-    // Значение на оси подписываем только у «значимых» линий, не совпадающих с делением
-    const xLimitMarks = xLines
+
+    const xTickValues = [...xTickInfo.ticks];
+    for (const edge of [xMinV, xMaxV]) {
+        if (Number.isFinite(edge) && !xTickValues.some(v => Math.abs(v - edge) < 1e-9)) {
+            xTickValues.push(edge);
+        }
+    }
+    xTickValues.sort((a, b) => a - b);
+    const xTickXs = xTickValues.map(v => xs(v));
+
+    const leftEdgeText = formatExact(xd0, xDecimals, xTickInfo.step);
+    const rightEdgeText = formatExact(xd1, xDecimals, xTickInfo.step);
+    const leftEdgeHalfW = textWidth(leftEdgeText, TICK_FONT) / 2;
+    const rightEdgeHalfW = textWidth(rightEdgeText, TICK_FONT) / 2;
+
+    // Подписи всех значимых линий имеют приоритет над делениями шкалы
+    const rawXLimits = xLines
         .filter(l => l.axisMark !== false)
-        .filter(l => Math.abs(l.value - xMinV) > 1e-9 && Math.abs(l.value - xMaxV) > 1e-9)
-        .filter(l => !xTickXs.some(tx => Math.abs(tx - l.x) < 1))
-        .map(l => ({ value: l.value, x: l.x, color: l.color || palette.text.secondary, text: formatExact(l.value, xDecimals, xTickInfo.step) }));
-    const xLimitLabelXs = spreadAlongAxis(
-        xLimitMarks.map(m => m.x),
-        AXIS_LABEL_GAP * 3,
-        plot.l,
-        plot.r
-    );
-    xLimitMarks.forEach((m, i) => { m.labelX = xLimitLabelXs[i]; });
-    const xTicks = xTickInfo.ticks.map((v, i) => {
+        .map((l, i) => {
+            const text = formatExact(l.value, xDecimals, xTickInfo.step);
+            return {
+                value: l.value,
+                x: l.x,
+                pos: l.x,
+                size: textWidth(text, TICK_FONT),
+                priority: l.priority ?? (100 - i),
+                color: l.color || palette.text.secondary,
+                text
+            };
+        });
+
+    const xLimitMarks = placeAxisMarks(rawXLimits, {
+        lo: plot.l,
+        hi: plot.r,
+        gap: 6,
+        maxShift: 22,
+        centerPos: xs(0)
+    }).map((m) => ({ ...m, labelX: m.labelPos }));
+
+    const xTicks = xTickValues.map((v, i) => {
         const x = xTickXs[i];
-        const hidden = xLimitMarks.some(m => Math.abs(m.labelX - x) < textWidth(m.text, TICK_FONT) / 2 + textWidth(fmtX(v), TICK_FONT) / 2 + 4);
-        return { value: v, x, text: fmtX(v), hidden };
+        const isEdge = Math.abs(v - xMinV) < 1e-9 || Math.abs(v - xMaxV) < 1e-9;
+        const text = isEdge ? formatExact(v, xDecimals, xTickInfo.step) : fmtX(v);
+        const halfW = textWidth(text, TICK_FONT) / 2;
+        const overlapsLimit = xLimitMarks.some(m => Math.abs(m.labelX - x) < m.size / 2 + halfW + 4);
+        const overlapsEdge = !isEdge && (
+            Math.abs(x - plot.l) < leftEdgeHalfW + halfW + 4 ||
+            Math.abs(x - plot.r) < rightEdgeHalfW + halfW + 4
+        );
+        return { value: v, x, text, hidden: overlapsLimit || overlapsEdge };
     });
+
     // Текстовые пометки на вертикальных линиях («Центр», «Гибочная зона…»)
     const xLineNotes = xLines.filter(l => l.label).map((l, i) => ({
         key: `xnote-${i}`,
@@ -469,7 +529,7 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
         probe: chart.probe?.field ? chart.probe : null,
         yRanges, xRanges, xRangeNotes, fillPolygons, yUnitInCorner, legend: layoutLegend(legendItems, left, width - 4 - headerReserve),
         xUnitVisible: !xTicks.some(t => !t.hidden && plot.r - t.x < textWidth(t.text, TICK_FONT) / 2 + textWidth(units.x, TICK_FONT) + 4) &&
-            !xLimitMarks.some(m => plot.r - m.labelX < textWidth(m.text, TICK_FONT) / 2 + textWidth(units.x, TICK_FONT) + 4)
+            !xLimitMarks.some(m => plot.r - m.labelX < m.size / 2 + textWidth(units.x, TICK_FONT) + 4)
     };
 }
 
@@ -815,7 +875,7 @@ const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
                             <text key={`ylt-${i}`} x={model.plot.l - 4} y={m.labelY} textAnchor="end" dominantBaseline="central" fill={m.color}>{m.text}</text>
                         ))}
                         {model.xLimitMarks.map((m, i) => (
-                            <text key={`xlt-${i}`} x={m.labelX} y={model.plot.b + 4} textAnchor="middle" dominantBaseline="hanging" fill={m.color}>{m.text}</text>
+                            <text key={`xlt-${i}`} x={m.labelX} y={m.labelY ?? model.plot.b + 4} textAnchor="middle" dominantBaseline="hanging" fill={m.color}>{m.text}</text>
                         ))}
                     </g>
                     {model.yUnitInCorner && (

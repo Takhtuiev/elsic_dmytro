@@ -444,33 +444,115 @@ export function placeLabels({ labels, curves, markers, plot, obstacles = [] }) {
     return result;
 }
 
-// Разведение подписей вдоль оси (метки пределов, подписи концов кривых): не ближе minGap,
-// внутри [lo, hi]. Сохраняет порядок; возвращает новые координаты.
-export function spreadAlongAxis(positions, minGap, lo, hi) {
-    const items = positions.map((v, i) => ({ v, i })).sort((a, b) => a.v - b.v);
-    const out = items.map(it => it.v);
-    for (let iter = 0; iter < 8; iter++) {
-        let moved = false;
-        for (let k = 1; k < out.length; k++) {
-            const overlap = out[k - 1] + minGap - out[k];
-            if (overlap > 0.01) {
-                out[k - 1] -= overlap / 2;
-                out[k] += overlap / 2;
-                moved = true;
+// Размещение подписей вдоль оси с учётом размера текста, лимита сдвига и симметрии от centerPos (координаты 0).
+export function placeAxisMarks(items, { lo, hi, gap = 4, maxShift = 18, centerPos = null } = {}) {
+    if (!items.length || !(hi > lo)) return [];
+
+    const hasCenter = Number.isFinite(centerPos) && centerPos >= lo && centerPos <= hi;
+
+    // 1. Расстановка от нуля наружу (влево и вправо независимо)
+    const solveFromCenter = (sorted) => {
+        const res = new Float64Array(sorted.length);
+        let centerIdx = -1;
+        for (let i = 0; i < sorted.length; i++) {
+            if (Math.abs(sorted[i].pos - centerPos) < 0.5) {
+                centerIdx = i;
+                res[i] = centerPos;
+                break;
             }
         }
-        if (out.length) {
-            if (out[0] < lo) { const s = lo - out[0]; for (let k = 0; k < out.length; k++) out[k] += s; moved = true; }
-            const last = out.length - 1;
-            if (out[last] > hi) {
-                out[last] = hi;
-                for (let k = last - 1; k >= 0; k--) out[k] = Math.min(out[k], out[k + 1] - minGap);
+
+        // Правая ветка: от 0 вправо
+        let rightCursor = centerIdx >= 0
+            ? centerPos + sorted[centerIdx].half + gap
+            : centerPos + gap / 2;
+        for (let i = 0; i < sorted.length; i++) {
+            if (i === centerIdx || sorted[i].pos < centerPos) continue;
+            const p = Math.max(sorted[i].pos, rightCursor + sorted[i].half);
+            res[i] = p;
+            rightCursor = p + sorted[i].half + gap;
+        }
+
+        // Левая ветка: от 0 влево
+        let leftCursor = centerIdx >= 0
+            ? centerPos - sorted[centerIdx].half - gap
+            : centerPos - gap / 2;
+        for (let i = sorted.length - 1; i >= 0; i--) {
+            if (i === centerIdx || sorted[i].pos > centerPos) continue;
+            const p = Math.min(sorted[i].pos, leftCursor - sorted[i].half);
+            res[i] = p;
+            leftCursor = p - sorted[i].half - gap;
+        }
+
+        return Array.from(res);
+    };
+
+    // 2. Обычная расстановка (для осей без центра симметрии, например оси Y)
+    const solveLinear = (sorted) => {
+        const xs = sorted.map((it) => Math.max(lo + it.half, Math.min(hi - it.half, it.pos)));
+        for (let iter = 0; iter < 12; iter++) {
+            let moved = false;
+            for (let k = 1; k < xs.length; k++) {
+                const need = sorted[k - 1].half + sorted[k].half + gap;
+                const overlap = xs[k - 1] + need - xs[k];
+                if (overlap > 0.05) {
+                    xs[k - 1] -= overlap / 2;
+                    xs[k] += overlap / 2;
+                    moved = true;
+                }
+            }
+            if (xs[0] < lo + sorted[0].half) {
+                const shift = lo + sorted[0].half - xs[0];
+                for (let k = 0; k < xs.length; k++) xs[k] += shift;
                 moved = true;
             }
+            const last = xs.length - 1;
+            if (xs[last] > hi - sorted[last].half) {
+                xs[last] = hi - sorted[last].half;
+                for (let k = last - 1; k >= 0; k--) {
+                    const need = sorted[k].half + sorted[k + 1].half + gap;
+                    xs[k] = Math.min(xs[k], xs[k + 1] - need);
+                }
+                moved = true;
+            }
+            if (!moved) break;
         }
-        if (!moved) break;
+        return xs;
+    };
+
+    const solve = hasCenter ? solveFromCenter : solveLinear;
+
+    const isValidLayout = (sorted, xs) =>
+        sorted.every((it, k) =>
+            xs[k] >= lo + it.half - 0.1 &&
+            xs[k] <= hi - it.half + 0.1 &&
+            Math.abs(xs[k] - it.pos) <= maxShift + 0.1
+        );
+
+    // Сортируем по приоритету, а при равном приоритете — от центра (0) к краям
+    const candidates = items
+        .map((item, idx) => ({ ...item, idx, half: item.size / 2 }))
+        .filter((it) => it.pos >= lo - 1 && it.pos <= hi + 1 && it.size <= hi - lo)
+        .sort((a, b) =>
+            (b.priority || 0) - (a.priority || 0) ||
+            (hasCenter ? Math.abs(a.pos - centerPos) - Math.abs(b.pos - centerPos) : 0) ||
+            a.idx - b.idx
+        );
+
+    let accepted = [];
+    let acceptedPositions = [];
+
+    for (const cand of candidates) {
+        const trial = [...accepted, cand].sort((a, b) => a.pos - b.pos);
+        const totalSize = trial.reduce((sum, it) => sum + it.size, 0) + gap * (trial.length - 1);
+        if (totalSize > hi - lo) continue;
+
+        const xs = solve(trial);
+        if (isValidLayout(trial, xs)) {
+            accepted = trial;
+            acceptedPositions = xs;
+        }
     }
-    const result = new Array(positions.length);
-    items.forEach((it, k) => { result[it.i] = out[k]; });
-    return result;
+
+    return accepted.map((it, k) => ({ ...it, labelPos: acceptedPositions[k] }));
 }

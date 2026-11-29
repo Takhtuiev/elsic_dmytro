@@ -5,6 +5,7 @@ import {
     temperatureZoneLegendItem,
     temperatureZoneStyle
 } from "./temperatureZones";
+import { niceStep } from "./chartMath";
 import {
     chartDataCH1,
     chartDataCH2, chartDataCH3, chartDataCH4,
@@ -38,21 +39,11 @@ export const getLayerColors = (colors) => ({
 // Ось температуры материала: зоны и границы — единая схема из temperatureZones.js
 export const createTemperatureYAxis = (material, colors) => temperatureAxis(material, colors);
 
-const createHorizontalXAxis = (width, colors) => {
-    const lines = [{ value: 0, color: colors.textSecondary }];
-
-    if (width > 0) {
-        const maxVal = width / 2;
-        for (let val = 5; val <= maxVal; val += 5) {
-            lines.push(
-                { value: val, color: alpha(colors.divider, 0.25) },
-                { value: -val, color: alpha(colors.divider, 0.25) }
-            );
-        }
-    }
-
-    return { unit: "mm", lines, ranges: [] };
-};
+const createHorizontalXAxis = (width, colors) => ({
+    unit: "mm",
+    lines: width > 0 ? [{ value: 0, color: colors.textSecondary, priority: 20 }] : [],
+    ranges: []
+});
 
 const fmtMm = (v) => (Math.round(v * 10) / 10).toFixed(1);
 
@@ -121,17 +112,9 @@ const createContoursAxes = (width, contourGraphsRaw, lastXCoord, matKFactor, col
         }
     }
     const maxXRaw = Number.isFinite(maxAbsX) ? maxAbsX : width > 0 ? width / 2 : 15;
-    const roundedXMax = Math.ceil(maxXRaw / 5) * 5;
-
-    const xLines = [{ value: 0, color: colors.textSecondary }];
-    if (width > 0) {
-        for (let val = 5; val <= roundedXMax; val += 5) {
-            xLines.push(
-                { value: val, color: alpha(colors.divider, 0.25) },
-                { value: -val, color: alpha(colors.divider, 0.25) }
-            );
-        }
-    }
+    const step = niceStep(maxXRaw * 2, 8);
+    const roundedXMax = Math.ceil(maxXRaw / step) * step;
+    const xLines = [{ value: 0, color: colors.textSecondary, priority: 20 }];
 
     return {
         x: { unit: "mm", min: -roundedXMax, max: roundedXMax, lines: xLines, ranges: [] },
