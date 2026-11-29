@@ -650,14 +650,11 @@ export function BayeusianLogDialog({ open, onClose, parentState, setParentState 
     // --- Исходные данные задачи ---
     const baseParams = useMemo(() => {
         const thicknessMm = Number(parentState.geometry?.thickness) || 0;
-        const widthHalfMm = parentState.simulation?.widthHalfMm !== undefined
-            ? parentState.simulation.widthHalfMm
-            : ((Number(parentState.geometry?.width) || 0) / 2 || 20);
         return {
             thicknessMm,
             material: parentState.material,
             machine: parentState.machine,
-            simulation: { ...parentState.simulation, widthHalfMm }
+            simulation: { ...parentState.simulation }
         };
     }, [parentState.geometry, parentState.material, parentState.machine, parentState.simulation]);
 
@@ -794,10 +791,11 @@ export function BayeusianLogDialog({ open, onClose, parentState, setParentState 
         setTimer({ startedAt: performance.now(), baseSeconds: 0 });
         appendLog({ type: "info", stepMode: "SYSTEM", text: `Started: ${activeTask.label}` });
 
-        const widthHalfMm = baseParams.simulation.widthHalfMm;
+        // В режиме 1D сетки по ширине нет — её плотность не подбирается
+        const oneDimensional = baseParams.simulation.oneDimensional === true;
         const paramOverrides = Object.fromEntries(
             Object.entries(activeTask.parameters)
-                .filter(([key]) => !(widthHalfMm === 0 && key === "gridDensityY"))
+                .filter(([key]) => !(oneDimensional && key === "gridDensityY"))
                 .map(([key, { label, path, unit, min, max, step }]) => [key, { label, path, unit, min, max, step }])
         );
         workerRef.current.postMessage({

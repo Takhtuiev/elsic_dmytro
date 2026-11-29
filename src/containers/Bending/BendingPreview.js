@@ -142,12 +142,19 @@ const SolverLine = React.memo(({ metrics }) => {
         isNum(iterations?.totalTimeSteps) && ["Steps", `${iterations.totalTimeSteps}${iterations.rejectedTimeSteps > 0 ? ` (${iterations.rejectedTimeSteps} rej.)` : ""}`],
         isNum(iterations?.totalPicardIterations) && ["Picard", String(iterations.totalPicardIterations)],
         loadText && ["Load", `${loadText} pts`],
-        isNum(accuracy?.totalErrorScore) && ["Error score", accuracy.totalErrorScore.toFixed(3)]
+        isNum(accuracy?.totalErrorScore) && ["Error", `${accuracy.totalErrorScore.toFixed(3)} K`],
+        // та же ошибка в единицах результата
+        isNum(accuracy?.heatingTimeErrorS) && ["Heating time error", `±${Math.abs(accuracy.heatingTimeErrorS).toFixed(2)} s`],
+        isNum(accuracy?.bendingZoneBoundaryErrorMm) && accuracy.bendingZoneBoundaryErrorMm > 0 &&
+            ["Zone edge error", `±${accuracy.bendingZoneBoundaryErrorMm.toFixed(2)} mm`]
     ].filter(Boolean);
 
     const details = accuracy && [
         isNum(accuracy.timeIntegrationErrorC) && `time ${accuracy.timeIntegrationErrorC.toFixed(3)}`,
-        isNum(accuracy.spatialGridErrorC) && `grid ${accuracy.spatialGridErrorC.toFixed(3)}`,
+        isNum(accuracy.spatialGridErrorC) && `grid ${accuracy.spatialGridErrorC.toFixed(3)}` +
+            (isNum(accuracy.spatialGridErrorXC) && isNum(accuracy.spatialGridErrorYC)
+                ? ` (thickness ${accuracy.spatialGridErrorXC.toFixed(3)}, width ${accuracy.spatialGridErrorYC.toFixed(3)})`
+                : ""),
         isNum(accuracy.picardConvergenceErrorC) && `Picard ${Math.abs(accuracy.picardConvergenceErrorC).toFixed(3)}`,
         isNum(accuracy.linearResidual) && `residual ${accuracy.linearResidual.toExponential(1)}`
     ].filter(Boolean).join(" · ");
@@ -187,7 +194,7 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
     const [containerSize, setContainerSize] = useState({ width: 800, height: 420 });
 
     const simulationUi = simulation?.ui ?? profile?.simulation?.ui ?? {};
-    const hasWidthField = Number(simulation?.widthHalfMm) !== 0;
+    const hasWidthField = simulation?.oneDimensional !== true;
     const showVerticalSlice = simulationUi.showVerticalSlice ?? true;
     const showHorizontalWidth = Boolean(simulationUi.showHorizontalWidth) && hasWidthField;
     const showTimeDynamics = Boolean(simulationUi.showTimeDynamics);

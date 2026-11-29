@@ -399,8 +399,10 @@ export function buildIsobands(field, bands) {
 }
 
 // Полуширина зоны, в которой ВСЯ толщина листа не холоднее level: по каждому сечению
-// поперёк ширины берётся самый холодный слой, граница — где он опускается ниже level
-// (линейная интерполяция между узлами). null — если даже в центре холоднее level.
+// поперёк ширины берётся самый холодный слой, граница — где он опускается ниже level.
+// Между сечениями — кубическая интерполяция Лагранжа через 4 сечения вокруг границы (с зеркалом
+// через ось y = 0): линейная давала ошибку положения границы того же порядка, что и сетка расчёта.
+// Так же границу ищет оценка ошибки в модели. null — если даже в центре холоднее level.
 export function findFullThicknessHalfWidth(T, Nx, Ny, yCoordinatesMm, level) {
     if (!T || Nx < 1 || Ny < 1 || !Number.isFinite(level)) return null;
     const colMin = (j) => {
@@ -411,14 +413,36 @@ export function findFullThicknessHalfWidth(T, Nx, Ny, yCoordinatesMm, level) {
         }
         return m;
     };
+    const y = yCoordinatesMm;
     if (colMin(0) < level) return null;
-    let prev = colMin(0);
     for (let j = 0; j < Ny - 1; j++) {
-        const next = colMin(j + 1);
-        if (prev >= level && next < level) {
-            return yCoordinatesMm[j] + ((prev - level) / (prev - next)) * (yCoordinatesMm[j + 1] - yCoordinatesMm[j]);
+        const a = colMin(j), b = colMin(j + 1);
+        if (!(a >= level && b < level)) continue;
+        if (Ny < 4) return y[j] + ((a - level) / (a - b)) * (y[j + 1] - y[j]);
+        let s0 = j - 1;
+        if (s0 + 3 > Ny - 1) s0 = Ny - 4;
+        const ys = [], vs = [];
+        for (let m = 0; m < 4; m++) {
+            const k = s0 + m;
+            ys.push(k < 0 ? -y[-k] : y[k]);
+            vs.push(colMin(Math.abs(k)));
         }
-        prev = next;
+        const valueAt = (x) => {
+            let v = 0;
+            for (let p = 0; p < 4; p++) {
+                let w = 1;
+                for (let q = 0; q < 4; q++) if (q !== p) w *= (x - ys[q]) / (ys[p] - ys[q]);
+                v += w * vs[p];
+            }
+            return v;
+        };
+        // корень на [y_j, y_j+1]: интерполянт проходит через узлы, знак на концах разный
+        let lo = y[j], hi = y[j + 1];
+        for (let it = 0; it < 50; it++) {
+            const mid = 0.5 * (lo + hi);
+            if (valueAt(mid) >= level) lo = mid; else hi = mid;
+        }
+        return 0.5 * (lo + hi);
     }
-    return yCoordinatesMm[Ny - 1];
+    return y[Ny - 1];
 }

@@ -1,20 +1,23 @@
 export const ENABLE_DIAGNOSTIC_LOGS = true;
 
-export function createDiagnosticLogger() {
+// previousLines — строки лога прошлых проходов (при продолжении оптимизации лог дописывается)
+export function createDiagnosticLogger(previousLines = null) {
     if (!ENABLE_DIAGNOSTIC_LOGS) {
         return {
             log: () => {},
-            getText: () => null
+            getText: () => null,
+            getLines: () => null
         };
     }
 
-    const lines = [];
+    const lines = Array.isArray(previousLines) ? [...previousLines] : [];
 
     return {
         log: payload => {
             lines.push(JSON.stringify(payload));
         },
-        getText: () => (lines.length > 0 ? lines.join("\n") : null)
+        getText: () => (lines.length > 0 ? lines.join("\n") : null),
+        getLines: () => [...lines]
     };
 }
 

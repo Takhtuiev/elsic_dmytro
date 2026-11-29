@@ -1,20 +1,23 @@
-import { snapGridDensityX } from "./heating2DModel";
+import { getGridDensityLimitsX, getGridDensityLimitsY } from "./heating2DModel";
 
 // ============================================================================
 // ЗАДАЧИ ОПТИМИЗАЦИИ
 //
 // Каждая задача описывается целиком в одном месте:
-//   params   — что подбираем: путь в параметрах симуляции, единица и диапазон
-//              (min / max / step или range(baseParams) → { min, max, step });
+//   params   — что подбираем: путь в параметрах симуляции, единица и диапазон min / max / step;
+//              каждое из трёх — число или функция (baseParams) → число, если зависит от листа
+//              или машины; step не задан — параметр непрерывный;
 //   metrics  — что измеряем: label (подпись в интерфейсе), read(res, ctx) → число, единица;
 //              resolution — разница меньше неё несущественна (порог значимого улучшения
-//              цели и точность показа значения);
+//              цели и точность показа значения); число или функция (res, ctx) → число,
+//              если порог зависит от результата (тогда значение показывается без округления);
 //              предел max / min — СТРОГИЙ: 0.502 при max 0.5 уже нарушение;
 //              limitTolerance — разрешённый выход за предел (по умолчанию 0, т.е. строго);
 //              growsOnly — метрика только накапливается (прогон, ушедший далеко за предел,
 //              можно оборвать);
 //   minimize / maximize — какая метрика цель; остальные метрики с пределом — ограничения;
-//   simulation — что подставить в параметры симуляции на время оптимизации;
+//   simulation — что подставить в параметры симуляции на время оптимизации (вложенные
+//              объекты дополняются: cooling: { timeSeconds: 0 } меняет только длину паузы);
 //   when(baseParams) — задача доступна только при этом условии;
 //   extends — взять другую задачу за основу и изменить только указанное.
 // ============================================================================
@@ -26,25 +29,11 @@ const ABORT_CEILING_FACTOR = 3;
 // Диапазоны, которые зависят от модели и машины
 // ----------------------------------------------------------------------------
 
-// Минимум и шаг (1 ячейка) параметра плотности сетки — из функции snap модели
-function modelGridRange(snapFn, dimensionMm, userMin, max) {
-    const modelMin = Number.isFinite(dimensionMm) && dimensionMm > 0 ? snapFn(1e-9, dimensionMm) : NaN;
-    if (!Number.isFinite(modelMin) || modelMin <= 0) return { min: userMin, max };
-
-    let step = NaN;
-    for (let probe = modelMin * 1e-4; probe <= modelMin * 10; probe *= 1.2) {
-        const nextVal = snapFn(modelMin + probe, dimensionMm);
-        if (nextVal > modelMin + 1e-12) {
-            step = nextVal - modelMin;
-            break;
-        }
-    }
-    const baseMin = Math.max(userMin, modelMin);
-    const min = Number.isFinite(step) && step > 0 ? Math.ceil((baseMin - 1e-12) / step) * step : baseMin;
-    return Number.isFinite(step) && step > 0 ? { min, max, step } : { min, max };
+// Нижняя граница пользователя, но не ниже минимума модели (если модель его знает)
+function atLeast(userMin, modelMin) {
+    return Number.isFinite(modelMin) ? Math.max(userMin, modelMin) : userMin;
 }
 
-// Нижний ТЭН наследует поля ПИД верхнего (как в normalizeMachine модели)
 function getHeaterPids(baseParams) {
     const heaters = baseParams?.machine?.heaters;
     if (!Array.isArray(heaters) || heaters.length < 2) return [];
@@ -81,18 +70,22 @@ export const GRID_LOAD_TASK = defineTask({
         gridDensityX: {
             label: "Grid density X",
             path: "simulation.accuracyMode.gridDensityX",
-            unit: "/mm⁰·⁶⁴",
-            // Ниже минимума модели (5 интервалов) все значения дают одну и ту же сетку
-            range: (bp) => modelGridRange(snapGridDensityX, Number(bp.thicknessMm), 2.4, 17.3)
+            // Интервалов на мм толщины; шаг — один интервал (ниже минимума модели — 5 интервалов —
+            // все значения дают одну и ту же сетку)
+            unit: "/mm",
+            min: (bp) => atLeast(1.8, getGridDensityLimitsX(Number(bp.thicknessMm)).min),
+            max: 13,
+            step: (bp) => getGridDensityLimitsX(Number(bp.thicknessMm)).step
         },
         gridDensityY: {
             label: "Grid density Y",
             path: "simulation.accuracyMode.gridDensityY",
-            // Интервалов на мм зоны нагрева; ширина области считается сама
+            // Интервалов на мм зоны нагрева; ширина области считается сама.
+            // Шаг — один интервал зоны: промежуточные значения дают почти ту же сетку
             unit: "/mm",
-            min: 0.7,
+            min: (bp) => atLeast(0.7, getGridDensityLimitsY(bp.machine).min),
             max: 5,
-            step: 0.01
+            step: (bp) => getGridDensityLimitsY(bp.machine).step
         },
         tempStepK: {
             label: "Temperature step",
@@ -100,7 +93,7 @@ export const GRID_LOAD_TASK = defineTask({
             unit: "K",
             // С BDF2 ошибка по времени мала даже при крупном шаге — нужен широкий диапазон
             min: 0.3,
-            max: 7,
+            max: 10,
             step: 0.01
         }
     },
@@ -111,7 +104,12 @@ export const GRID_LOAD_TASK = defineTask({
             // «Операции решателя»: 1 млн ≈ 1,6 мс расчёта (80 млн ≈ 0,13 с)
             read: (res) => res?.technicalMetrics?.iterations?.totalGridPointsProcessed,
             unit: "ops",
-            resolution: 1,
+            // Цена одного шага по времени: число шагов целое, и нагрузка меняется скачками на шаг —
+            // разница меньше этого несущественна
+            resolution: (res) => {
+                const it = res?.technicalMetrics?.iterations;
+                return it?.totalTimeSteps > 0 ? it.totalGridPointsProcessed / it.totalTimeSteps : NaN;
+            },
             max: 80e6,
             growsOnly: true
         },
@@ -123,9 +121,10 @@ export const GRID_LOAD_TASK = defineTask({
             // 0.001: варианты сетки у предела нагрузки отличаются по ошибке на тысячные доли —
             // при 0.005 поиск останавливался, считая такие улучшения несущественными
             resolution: 0.001,
-            // Оценка ошибки сетки теперь близка к реальной ошибке температуры (К), а не завышена в 1.6–2 раза:
-            // 0.3 даёт ту же реальную точность, что прежние 0.5
-            max: 0.3
+            // Оценка — ошибка температуры (К) на оси и на границе зоны гибки, близкая к реальной
+            // (уравнение переноса ошибки; прежняя завышала в 1.6–2 раза). 0.25 К — точность не хуже,
+            // чем давали прежние 0.5
+            max: 0.25
         }
     },
 
@@ -156,7 +155,9 @@ export const PID_MAX_TEMP_TASK = defineTask({
             label: "PID phase offset",
             path: "machine.pidPhaseOffsetSeconds",
             unit: "s",
-            range: (bp) => ({ min: 0, max: getPidPhaseRangeSeconds(bp), step: 0.1 })
+            min: 0,
+            max: (bp) => getPidPhaseRangeSeconds(bp),
+            step: 0.1
         }
     },
 
@@ -213,10 +214,14 @@ export function resolveOptimizerTask(
     const resolvedParameters = {};
     for (const [key, override] of Object.entries(paramOverrides || task.parameters)) {
         const template = task.parameters[key] || {};
-        const base = typeof template.range === "function" ? template.range(baseParams) : template;
-        const min = override.min ?? base.min;
-        const max = override.max ?? base.max;
-        const step = override.step ?? base.step;
+        // Поле — число или функция от параметров листа и машины
+        const field = (name) => {
+            const v = override[name] ?? template[name];
+            return typeof v === "function" ? v(baseParams) : v;
+        };
+        const min = field("min");
+        const max = field("max");
+        const step = field("step");
         const hasStep = Number.isFinite(step) && step > 0;
         resolvedParameters[key] = {
             label: template.label || key,
@@ -279,6 +284,11 @@ function alignToStep(value, step) {
     return Number((Math.ceil((value - 1e-12) / step) * step || 0).toFixed(prec));
 }
 
+// Допуск, зависящий от результата (функция), для показа не годится: значение показывается как есть
+function resolutionForDisplay(metric) {
+    return typeof metric.resolution === "function" ? undefined : metric.resolution;
+}
+
 function defineTask(input) {
     const parent = { ...(input.extends?.definition || {}) };
     // Новая цель заменяет унаследованную целиком (minimize ↔ maximize)
@@ -331,7 +341,7 @@ function defineTask(input) {
         ),
         // Подписи и единицы метрик для интерфейса
         metricsInfo: Object.fromEntries(
-            Object.entries(metrics).map(([name, m]) => [name, { label: m.label || name, unit: m.unit || "", resolution: m.resolution, min: m.min, max: m.max }])
+            Object.entries(metrics).map(([name, m]) => [name, { label: m.label || name, unit: m.unit || "", resolution: resolutionForDisplay(m), min: m.min, max: m.max }])
         ),
         // Описание цели и пределов для интерфейса (до первого результата)
         spec: {
@@ -349,7 +359,7 @@ function defineTask(input) {
                     unit: g.unit,
                     min: g.min,
                     max: g.max,
-                    tolerance: g.resolution
+                    tolerance: typeof g.resolution === "function" ? g.resolution(res, ctx) : g.resolution
                 },
                 constraints: constraintNames.map(name => ({
                     name,

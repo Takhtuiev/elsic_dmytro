@@ -95,7 +95,7 @@ export default function SimulationContent({ value = {}, onChange }) {
         target,
         stopAtMaxTemperature,
         maxTimeSeconds,
-        widthHalfMm,
+        oneDimensional = false,
         accuracyMode = "optimal",
         customAccuracyParams = null,
         calculateAccuracyError = true,
@@ -309,8 +309,8 @@ export default function SimulationContent({ value = {}, onChange }) {
                         control={
                             <Switch
                                 size="small"
-                                checked={Number(widthHalfMm) === 0}
-                                onChange={(e) => updateValue(() => ({ widthHalfMm: e.target.checked ? 0 : 20 }))}
+                                checked={oneDimensional}
+                                onChange={(e) => updateValue(() => ({ oneDimensional: e.target.checked }))}
                             />
                         }
                         label="1D model (through thickness only)"

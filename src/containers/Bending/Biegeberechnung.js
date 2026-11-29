@@ -66,7 +66,7 @@ const INITIAL_STATE = {
             type: "minTemperature",
             value: (DEFAULT_MATERIAL?.minFormingTemp + DEFAULT_MATERIAL?.maxFormingTemp) / 2
         },
-        widthHalfMm: 20,
+        oneDimensional: false, // true — расчёт только по толщине (1D); ширина области в 2D считается сама
         temperatures: { ambientC: 20, ambientRadiationC: 20, initialC: 20 },
         cooling: { timeSeconds: 10, convectiveHeatTransferCoefficient: 8 },
         stopAtMaxTemperature: false,

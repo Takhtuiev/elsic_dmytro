@@ -1903,13 +1903,14 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
     // -----------------------------------------------------------------------
 
     const applyParamsByPath = (base, paramsObj) => {
-        const cloned = {
-            ...base,
-            simulation: {
-                ...(base.simulation || {}),
-                ...(task.simOverrides || {})
-            }
-        };
+        // Подстановки задачи в параметры симуляции; вложенный объект (например, cooling)
+        // дополняется, а не заменяется целиком
+        const simulation = { ...(base.simulation || {}) };
+        for (const [key, value] of Object.entries(task.simOverrides || {})) {
+            const isPlainObject = value && typeof value === "object" && !Array.isArray(value);
+            simulation[key] = isPlainObject ? { ...(simulation[key] || {}), ...value } : value;
+        }
+        const cloned = { ...base, simulation };
 
         for (const [key, val] of Object.entries(paramsObj)) {
             const path = config[key]?.path;
@@ -2198,7 +2199,8 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         }
         return value;
     };
-    const diag = createDiagnosticLogger();
+    // При продолжении лог дописывается к логу прошлых проходов
+    const diag = createDiagnosticLogger(state?.diagnosticLines);
     const emitStepLog = record => {
         try {
             diag.log(formatLogValues(record));
@@ -2563,6 +2565,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
     };
 
     if (state) {
+        emitStepLog({ type: "OPTIMIZER_CONTINUED", stepNumber: currentExecutionCount });
         // Продолжение по команде пользователя: даём лидеру ещё один шанс —
         // оживляем его сошедшийся регион с половинным начальным размером
         leaderConverged = false;
@@ -2861,9 +2864,12 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             }
         }
         const load = evalOut?.objective?.value;
-        if (Number.isFinite(evalOut?.objective?.tolerance) && evalOut.objective.tolerance >= 0) {
-            objectiveTolerance = evalOut.objective.tolerance;
-        }
+        // Допуск цели может зависеть от точки (например, цена одного шага по времени).
+        // Действует допуск лучшей допустимой точки; пока её нет — последней посчитанной
+        const evalTolerance = Number.isFinite(evalOut?.objective?.tolerance) && evalOut.objective.tolerance >= 0
+            ? evalOut.objective.tolerance
+            : null;
+        if (evalTolerance !== null && !gBestMetrics) objectiveTolerance = evalTolerance;
         const rawConstraints = Array.isArray(evalOut?.constraints) ? [...evalOut.constraints] : [];
         if (Number.isFinite(evalOut?.objective?.max) || Number.isFinite(evalOut?.objective?.min)) {
             rawConstraints.unshift({
@@ -3087,8 +3093,14 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                     gBestConstraints = currentConstraintsSummary;
                     runtime.bestStepNumber = currentExecutionCount;
 
-                    const minGain = Number.isFinite(objectiveTolerance) && objectiveTolerance > 0
-                        ? objectiveTolerance
+                    // Разница меньше допуска любой из двух точек несущественна
+                    const pairTolerance = Math.max(
+                        Number.isFinite(objectiveTolerance) ? objectiveTolerance : 0,
+                        evalTolerance ?? 0
+                    );
+                    if (evalTolerance !== null) objectiveTolerance = evalTolerance;
+                    const minGain = pairTolerance > 0
+                        ? pairTolerance
                         : Math.max(1e-6, Math.abs(lastSignificantBestLoad)) * 1e-4;
                     const gain = Number.isFinite(lastSignificantBestLoad)
                         ? Math.abs(load - lastSignificantBestLoad)
@@ -3977,9 +3989,15 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             const leaderX = gBestPhysical ? space.toNormalized(gBestPhysical) : null;
             if (leaderX) startEntries.push({ x: leaderX, regionId: leaderRegion ? leaderRegion.id : -1 });
             const topK = Math.min(LOCAL_OPT_STARTS_MAX, 2 + numParams);
+            // Пока регион доверия ищет (активен и не сошёлся), подъём от кандидатов общего пула не запускаем:
+            // их коробка — начальный размер всей области, и при нулевом EI у лидера подъём уходит в дальние углы.
+            // Дальние области проверяются после схождения регионов (UNCERTAINTY_EXPLORATION)
+            const regionSearching = searchRegions.some(r => r.active && !r.converged);
             for (const s of scored.slice(0, topK)) {
                 if (!(s.acquisition > 0)) break;
-                startEntries.push({ x: candidates[s.idx], regionId: candidateSources[s.idx].regionId });
+                const startRegionId = candidateSources[s.idx].regionId;
+                if (regionSearching && !(startRegionId >= 0)) continue;
+                startEntries.push({ x: candidates[s.idx], regionId: startRegionId });
             }
 
             for (const entry of startEntries) {
@@ -4341,6 +4359,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         },
         diagnosticLogText: diag.getText(),
         resumeState: {
+            diagnosticLines: diag.getLines(),
             goalDirection,
             objectiveTolerance,
             objectiveShift,
