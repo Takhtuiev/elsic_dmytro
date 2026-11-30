@@ -65,10 +65,10 @@ export const withBendZoneOverlay = (chart, { halfWidth, requiredWidth, colors })
     const short = hasRequired && reqHalf > zoneHalf + 1e-9;
     const ok = colors.successMain;
     const bad = colors.errorMain;
-    const FILL = 0.2;
+    const FILL = 0.08;
 
-    const lines = [...(chart.axes.x.lines || [])];
-    const ranges = [...(chart.axes.x.ranges || [])];
+    const lines = [];
+    const ranges = [];
     const parts = [hasZone ? `Bending zone ${fmtMm(2 * zoneHalf)} mm` : "No bending zone"];
     if (hasRequired) parts.push(`required ${fmtMm(requiredWidth)} mm`);
     const label = parts.join(" · ");
@@ -76,8 +76,8 @@ export const withBendZoneOverlay = (chart, { halfWidth, requiredWidth, colors })
 
     if (hasZone) {
         lines.push(
-            { value: -zoneHalf, color: ok, lineWidth: 1.5, dashArray: "none", opacity: 1 },
-            { value: zoneHalf, color: ok, lineWidth: 1.5, dashArray: "none", opacity: 1 }
+            { value: -zoneHalf, color: ok, lineWidth: 0.5, dashArray: "none", opacity: 1 },
+            { value: zoneHalf, color: ok, lineWidth: 0.5, dashArray: "none", opacity: 1 }
         );
         ranges.push({ from: -zoneHalf, to: zoneHalf, color: ok, opacity: FILL, label, labelColor });
     }
@@ -100,20 +100,43 @@ export const withBendZoneOverlay = (chart, { halfWidth, requiredWidth, colors })
         }
     }
 
-    return { ...chart, axes: { ...chart.axes, x: { ...chart.axes.x, lines, ranges } } };
+    const applyOverlay = (targetAxes) => {
+        if (!targetAxes?.x) return targetAxes;
+        return {
+            ...targetAxes,
+            x: {
+                ...targetAxes.x,
+                lines: [...(targetAxes.x.lines || []), ...lines],
+                ranges: [...(targetAxes.x.ranges || []), ...ranges],
+            },
+        };
+    };
+
+    return {
+        ...chart,
+        axes: applyOverlay(chart.axes),
+        ...(Array.isArray(chart.views)
+            ? { views: chart.views.map((v) => (v.axes ? { ...v, axes: applyOverlay(v.axes) } : v)) }
+            : {}),
+    };
 };
 
-const createContoursAxes = (width, contourGraphsRaw, lastXCoord, matKFactor, colors) => {
+const getContoursHalfWidth = (width, contourGraphsRaw) => {
     // Без промежуточных массивов и Math.max(...): на больших контурах это переполняет стек
     let maxAbsX = -Infinity;
     for (const g of contourGraphsRaw || []) {
         for (const p of g.points || []) {
-            if (Array.isArray(p) && Number.isFinite(p[0]) && Math.abs(p[0]) > maxAbsX) maxAbsX = Math.abs(p[0]);
+            if (Array.isArray(p) && Number.isFinite(p[0]) && Math.abs(p[0]) > maxAbsX) {
+                maxAbsX = Math.abs(p[0]);
+            }
         }
     }
     const maxXRaw = Number.isFinite(maxAbsX) ? maxAbsX : width > 0 ? width / 2 : 15;
     const step = niceStep(maxXRaw * 2, 8);
-    const roundedXMax = Math.ceil(maxXRaw / step) * step;
+    return Math.ceil(maxXRaw / step) * step;
+};
+
+const createContoursAxes = (roundedXMax, lastXCoord, matKFactor, colors) => {
     const xLines = [{ value: 0, color: colors.textSecondary, priority: 20 }];
 
     return {
@@ -287,6 +310,9 @@ export const buildSpatialCharts = (rawData, baseYAxis, ambientTemp, matKFactor, 
     const probe = contourViews[0].probe;
 
     const lastXCoord = Array.isArray(xCoordinatesMm) && xCoordinatesMm.length > 0 ? xCoordinatesMm[xCoordinatesMm.length - 1] : -10;
+    const contoursHalfWidth = getContoursHalfWidth(width, contourGraphsRaw);
+    const fullWidthXAxis = createHorizontalXAxis(width, colors);
+    const croppedWidthXAxis = { ...fullWidthXAxis, min: -contoursHalfWidth, max: contoursHalfWidth };
 
     return {
         bendZoneHalfWidth,
@@ -311,15 +337,20 @@ export const buildSpatialCharts = (rawData, baseYAxis, ambientTemp, matKFactor, 
                 { name: "Bottom surface (pause)",  points: rawHorBotP || [], color: layerColors.bottom, opacity: 1, lineWidth: 1.2 },
             ],
             axes: {
-                x: createHorizontalXAxis(width, colors),
+                x: croppedWidthXAxis,
                 y: chart3YAxis,
             },
+            views: [
+                { key: "cropped", label: "Zone", axes: { x: croppedWidthXAxis, y: chart3YAxis } },
+                { key: "full", label: "Full", axes: { x: fullWidthXAxis, y: chart3YAxis } },
+            ],
+            defaultView: "cropped",
         },
         contours2D: {
             graphs: contourGraphs,
             showLabels: false,
             showPoints: false,
-            axes: createContoursAxes(width, contourGraphsRaw, lastXCoord, matKFactor, colors),
+            axes: createContoursAxes(contoursHalfWidth, lastXCoord, matKFactor, colors),
             fillPolygons,
             legend,
             probe,

@@ -83,7 +83,7 @@ export const GRID_LOAD_TASK = defineTask({
             // Интервалов на мм зоны нагрева; ширина области считается сама.
             // Шаг — один интервал зоны: промежуточные значения дают почти ту же сетку
             unit: "/mm",
-            min: (bp) => atLeast(0.7, getGridDensityLimitsY(bp.machine).min),
+            min: (bp) => atLeast(0.5, getGridDensityLimitsY(bp.machine).min),
             max: 5,
             step: (bp) => getGridDensityLimitsY(bp.machine).step
         },

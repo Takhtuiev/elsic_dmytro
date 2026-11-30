@@ -214,9 +214,10 @@ export function getGridDensityLimitsY(machine) {
 
 // Конец зоны нагрева по ширине (мм): берём максимум из верхней и нижней конвективных зон
 function getHeatedZoneEndMm(machine) {
-    if (!Array.isArray(machine?.heaters) || machine.heaters.length < 2) return NaN;
-    const topEnd = getConvectionZone(machine.heaters[0]).transitionEndMm;
-    const botEnd = getConvectionZone(machine.heaters[1]).transitionEndMm;
+    const mach = normalizeMachine(machine);
+    if (!mach) return NaN;
+    const topEnd = getConvectionZone(mach.heaters[0]).transitionEndMm;
+    const botEnd = getConvectionZone(mach.heaters[1]).transitionEndMm;
     return Math.max(topEnd, botEnd);
 }
 

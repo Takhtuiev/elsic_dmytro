@@ -79,7 +79,7 @@ const INITIAL_STATE = {
         // Какие графики показывать
         ui: {
             showVerticalSlice: true,
-            showHorizontalWidth: false,
+            showHorizontalWidth: true,
             showTimeDynamics: true,
             showHeaterDynamics: true,
             showContours2D: true
