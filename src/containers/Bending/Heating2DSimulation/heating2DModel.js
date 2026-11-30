@@ -27,19 +27,8 @@ export const LIMITS = {
 };
 
 // Геометрия и физика процесса
+// Геометрия и физика процесса
 export const SIGMA = 5.670374419e-8;
-export const DEFAULT_SLOT_HALF_WIDTH_MM = 5.0;           // Половина ширины проёма короба ТЭНа
-export const DEFAULT_CONVECTION_TRANSITION_END_MM = 8.0; // Граница рассеивания жара (начало холодной зоны)
-export const DEFAULT_BOX_OPENING_DISTANCE_MM = 8.0;      // Расстояние от проёма короба до листа
-// Облучённость по ширине листа: ТЭН в коробе-отражателе, открытом к листу, излучает проём короба
-// (полоса шириной W на расстоянии h от листа); коэффициент облучённости — по формуле Хоттеля для
-// 2D-полосы (доля полусферы, видящая проём). Оставшаяся доля (1 − F) видит окружение и излучает в него
-export const DEFAULT_BOX_OPENING_WIDTH_MM = 2 * DEFAULT_SLOT_HALF_WIDTH_MM;
-// Конвекция вне зоны ТЭНа (по умолчанию; можно задать у ТЭНа ambientConvectionCoefficient)
-const AMBIENT_CONVECTION_H_TOP = 8.0;
-const AMBIENT_CONVECTION_H_BOT = 7.0;
-// Ширина перехода от горячего воздуха проёма к цеховому, мм
-const CONVECTION_TRANSITION_MM = DEFAULT_CONVECTION_TRANSITION_END_MM - DEFAULT_SLOT_HALF_WIDTH_MM;
 
 // Ограничения сетки и памяти
 const MAX_NODES_X = 300;
@@ -143,6 +132,25 @@ export function validateSimulationParams({ thicknessMm, material, machine, simul
         errors.push("Invalid machine.");
     } else if (!Array.isArray(machine.heaters) || machine.heaters.length !== 2) {
         errors.push("Exactly two heaters are required.");
+    } else {
+        machine.heaters.forEach((h, idx) => {
+            if (!h || typeof h !== "object") {
+                errors.push(`Heater[${idx}] must be an object.`);
+                return;
+            }
+            if (!validPositive(h.boxOpeningWidthMm)) {
+                errors.push(`Heater[${idx}].boxOpeningWidthMm must be a positive number.`);
+            }
+            if (!validPositive(h.boxOpeningDistanceMm)) {
+                errors.push(`Heater[${idx}].boxOpeningDistanceMm must be a positive number.`);
+            }
+            if (!validPositive(h.convectionTransitionFactor)) {
+                errors.push(`Heater[${idx}].convectionTransitionFactor must be a positive number.`);
+            }
+            if (!validPositive(h.ambientConvectionCoefficient)) {
+                errors.push(`Heater[${idx}].ambientConvectionCoefficient must be a positive number.`);
+            }
+        });
     }
     if (!simulation || typeof simulation !== "object") {
         errors.push("Simulation parameters are missing.");
@@ -204,9 +212,12 @@ export function getGridDensityLimitsY(machine) {
     return gridDensityLimits(MIN_ZONE_INTERVALS_Y, getHeatedZoneEndMm(machine));
 }
 
-// Конец зоны нагрева по ширине (мм): где кончается переход горячего воздуха проёма короба
+// Конец зоны нагрева по ширине (мм): берём максимум из верхней и нижней конвективных зон
 function getHeatedZoneEndMm(machine) {
-    return getConvectionZone(machine?.heaters?.[0] || {}).transitionEndMm;
+    if (!Array.isArray(machine?.heaters) || machine.heaters.length < 2) return NaN;
+    const topEnd = getConvectionZone(machine.heaters[0]).transitionEndMm;
+    const botEnd = getConvectionZone(machine.heaters[1]).transitionEndMm;
+    return Math.max(topEnd, botEnd);
 }
 
 // ============================================================================
@@ -277,7 +288,8 @@ function createNonlinearGridX(thicknessMm, nodeCount, surfaceLayerMm) {
 
 // Весовая функция сгущения узлов по ширине: у оси, где резко меняется облучение,
 // и в переходе горячего воздуха проёма к цеховому
-function makeGridWeightY(geometry = getHeaterGeometry()) {
+function makeGridWeightY(geometry) {
+
     // Узлы сгущаются там, где по ширине меняется облучённость от ТЭНа (край проёма короба):
     // здесь резче всего меняется подвод тепла, и именно эти узлы определяют точность на оси y = 0.
     // Сгущение в переходе конвекции и у оси на точность у оси не влияет (проверено по эталону)
@@ -499,13 +511,14 @@ function createMaterialModel(material) {
     };
 }
 
-export function getHeaterGeometry(heater = {}) {
-    const widthMm = validPositive(heater.boxOpeningWidthMm) ? heater.boxOpeningWidthMm : DEFAULT_BOX_OPENING_WIDTH_MM;
-    const distanceMm = validPositive(heater.boxOpeningDistanceMm) ? heater.boxOpeningDistanceMm : DEFAULT_BOX_OPENING_DISTANCE_MM;
-    return { widthMm, distanceMm };
+export function getHeaterGeometry(heater) {
+    return {
+        widthMm: heater.boxOpeningWidthMm,
+        distanceMm: heater.boxOpeningDistanceMm
+    };
 }
 // Коэффициент облучённости точки листа на расстоянии y от оси ТЭНа (normalize — отнести к y = 0)
-export function makeViewFactorProfile(geometry = getHeaterGeometry(), normalize = false) {
+export function makeViewFactorProfile(geometry, normalize = false) {
     const h = geometry.distanceMm;
     const a = geometry.widthMm / 2;
     // 2D, элементарная полоска листа → полоса-проём шириной 2a на высоте h (метод скрещённых нитей)
@@ -514,17 +527,18 @@ export function makeViewFactorProfile(geometry = getHeaterGeometry(), normalize 
     const f0 = f(0);
     return (y) => f(y) / f0;
 }
-export function getNonlinearViewFactors(yCoordinatesMm, geometry = getHeaterGeometry()) {
+export function getNonlinearViewFactors(yCoordinatesMm, geometry) {
     const Ny = yCoordinatesMm.length;
     const viewFactors = new Float64Array(Ny);
     const profile = makeViewFactorProfile(geometry);
     for (let j = 0; j < Ny; j++) viewFactors[j] = profile(yCoordinatesMm[j]);
     return viewFactors;
 }
-// Зона горячего воздуха у проёма: половина ширины проёма короба
-function getConvectionZone(heater = {}) {
-    const halfWidthMm = getHeaterGeometry(heater).widthMm / 2;
-    return { halfWidthMm, transitionEndMm: halfWidthMm + CONVECTION_TRANSITION_MM };
+// Зона горячего воздуха у проёма: половина ширины проёма короба + переход, зависящий от зазора h
+function getConvectionZone(heater) {
+    const { widthMm, distanceMm } = getHeaterGeometry(heater);
+    const halfWidthMm = widthMm / 2;
+    return { halfWidthMm, transitionEndMm: halfWidthMm + heater.convectionTransitionFactor * distanceMm };
 }
 function smoothStepCosine(value, start, end) {
     if (value <= start) return 1;
@@ -742,11 +756,11 @@ function createBoundaryContext(mach, material, gridY, ambT) {
     const convWeightsTop = new Float64Array(Ny);
     const convWeightsBot = new Float64Array(Ny);
 
-    // Горячий воздух — над проёмом своего короба; ширина берётся из геометрии каждого ТЭНа
+    // Горячий воздух — над проёмом своего короба; ширина перехода задаётся параметрами ТЭНа
     const slotTop = getConvectionZone(mach.heaters[0]);
     const slotBot = getConvectionZone(mach.heaters[1]);
-    const hAmbTop = validPositive(mach.heaters[0].ambientConvectionCoefficient) ? mach.heaters[0].ambientConvectionCoefficient : AMBIENT_CONVECTION_H_TOP;
-    const hAmbBot = validPositive(mach.heaters[1].ambientConvectionCoefficient) ? mach.heaters[1].ambientConvectionCoefficient : AMBIENT_CONVECTION_H_BOT;
+    const hAmbTop = mach.heaters[0].ambientConvectionCoefficient;
+    const hAmbBot = mach.heaters[1].ambientConvectionCoefficient;
     for (let j = 0; j < Ny; j++) {
         const yMm = gridY.y[j];
         const wTop = smoothStepCosine(yMm, slotTop.halfWidthMm, slotTop.transitionEndMm);
@@ -879,11 +893,11 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
     const calculationStart = performance.now();
 
     // --- 7.1. Валидация входных данных ---
+    const validation = validateSimulationParams({ thicknessMm, material, machine, simulation });
+    if (!validation.isValid) return makeError(validation.errors.join(" "));
+
     const mach = normalizeMachine(machine);
     if (!mach) return makeError("Invalid machine.");
-
-    const validation = validateSimulationParams({ thicknessMm, material, machine: mach, simulation });
-    if (!validation.isValid) return makeError(validation.errors.join(" "));
 
     const matModel = createMaterialModel(material);
     if (!matModel) return makeError("Invalid material model.");

@@ -11,11 +11,14 @@ export const MACHINES = {
             {
                 // top
                 regulatorTemperatureC: 190,
-                heaterTemperatureFactor: 1.45, // для модели короба
+                heaterTemperatureFactor: 1.45,
                 heaterEmissivity: 0.90,
-                viewFactor: 1,
                 radiationGain: 0.9,
-                convectiveHeatTransferCoefficient: 8,
+                convectiveHeatTransferCoefficient: 8, //интенсивность конвекции под проёмом
+                convectionTransitionFactor: 0.4, //ширина растекания горячего воздуха
+                ambientConvectionCoefficient: 8.0,
+                boxOpeningWidthMm: 10.0,
+                boxOpeningDistanceMm: 8.0,
                 pid: {
                     amplitudeC: 38, //38
                     periodSeconds: 245.0,
@@ -28,6 +31,10 @@ export const MACHINES = {
                 regulatorTemperatureC: 200,
                 heaterTemperatureFactor: 1.6, // для модели короба
                 convectiveHeatTransferCoefficient: 16,
+                convectionTransitionFactor: 1.3,
+                ambientConvectionCoefficient: 7.0,
+                boxOpeningWidthMm: 10.0,
+                boxOpeningDistanceMm: 8.0,
                 pid: {
                     amplitudeC: 36, //36
                     periodSeconds: 245.0,
@@ -37,7 +44,6 @@ export const MACHINES = {
             }
         ]
     },
-
 
     MACHINE_LINE_2: {
         name: "Line 2",
@@ -52,9 +58,12 @@ export const MACHINES = {
                 regulatorTemperatureC: 270,
                 heaterTemperatureFactor: 1, // для модели короба
                 heaterEmissivity: 0.90,
-                viewFactor: 1,
                 radiationGain: 0.90,
                 convectiveHeatTransferCoefficient: 8,
+                ambientConvectionCoefficient: 8.0,
+                boxOpeningWidthMm: 10.0,
+                boxOpeningDistanceMm: 8.0,
+                convectionTransitionFactor: 0.4,
                 pid: {
                     amplitudeC: 12.0,
                     periodSeconds: 84.0,
@@ -65,8 +74,12 @@ export const MACHINES = {
             {
                 // bottom
                 regulatorTemperatureC: 280,
-                heaterTemperatureFactor: 1, // для модели короба
+                heaterTemperatureFactor: 1.0, // для модели короба
                 convectiveHeatTransferCoefficient: 16,
+                ambientConvectionCoefficient: 7.0,
+                boxOpeningWidthMm: 10.0,
+                boxOpeningDistanceMm: 8.0,
+                convectionTransitionFactor: 1.3,
                 pid: {
                     amplitudeC: 6.2,
                     periodSeconds: 54.0,
@@ -76,28 +89,34 @@ export const MACHINES = {
             }
         ]
     },
+
     MACHINE_LINE_3: {
         name: "Line 3",
 
         rTool: 1.2,
 
-        pidPhaseOffsetSeconds: 90,
-
         heaters: [
             {
                 // top
                 regulatorTemperatureC: 190,
-                heaterTemperatureFactor: 1.45, // для модели короба
+                heaterTemperatureFactor: 1.45,
                 heaterEmissivity: 0.90,
-                viewFactor: 1,
                 radiationGain: 0.9,
-                convectiveHeatTransferCoefficient: 8,
+                convectiveHeatTransferCoefficient: 8, //интенсивность конвекции под проёмом
+                convectionTransitionFactor: 0.4, //ширина растекания горячего воздуха
+                ambientConvectionCoefficient: 8.0,
+                boxOpeningWidthMm: 10.0,
+                boxOpeningDistanceMm: 8.0,
             },
             {
                 // bottom
                 regulatorTemperatureC: 200,
                 heaterTemperatureFactor: 1.6, // для модели короба
                 convectiveHeatTransferCoefficient: 16,
+                convectionTransitionFactor: 1.45,
+                ambientConvectionCoefficient: 7.0,
+                boxOpeningWidthMm: 10.0,
+                boxOpeningDistanceMm: 8.0,
             }
         ]
     },
