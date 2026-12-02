@@ -172,7 +172,10 @@ function axisText(value) {
 }
 
 const sameValue = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
-const cleanText = (text) => String(text ?? "").replace(/^[\p{Extended_Pictographic}️‍\s]+/u, "");
+// Убирает эмодзи-префикс («✅ », «⚠️ », «🧑‍💻 ») в начале строки.
+// \p{Emoji} (ES2018) вместо \p{Extended_Pictographic} (ES2019) — его знает парсер ESLint;
+// цифры, # и * тоже входят в Emoji, поэтому исключены; \uFE0F, \u200D — вариант-селектор и ZWJ.
+const cleanText = (text) => String(text ?? "").replace(/^(?:(?![0-9#*])[\p{Emoji}\uFE0F\u200D]|\s)+/u, "");
 const metricInfo = (task, name) => task?.metricsInfo?.[name] || { label: name || "Objective", unit: "" };
 const timestamp = () => new Date().toLocaleTimeString("uk-UA", { hour12: false });
 let logIdCounter = 0;
@@ -927,7 +930,13 @@ export function BayeusianLogDialog({ open, onClose, parentState, setParentState 
     }, [bestLog, activeTask, setParentState, onClose]);
 
     // --- Прокрутка журнала как в терминале: у нижнего края следует за новыми строками ---
+    // Десктоп: прокручивается сам журнал. Узкий экран: у журнала нет своей прокрутки
+    // (вложенная прокрутка на телефоне «захватывает» жест и страницу не вернуть) —
+    // прокручивается вся колонка, и следование за новыми строками идёт по ней.
     const consoleRef = useRef(null);
+    const pageRef = useRef(null);
+    const scrollerOf = useCallback(() => (isMobile ? pageRef.current : consoleRef.current), [isMobile]);
+    const isAtBottom = (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 24;
     const followRef = useRef(true);
     const prevLogCount = useRef(0);
     const [following, setFollowing] = useState(true);
@@ -936,37 +945,38 @@ export function BayeusianLogDialog({ open, onClose, parentState, setParentState 
     useLayoutEffect(() => {
         const added = logs.length - prevLogCount.current;
         prevLogCount.current = logs.length;
-        const el = consoleRef.current;
+        const el = scrollerOf();
         if (!el) return;
         if (logs.length === 0) {
-            followRef.current = true;
-            setFollowing(true);
+            // на узком экране страница не дёргается вниз, пока пользователь смотрит сводку
+            followRef.current = isMobile ? isAtBottom(el) : true;
+            setFollowing(followRef.current);
             setUnseen(0);
             return;
         }
         if (followRef.current) el.scrollTop = el.scrollHeight;
         else if (added > 0) setUnseen((n) => n + added);
-    }, [logs.length]);
+    }, [logs.length, scrollerOf, isMobile]);
 
     const onConsoleScroll = useCallback(() => {
-        const el = consoleRef.current;
+        const el = scrollerOf();
         if (!el) return;
-        const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        const atBottom = isAtBottom(el);
         if (atBottom !== followRef.current) {
             followRef.current = atBottom;
             setFollowing(atBottom);
         }
         if (atBottom) setUnseen(0);
-    }, []);
+    }, [scrollerOf]);
 
     const jumpToLatest = useCallback(() => {
-        const el = consoleRef.current;
+        const el = scrollerOf();
         if (!el) return;
         followRef.current = true;
         setFollowing(true);
         setUnseen(0);
         el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-    }, []);
+    }, [scrollerOf]);
 
     // --- Прогресс ---
     const stepFraction = isRunning && live && !live.thinking ? live.percent / 100 : 0;
@@ -1152,7 +1162,8 @@ export function BayeusianLogDialog({ open, onClose, parentState, setParentState 
     const logPanel = (
         <Panel
             title="Evaluation log"
-            sx={{ position: "relative", flexGrow: 1, minHeight: { xs: "50vh", md: 0 }, height: { md: "100%" } }}
+            // overflow visible на узком экране — чтобы заголовок столбцов журнала прилипал к верху страницы
+            sx={{ position: "relative", flexGrow: 1, minHeight: { xs: "50vh", md: 0 }, height: { md: "100%" }, overflow: { xs: "visible", md: "hidden" } }}
             right={
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
                     {!following && logs.length > 0 && (
@@ -1163,30 +1174,14 @@ export function BayeusianLogDialog({ open, onClose, parentState, setParentState 
             }
             bodySx={{ flexGrow: 1, display: "flex", flexDirection: "column", minHeight: 0 }}
         >
-            {!following && logs.length > 0 && (
-                <Button
-                    size="small"
-                    onClick={jumpToLatest}
-                    startIcon={<KeyboardArrowDownIcon />}
-                    sx={{
-                        position: "absolute", right: 14, bottom: 12, zIndex: 2, textTransform: "none", fontWeight: 700, fontSize: FS.sm,
-                        borderRadius: "14px", px: 1.25, py: 0.25, color: "#fff", bgcolor: unseen > 0 ? C.accent : C.borderStrong,
-                        boxShadow: "0 4px 14px rgba(0,0,0,0.45)", "&:hover": { bgcolor: unseen > 0 ? "#3b7af0" : C.border }
-                    }}
-                >
-                    {unseen > 0 ? `${unseen} new` : "Latest"}
-                </Button>
-            )}
             <Box
                 ref={consoleRef}
-                onScroll={onConsoleScroll}
+                onScroll={isMobile ? undefined : onConsoleScroll}
                 sx={{
                     flexGrow: 1,
-                    overflowY: "auto",
-                    overflowX: "auto",
+                    overflow: { xs: "visible", md: "auto" },
                     overflowAnchor: "none",
-                    overscrollBehavior: "contain",
-                    maxHeight: { xs: "70vh", md: "none" },
+                    overscrollBehavior: { md: "contain" },
                     bgcolor: C.bg,
                     fontFamily: MONO,
                     fontSize: FS.sm,
@@ -1215,6 +1210,22 @@ export function BayeusianLogDialog({ open, onClose, parentState, setParentState 
                     ))
                 )}
             </Box>
+            {!following && logs.length > 0 && (
+                <Button
+                    size="small"
+                    onClick={jumpToLatest}
+                    startIcon={<KeyboardArrowDownIcon />}
+                    sx={{
+                        // узкий экран: прилипает к низу видимой части журнала (над кнопками внизу диалога)
+                        position: { xs: "sticky", md: "absolute" }, alignSelf: "flex-end", mr: { xs: 1.5, md: 0 }, mt: { xs: -4, md: 0 },
+                        right: 14, bottom: 12, zIndex: 2, textTransform: "none", fontWeight: 700, fontSize: FS.sm,
+                        borderRadius: "14px", px: 1.25, py: 0.25, color: "#fff", bgcolor: unseen > 0 ? C.accent : C.borderStrong,
+                        boxShadow: "0 4px 14px rgba(0,0,0,0.45)", "&:hover": { bgcolor: unseen > 0 ? "#3b7af0" : C.border }
+                    }}
+                >
+                    {unseen > 0 ? `${unseen} new` : "Latest"}
+                </Button>
+            )}
         </Panel>
     );
 
@@ -1276,6 +1287,8 @@ export function BayeusianLogDialog({ open, onClose, parentState, setParentState 
         >
             {header}
             <Box
+                ref={pageRef}
+                onScroll={isMobile ? onConsoleScroll : undefined}
                 sx={{
                     flexGrow: 1,
                     minHeight: 0,

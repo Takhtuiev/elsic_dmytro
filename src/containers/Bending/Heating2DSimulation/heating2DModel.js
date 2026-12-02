@@ -402,24 +402,24 @@ function cubicStencilY(y, j) {
     return { ys, cols };
 }
 
-function lagrangeWeights4(xs, x) {
+function lagrangeWeights4(nodes, at) {
     const w = new Float64Array(4);
     for (let a = 0; a < 4; a++) {
         let L = 1;
-        for (let b = 0; b < 4; b++) if (b !== a) L *= (x - xs[b]) / (xs[a] - xs[b]);
+        for (let b = 0; b < 4; b++) if (b !== a) L *= (at - nodes[b]) / (nodes[a] - nodes[b]);
         w[a] = L;
     }
     return w;
 }
 
-function lagrangeDerivWeights4(xs, x) {
+function lagrangeDerivWeights4(nodes, at) {
     const d = new Float64Array(4);
     for (let a = 0; a < 4; a++) {
         let sum = 0;
         for (let b = 0; b < 4; b++) {
             if (b === a) continue;
-            let prod = 1 / (xs[a] - xs[b]);
-            for (let c = 0; c < 4; c++) if (c !== a && c !== b) prod *= (x - xs[c]) / (xs[a] - xs[c]);
+            let prod = 1 / (nodes[a] - nodes[b]);
+            for (let c = 0; c < 4; c++) if (c !== a && c !== b) prod *= (at - nodes[c]) / (nodes[a] - nodes[c]);
             sum += prod;
         }
         d[a] = sum;
@@ -610,46 +610,46 @@ function factorBandMatrix(A, N, bandWidth, precalc) {
     }
     return true;
 }
-// Решение LU·x = r по готовому разложению
-function substituteBandMatrix(A, N, bandWidth, r, x, precalc) {
+// Решение LU·solution = rhs по готовому разложению
+function substituteBandMatrix(A, N, bandWidth, rhs, solution, precalc) {
     const abRowStride = bandWidth * 2 + 1;
     const lead = bandWidth;
     const { jMin: jMinArr, jMax: jMaxArr } = precalc;
 // 2. Прямая подстановка (Ly = r)
     for (let i = 0; i < N; i++) {
-        let sum = r[i];
+        let sum = rhs[i];
         const baseIdx = i * abRowStride + lead - i;
         let j = jMinArr[i];
         for (; j < i - 3; j += 4) {
-            sum -= A[baseIdx + j] * x[j];
-            sum -= A[baseIdx + j + 1] * x[j + 1];
-            sum -= A[baseIdx + j + 2] * x[j + 2];
-            sum -= A[baseIdx + j + 3] * x[j + 3];
+            sum -= A[baseIdx + j] * solution[j];
+            sum -= A[baseIdx + j + 1] * solution[j + 1];
+            sum -= A[baseIdx + j + 2] * solution[j + 2];
+            sum -= A[baseIdx + j + 3] * solution[j + 3];
         }
         for (; j < i; j++) {
-            sum -= A[baseIdx + j] * x[j];
+            sum -= A[baseIdx + j] * solution[j];
         }
-        x[i] = sum;
+        solution[i] = sum;
     }
 // 3. Обратная подстановка (Ux = y)
     for (let i = N - 1; i >= 0; i--) {
-        let sum = x[i];
+        let sum = solution[i];
         const iStride = i * abRowStride;
         const baseIdx = iStride + lead - i;
         let j = i + 1;
         const jMax = jMaxArr[i];
         for (; j <= jMax - 3; j += 4) {
-            sum -= A[baseIdx + j] * x[j];
-            sum -= A[baseIdx + j + 1] * x[j + 1];
-            sum -= A[baseIdx + j + 2] * x[j + 2];
-            sum -= A[baseIdx + j + 3] * x[j + 3];
+            sum -= A[baseIdx + j] * solution[j];
+            sum -= A[baseIdx + j + 1] * solution[j + 1];
+            sum -= A[baseIdx + j + 2] * solution[j + 2];
+            sum -= A[baseIdx + j + 3] * solution[j + 3];
         }
         for (; j <= jMax; j++) {
-            sum -= A[baseIdx + j] * x[j];
+            sum -= A[baseIdx + j] * solution[j];
         }
         const diagVal = A[iStride + lead];
         if (!Number.isFinite(diagVal) || diagVal === 0) return false;
-        x[i] = sum / diagVal;
+        solution[i] = sum / diagVal;
     }
     return true;
 }
@@ -871,6 +871,19 @@ function minAcrossThicknessK(T, xCoords, Nx, strideX) {
     if (xv <= x0 || xv >= x2) return minK;
     const vertex = f1 + (xv - x1) * (d01 + a * (xv - x0)) ;
     return Math.min(minK, vertex);
+}
+
+// Величина, по которой проверяется цель нагрева: минимум по толщине (на оси) или
+// наибольшая из температур поверхностей
+function criticalValueK(T, targetType, xCoords, Nx, strideX, idxTop, idxBot) {
+    return targetType === "minTemperature"
+        ? minAcrossThicknessK(T, xCoords, Nx, strideX)
+        : Math.max(T[idxTop], T[idxBot]);
+}
+
+// Снимок решённого полушага пробы: решение и LU — чтобы повторить шаг без пересчёта
+function probeSnapshot(sol, LU, res, pic) {
+    return { sol: Float64Array.from(sol), LU: Float64Array.from(LU), res, pic };
 }
 
 function isTargetReached2D(T, Nx, strideX, target, targetK, outCurrentValue, xCoords) {
@@ -1512,11 +1525,11 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
         return hCooling * (B.ambientTemperatureK - Tk) + B.radFactorAmbient * (B.ambientTemperatureK_4 - T4);
     };
     // Невязка вдоль одной линии узлов (столбец по толщине или строка по ширине): источник и смещение
-    // ячейки для узла c линии. at(c) — индекс узла c в поле, scale — перевод 1/мм² → 1/м²
-    const r4 = (T, plan, p, at) => {
+    // ячейки для узла c линии. Индекс узла c в поле — base + c·stride
+    const r4 = (T, plan, p, base, stride) => {
         let v = 0, d = 0;
         for (let m = 0; m < 4; m++) {
-            const Tm = T[at(plan.node[p * 4 + m])];
+            const Tm = T[base + plan.node[p * 4 + m] * stride];
             v += plan.wV[p * 4 + m] * Tm;
             d += plan.wD[p * 4 + m] * Tm;
         }
@@ -1590,10 +1603,9 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
                 // --- сетка по толщине X ---
                 let srcX, mX;
                 {
-                    const at = (c) => c * strideX + jBase;
                     let integral = 0, fluxR = 0, fluxL = 0;
                     for (let p = PX.cellFirst[i]; p < PX.cellFirst[i + 1]; p++) {
-                        const [v, d] = r4(T, PX, p, at);
+                        const [v, d] = r4(T, PX, p, jBase, strideX);
                         if (PX.kind[p] === 0) integral += PX.weight[p] * v;
                         else if (PX.kind[p] === 1) fluxR = kAt(v) * d;
                         else fluxL = kAt(v) * d;
@@ -1610,10 +1622,9 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
                 // --- сетка по ширине Y ---
                 let srcY = 0, mY = 0;
                 if (PY && j < Ny - 2) {
-                    const at = (c) => iBase + c * strideY;
                     let integral = 0, fluxR = 0, fluxL = 0, qIntegral = 0;
                     for (let p = PY.cellFirst[j]; p < PY.cellFirst[j + 1]; p++) {
-                        const [v, d] = r4(T, PY, p, at);
+                        const [v, d] = r4(T, PY, p, iBase, strideY);
                         if (PY.kind[p] === 0) {
                             integral += PY.weight[p] * v;
                             if (surface && PY.bcSub) qIntegral += PY.weight[p] * surfaceFluxAt(PY.bcSub, PY.subIndex[p], i === 0, v);
@@ -2124,14 +2135,13 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
         countConsecutiveRejectedSteps = 0;
         if (!startProbeDoneInPhase && stepCountInPhase === 0 && (!startProbe || typeof startProbe.stage === "string")) {
             const sp = startProbe;
-            const solved = () => ({ sol: Float64Array.from(buffers[newIdx]), LU: Float64Array.from(matrixLU), res: residualOut.value, pic: picardRemainingErrK });
             if (!sp || sp.stage === "retry") {
                 startProbe = { stage: "check1", h: dt, full: Float64Array.from(buffers[newIdx]), start: Float64Array.from(buffers[curIdx]), tries: sp ? sp.tries : [] };
                 dt *= 0.5;
                 continue;
             }
             if (sp.stage === "check1") {
-                sp.half1 = solved();
+                sp.half1 = probeSnapshot(buffers[newIdx], matrixLU, residualOut.value, picardRemainingErrK);
                 buffers[curIdx].set(buffers[newIdx]);
                 probeTimeOffset = 0.5 * sp.h;
                 sp.stage = "check2";
@@ -2144,7 +2154,7 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
                 const d = Math.abs(buffers[newIdx][i * strideX] - sp.full[i * strideX]);
                 if (d > err) err = d;
             }
-            const half2 = solved();
+            const half2 = probeSnapshot(buffers[newIdx], matrixLU, residualOut.value, picardRemainingErrK);
             buffers[curIdx].set(sp.start);
             probeTimeOffset = 0;
             sp.tries.push([sp.h, err]);
@@ -2237,8 +2247,7 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
             }
             if (isReached) {
                 const oldNodeT = criticalOldK;
-                const newNodeT = criticalNewK;
-                const deltaTTarget = newNodeT - oldNodeT;
+                const deltaTTarget = criticalNewK - oldNodeT;
                 if (deltaTTarget > 1e-9 && oldNodeT < targetK && !targetStepRedone) {
                     // шаг пересчитывается точно до момента цели: интерполяция между слоями добавляет
                     // свою ошибку, которую шаг по времени не контролирует
@@ -2404,11 +2413,8 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
                 elapsed = time;
                 remain = simulationMaxTime - time;
                 if (targetType !== "time" && targetK != null) {
-                    const critical = (T) => targetType === "minTemperature"
-                        ? minAcrossThicknessK(T, gridX.x, Nx, strideX)
-                        : Math.max(T[idxTop], T[idxBot]);
-                    const cNew = critical(buffers[newIdx]);
-                    const rate = (cNew - critical(buffers[curIdx])) / dt;
+                    const cNew = criticalValueK(buffers[newIdx], targetType, gridX.x, Nx, strideX, idxTop, idxBot);
+                    const rate = (cNew - criticalValueK(buffers[curIdx], targetType, gridX.x, Nx, strideX, idxTop, idxBot)) / dt;
                     if (rate > 0) remain = Math.min(remain, Math.max(0, (targetK - cNew) / rate));
                 }
             } else {

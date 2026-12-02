@@ -288,9 +288,9 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
 
     const heaterDynamicsChart = useMemo(
         () => (showHeaterDynamics
-            ? buildHeaterDynamicsChart(rawData, heatTimeSec, themeColors, layerColors, profile?.machine?.name, profile?.machine?.pidPhaseOffsetSeconds)
+            ? buildHeaterDynamicsChart(rawData, themeColors, layerColors, profile?.machine?.name, profile?.machine?.pidPhaseOffsetSeconds)
             : null),
-        [showHeaterDynamics, rawData, heatTimeSec, themeColors, layerColors, profile?.machine?.name, profile?.machine?.pidPhaseOffsetSeconds]
+        [showHeaterDynamics, rawData, themeColors, layerColors, profile?.machine?.name, profile?.machine?.pidPhaseOffsetSeconds]
     );
 
     const spatialCharts = useMemo(

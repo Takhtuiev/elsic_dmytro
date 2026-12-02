@@ -3688,6 +3688,8 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         const MIN_SIGNIFICANT_EI = Math.max(tolFloor, adaptiveFloor);
         // «Улучшать нечего»: ожидаемое улучшение меньше половины допуска цели из задачи
         const EI_NEGLIGIBLE = relObjTol !== null ? relObjTol : MIN_SIGNIFICANT_EI;
+        // Преобразование цели на эту итерацию (меняется только между итерациями)
+        const iterObjT = objT;
         const scoreCandidate = (candX) => {
             const evalPred = evaluateCandidatePredictions(candX);
             if (!evalPred) return null;
@@ -3716,7 +3718,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                             buildConditionalFeasibility(evalPred),
                             isMaximize(),
                             refObjScale,
-                            objT
+                            iterObjT
                         );
                 }
             } else {
@@ -3788,7 +3790,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                     condProbFn,
                     isMaximize(),
                     refObjScale,
-                    objT
+                    iterObjT
                 );
                 if (!Number.isFinite(ei) || ei <= 0) return null;
 

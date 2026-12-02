@@ -8,11 +8,7 @@ import {
 import { niceStep } from "./chartMath";
 import {
     chartDataCH1,
-    chartDataCH2, chartDataCH3, chartDataCH4,
-    chartDataCH5,
-    chartDataCH6,
-    chartDataCH7,
-    chartDataCH8
+    chartDataCH2, chartDataCH3, chartDataCH4
 } from "../../IngenieurBerechnungen/chartData";
 
 export const extractThemeColors = (palette) => ({
@@ -74,9 +70,9 @@ export const withBendZoneOverlay = (chart, { halfWidth, requiredWidth, colors })
     const ranges = [];
     const legend = [
         hasZone
-            ? { label: `Bending zone ${fmtMm(2 * zoneHalf)} mm`, color: ok, opacity: FILL * 2.5, stroke: ok }
+            ? { label: `Bending zone ${fmtMm(2 * zoneHalf)}mm`, color: ok, opacity: FILL * 2.5, stroke: ok }
             : { label: "No bending zone", color: bad, opacity: FILL * 2.5, stroke: bad },
-        hasRequired && { label: `required ${fmtMm(requiredWidth)} mm`, color: reqColor, opacity: 0, stroke: reqColor, dashArray: REQUIRED_DASH, textColor: short ? bad : undefined },
+        hasRequired && { label: `required ${fmtMm(requiredWidth)}mm`, color: reqColor, opacity: 0, stroke: reqColor, dashArray: REQUIRED_DASH, textColor: short ? bad : undefined },
     ].filter(Boolean);
 
     if (hasZone) {
@@ -216,14 +212,14 @@ const MACHINE_CHARTS = {
 // Добавили параметр pidPhaseOffsetSeconds = 0 в конец аргументов
 export const buildHeaterDynamicsChart = (
     rawData,
-    heatTimeSec,
     colors,
     layerColors,
     machineName,
     pidPhaseOffsetSeconds = 0
 ) => {
     const defaultAxes = {
-        x: { unit: "s", lines: [{ value: heatTimeSec, color: colors.textSecondary }], ranges: [] },
+        // данные нагревателей заканчиваются вместе с нагревом — отметка его конца совпала бы с рамкой
+        x: { unit: "s", lines: [], ranges: [] },
         y: { unit: "°", lines: [], ranges: [] },
     };
 

@@ -35,14 +35,15 @@ const PX_PER_Y_TICK = 26;            // желаемое расстояние м
 const PX_PER_X_TICK = 64;            // ...и по горизонтали
 const AXIS_LABEL_GAP = 10;           // минимальный зазор между подписями на оси
 const RANGE_OPACITY = 0.07;
+const EDGE_MARK_PRIORITY = Infinity;  // подписи краёв оси X главнее любых отметок
 const TOP_HEADROOM_STEPS = 0.5;     // запас над максимумом данных, доля шага сетки
 const SMOOTH_MAX_POINTS_PER_PX = 1 / 3;  // сглаживать, если точек не больше 1 на 3 px
 const DOTS_MAX_POINTS_PER_PX = 1 / 5;    // точки узлов рисовать, если не гуще 1 на 5 px
 const DECIMATE_POINTS_PER_PX = 1.5;      // прореживать, если гуще 1,5 точки на px
 
 const textWidth = (text, fontSize) => String(text).length * fontSize * CHAR_WIDTH;
-// Единица после числа: градус — слитно, остальные — через пробел («180°», «12 mm», «111.6 s»)
-const unitSuffix = (unit) => (!unit ? "" : unit === "°" ? unit : ` ${unit}`);
+// Единица после числа — всегда слитно («180°», «12mm», «111.6s»)
+const unitSuffix = (unit) => unit || "";
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 
 // Значение предела: как у делений, а если оно не «круглое» — на один знак точнее
@@ -375,7 +376,8 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
             color: l.color || palette.text.secondary,
             text: fmtYExact(l.value)
         })),
-        { lo: plot.t, hi: plot.b, gap: 2, maxShift: 16 }
+        // как и подписи делений, подпись предела на краю центрируется по рамке, а не вдавливается внутрь
+        { lo: plot.t - (TICK_FONT + 2) / 2, hi: plot.b + (TICK_FONT + 2) / 2, gap: 2, maxShift: 16 }
     ).map((m) => ({ ...m, labelY: m.labelPos }));
 
     const yTicks = yTickValues.map(v => {
@@ -441,11 +443,10 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
         });
     // Края шкалы показываются всегда и не сдвигаются: подписи линий рядом с ними отодвигаются сами.
     // Если на краю стоит линия, её подпись и есть подпись края.
-    const EDGE_PRIORITY = Infinity;
     for (const [value, text] of [[xd0, leftEdgeText], [xd1, rightEdgeText]]) {
         if (rawXLimits.some(m => Math.abs(m.value - value) < 1e-9)) continue;
         const x = xs(value);
-        rawXLimits.push({ value, x, pos: x, size: textWidth(text, TICK_FONT), priority: EDGE_PRIORITY, fixed: true, color: palette.text.secondary, bold: false, text });
+        rawXLimits.push({ value, x, pos: x, size: textWidth(text, TICK_FONT), priority: EDGE_MARK_PRIORITY, fixed: true, color: palette.text.secondary, bold: false, text });
     }
 
     const xLimitMarks = placeAxisMarks(rawXLimits, {
@@ -562,10 +563,33 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
         })
         .filter(Boolean);
 
+    // Сетка и рамка не рисуются там, где проходит линия предела: пунктир не должен лежать
+    // поверх другой линии. Сторона рамки, совпадающая с пределом, заменяется самим пределом.
+    const gridLayout = () => {
+        const near = (a, b) => Math.abs(a - b) < 0.5;
+        const yBusy = [plot.t, plot.b, ...yLimitMarks.map(m => m.y)];
+        const xBusy = [plot.l, plot.r, ...xLines.map(l => l.x)];
+        const freeY = (y) => !yBusy.some(b => near(b, y));
+        const freeX = (x) => !xBusy.some(b => near(b, x));
+        return {
+            minorX: minorX.filter(freeX),
+            minorY: minorY.filter(freeY),
+            gridX: xTicks.map(t => t.x).filter(freeX),
+            gridY: yTicks.map(t => t.y).filter(freeY),
+            frameSides: {
+                top: !yLimitMarks.some(m => near(m.y, plot.t)),
+                bottom: !yLimitMarks.some(m => near(m.y, plot.b)),
+                left: !xLines.some(l => near(l.x, plot.l)),
+                right: !xLines.some(l => near(l.x, plot.r)),
+            },
+        };
+    };
+
     return {
         width, height, plot, xs, ys, units, fmtX, fmtY, xDecimals, yDecimals,
         series, markers, valueLabels, placement, endLabels,
-        yTicks, xTicks, minorX, minorY, yLimitMarks, xLimitMarks, xLines, xLineNotes, yLineNotes,
+        ...gridLayout(),
+        yTicks, xTicks, yLimitMarks, xLimitMarks, xLines, xLineNotes, yLineNotes,
         probe: chart.probe?.field ? chart.probe : null,
         yRanges, xRanges, xRangeNotes, fillPolygons, legend: layoutLegend(legendItems, left, width - 4 - headerReserve)
     };
@@ -855,8 +879,8 @@ const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
                         stroke={gridColor} strokeWidth={0.5} opacity={0.35} fill="none"
                     />
                     <path
-                        d={model.xTicks.map(t => `M${t.x.toFixed(1)} ${model.plot.t}V${model.plot.b}`).join("") +
-                            model.yTicks.filter(t => !t.isLimit).map(t => `M${model.plot.l} ${t.y.toFixed(1)}H${model.plot.r}`).join("")}
+                        d={model.gridX.map(x => `M${x.toFixed(1)} ${model.plot.t}V${model.plot.b}`).join("") +
+                            model.gridY.map(y => `M${model.plot.l} ${y.toFixed(1)}H${model.plot.r}`).join("")}
                         stroke={gridColor} strokeWidth={0.75} fill="none"
                     />
 
@@ -889,11 +913,15 @@ const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
                         ))}
                     </g>
 
-                    {/* Рамка */}
-                    <rect
-                        x={model.plot.l} y={model.plot.t}
-                        width={model.plot.r - model.plot.l} height={model.plot.b - model.plot.t}
-                        fill="none" stroke={axisColor} strokeOpacity={0.55} strokeWidth={0.75}
+                    {/* Рамка (без сторон, совпадающих с линией предела) */}
+                    <path
+                        d={[
+                            model.frameSides.top && `M${model.plot.l} ${model.plot.t}H${model.plot.r}`,
+                            model.frameSides.right && `M${model.plot.r} ${model.plot.t}V${model.plot.b}`,
+                            model.frameSides.bottom && `M${model.plot.r} ${model.plot.b}H${model.plot.l}`,
+                            model.frameSides.left && `M${model.plot.l} ${model.plot.b}V${model.plot.t}`,
+                        ].filter(Boolean).join("")}
+                        fill="none" stroke={axisColor} strokeOpacity={0.55} strokeWidth={0.75} strokeLinecap="square"
                     />
 
                     {/* Деления и подписи осей */}
