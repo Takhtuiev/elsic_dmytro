@@ -30,7 +30,6 @@ export const LIMITS = {
 };
 
 // Геометрия и физика процесса
-// Геометрия и физика процесса
 export const SIGMA = 5.670374419e-8;
 
 // Ограничения сетки и памяти
@@ -64,10 +63,14 @@ const RESERVOIR_MAX_ITERATIONS = 3;
 const PROGRESS_REPORT_STEP_PERCENT = 2;
 const MAX_TOTAL_TIME_STEPS = 100000;
 const MAX_CONSECUTIVE_REJECTIONS = 12;
+// Предохранитель от зацикливания итераций Пикара (не настройка: обычно сходятся за 2–7 итераций,
+// при отсутствии сходимости цикл прерывается раньше — по скорости сходимости)
 const MAX_PICARD_ITERATIONS = 40;
-// Потолок порога остановки итераций Пикара, K. При 0,25 остаток итераций (входит в оценку
-// ошибки) скачет от точки к точке; 0,1 даёт гладкую оценку ценой ~1–2 % нагрузки.
-const MAX_PICARD_TOLERANCE_K = 0.1;
+// Разрешение оценки ошибки, K: ошибки показываются и сравниваются оптимизатором до 0,001 K.
+// Итерации Пикара останавливаются, когда оценка оставшейся ошибки итераций меньше разрешения:
+// недоделанные итерации не должны быть различимы в оценке точности (иначе она скачет
+// от расчёта к расчёту в зависимости от числа итераций)
+export const ERROR_RESOLUTION_K = 0.001;
 // Нагрузка (cpuWorkloadUnits) считается в «операциях умножения-сложения» решателя:
 // 1 единица ≈ 1,6 нс на типичном ПК, т.е. 1 млн единиц ≈ 1,6 мс расчёта
 const MAX_TOTAL_CPU_UNITS = 40000000000;
@@ -719,8 +722,6 @@ function resolveSimulationConfig(simulation, thicknessMm) {
         stepXMm,
         densityY,
         timeToleranceK,
-        // остаток итераций Пикара не больше допуска по времени (и не больше общего потолка)
-        nonlinearToleranceK: clamp(timeToleranceK, 0.001, MAX_PICARD_TOLERANCE_K),
         is1D: simulation.oneDimensional === true
     };
 }
@@ -1086,7 +1087,7 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
                 Tout[i] = next;
             }
             totalCpuUnits += Nx * (ASSEMBLY_COST_PER_NODE + 8);
-            if (maxDelta < 1e-3) break;
+            if (maxDelta < ERROR_RESOLUTION_K) break;
         }
     };
     const predictStartStep = (T) => {
@@ -1153,10 +1154,6 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
     let startProbe = null; // { stage, h, full, start, tries }
     let startProbeDoneInPhase = false;
     let probeTimeOffset = 0;
-    // Порог остановки итераций Пикара на шаге: не грубее ошибки, разрешённой этому шагу по времени.
-    // Остаток итераций — такая же ошибка решения шага; при общем пороге он доходил до 0,1 K там, где
-    // шагу разрешено намного меньше, и случайно (по числу итераций) менял оценку точности
-    let picardTolK = cfg.nonlinearToleranceK;       // время первого полушага при расчёте второго (до принятия)
     const probeReplay = [];        // готовые полушаги: решение и разложение
     let targetStepRedone = false;  // шаг достижения цели уже пересчитан точно до цели
     let bdfHistoryTerm = new Float64Array(size2D);
@@ -1332,7 +1329,7 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
                 }
                 const units = Nx * (ASSEMBLY_COST_PER_NODE + 8);
                 totalCpuUnits += units;
-                if (maxDelta < 1e-3) break;
+                if (maxDelta < ERROR_RESOLUTION_K) break;
             }
             Told.set(resT);
         }
@@ -1880,7 +1877,6 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
             nonlinearConverged = true;
         }
         let prevDeltaK = Infinity;
-        let consecutiveBadSteps = 0;
         let luValidForStep = false;
         for (let iter = 0; iter < (replay ? 0 : MAX_PICARD_ITERATIONS); iter++) {
             totalPicardIterations++;
@@ -2081,26 +2077,25 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
 
             buffers[newIdx].set(solverX);
             lastIterMaxSignedDiff = localMaxSignedDiff;
-            {
-                const rho = Number.isFinite(prevDeltaK) && prevDeltaK > 0 ? Math.min(0.9, maxDeltaK / prevDeltaK) : 1;
-                picardRemainingErrK = rho < 1 ? maxDeltaK * Math.min(1, rho / (1 - rho)) : maxDeltaK;
-            }
-            if (maxDeltaK < picardTolK) {
+            // Скорость сходимости ρ — отношение поправок соседних итераций. При линейной сходимости
+            // оставшаяся ошибка — сумма будущих поправок: δ·ρ/(1−ρ). На первой итерации ρ ещё
+            // неизвестна — остаток оценивается самой поправкой
+            const rho = Number.isFinite(prevDeltaK) && prevDeltaK > 0 ? maxDeltaK / prevDeltaK : NaN;
+            picardRemainingErrK = !Number.isFinite(rho) ? maxDeltaK : rho < 1 ? maxDeltaK * rho / (1 - rho) : Infinity;
+            // остаток итераций неразличим в оценке ошибки
+            if (picardRemainingErrK < ERROR_RESOLUTION_K) {
                 nonlinearConverged = true;
                 break;
             }
-// Контроль расходимости и стагнации Пикара
-            if (iter >= 4) {
-                if (maxDeltaK > prevDeltaK * 1.20) {
-                    consecutiveBadSteps++;
-                    if (consecutiveBadSteps >= 2) break;
-                } else {
-                    consecutiveBadSteps = 0;
-                }
-                if (iter >= 6 && maxDeltaK >= prevDeltaK * 0.95) break;
+            if (useChord) {
+                // Хорда (старое разложение) сходится медленно или не сходится: обновить разложение,
+                // если оставшиеся итерации хорды обошлись бы дороже одного разложения
+                const chordItersLeft = rho < 1 ? Math.log(ERROR_RESOLUTION_K / picardRemainingErrK) / Math.log(rho) : Infinity;
+                if (chordItersLeft * CHORD_PASS_CPU_COST > PICARD_PASS_CPU_COST) luValidForStep = false;
+            } else if (rho >= 1) {
+                // Не сжимает даже итерация со свежей матрицей — шаг не сойдётся: отказ, шаг уменьшается
+                break;
             }
-            // Хорда сходится медленно (матрица сильно изменилась) — на следующей итерации обновить разложение
-            if (iter > 0 && maxDeltaK > 0.3 * prevDeltaK) luValidForStep = false;
             prevDeltaK = maxDeltaK;
         }
 // --- Обработка отказа нелинейной сходимости (откат шага dt) ---
@@ -2122,7 +2117,7 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
                 break;
             }
             const residualRatio = Number.isFinite(lastIterMaxSignedDiff) && Math.abs(lastIterMaxSignedDiff) > 0
-                ? Math.abs(lastIterMaxSignedDiff) / picardTolK
+                ? Math.abs(lastIterMaxSignedDiff) / ERROR_RESOLUTION_K
                 : DT_FALLBACK_RESIDUAL_RATIO;
             const autoShrink = clamp(DT_SAFETY_FACTOR / Math.sqrt(residualRatio), DT_REJECT_MIN_SHRINK, DT_REJECT_MAX_SHRINK);
             dt *= autoShrink;
@@ -2425,7 +2420,6 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
             const phaseTime = elapsed + remain;
             const share = phaseTime > 0 ? dt / phaseTime : 1;
             stepTimeTol = Math.min(cfg.timeToleranceK, cfg.timeToleranceK * share * Math.exp(lambda * remain));
-            picardTolK = clamp(stepTimeTol, 0.001, MAX_PICARD_TOLERANCE_K);
         }
         // Локальная ошибка ∝ dt² у Эйлера и ∝ dt³ у BDF2
         const dtAccuracy = (currentStepTimeErr > 1e-6)
