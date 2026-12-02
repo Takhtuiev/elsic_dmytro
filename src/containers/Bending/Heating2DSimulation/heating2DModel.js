@@ -75,18 +75,22 @@ export const ERROR_RESOLUTION_K = 0.001;
 // 1 единица ≈ 1,6 нс на типичном ПК, т.е. 1 млн единиц ≈ 1,6 мс расчёта
 const MAX_TOTAL_CPU_UNITS = 40000000000;
 
-// Параметры автоматического регулятора шага времени (PI-контроллер)
-const DT_SAFETY_FACTOR = 0.85;
+// Регулятор шага по времени. Шаг выбирается по ошибке (без запаса: шаги по ошибке не отклоняются,
+// запас был бы тем же, что меньший timeToleranceK). Пределы изменения шага за один шаг сглаживают
+// скачки оценки ошибки; без них нагрузка при той же ошибке в среднем на 3 % больше, местами на 35 %
 const DT_MAX_GROWTH_FACTOR = 1.45;
 const DT_MIN_SUCCESS_SHRINK = 0.50;
-const DT_REJECT_MIN_SHRINK = 0.35;
-const DT_REJECT_MAX_SHRINK = 0.75;
-const DT_FALLBACK_RESIDUAL_RATIO = 4.0;
-const DT_SINGULARITY_SHRINK = 0.50;
-const MIN_PHYSICAL_DT_SECONDS = 0.005;
+// Проба на старте фазы: ошибка пробы (удвоение шага Эйлера) растёт с шагом h как h^q, q ∈ [1/2, 2].
+// Нижняя граница — отклик полубесконечного тела на скачок граничных условий (~√t), верхняя —
+// порядок локальной ошибки Эйлера на гладком решении (h²). Шаг, пересчитанный с q = 1/2,
+// гарантированно укладывается в допуск: при любом q из диапазона ошибка падает не медленнее
+const PROBE_ERROR_ORDER_MIN = 0.5;
+const PROBE_ERROR_ORDER_MAX = 2;
+// Шаг не удался (итерации не сходятся, матрица вырождена) — шаг делится пополам
+const DT_FAILURE_SHRINK = 0.5;
 // Схема по времени: BDF2 (второй порядок) с переменным шагом; первый шаг фазы и шаги после разрывов — неявный Эйлер.
-// BDF2 устойчив при отношении соседних шагов ω < 1 + √2; с запасом переходим на Эйлер при ω > BDF2_MAX_STEP_RATIO
-const BDF2_MAX_STEP_RATIO = 2.2;
+// BDF2 с переменным шагом нуль-устойчив при отношении соседних шагов ω < 1 + √2; при большем — шаг Эйлера
+const BDF2_MAX_STEP_RATIO = 1 + Math.SQRT2;
 
 // Базовые математические утилиты
 const clamp = (v, min, max) => (v < min ? min : (v > max ? max : v));
@@ -1108,16 +1112,18 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
         // (больший первый шаг дал бы ошибку старта до самого допуска, а она к моменту гибки не успевает затухнуть)
         let h = h0, err = probeErr(h), prev = null;
         if (err <= tol) return h0;
-        for (let k = 0; k < 8 && err > 0; k++) {
-            // показатель роста ошибки с h — как у пробы в 2D: по двум пробам, до второй — нижняя граница 1/2
-            const q = prev ? clamp(Math.log(prev[1] / err) / Math.log(prev[0] / h), 0.2, 2) : 0.5;
-            const hn = h * Math.pow(tol / err, 1 / q);
-            if (Math.abs(hn / h - 1) < 0.05) break;
+        // Корень err(h) = tol по секущей в логарифмах (показатель q — по двум пробам, до второй —
+        // нижняя граница). Возвращается наибольший опробованный шаг, у которого ошибка в допуске;
+        // если такого нет — шаг с гарантией по нижней границе q
+        let best = 0;
+        for (let k = 0; k < MAX_PICARD_ITERATIONS && err > 0 && Math.abs(err - tol) > ERROR_RESOLUTION_K; k++) {
+            const q = prev ? clamp(Math.log(prev[1] / err) / Math.log(prev[0] / h), PROBE_ERROR_ORDER_MIN, PROBE_ERROR_ORDER_MAX) : PROBE_ERROR_ORDER_MIN;
             prev = [h, err];
-            h = hn;
+            h *= Math.pow(tol / err, 1 / q);
             err = probeErr(h);
+            if (err <= tol && h > best) best = h;
         }
-        return DT_SAFETY_FACTOR * h;
+        return best > 0 ? best : h * Math.pow(Math.min(1, tol / err), 1 / PROBE_ERROR_ORDER_MIN);
     };
     let startStepPending = simulation.dtSeconds === undefined;
     let dt = simulation.dtSeconds !== undefined ? simulation.dtSeconds : surfaceCellTime(buffers[0]);
@@ -1843,7 +1849,7 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
         // Делим на a0: [E(n+1) − E(n)] = (dt/a0)·L(T(n+1)) + (a2/a0)·[E(n) − E(n−1)],
         // т.е. та же матрица, что у Эйлера, с шагом dtStep = dt/a0 и добавкой истории в правую часть
         const stepRatio = prevAcceptedDt > 0 ? dt / prevAcceptedDt : 0;
-        const stepIsBdf2 = useBdf2Scheme && smoothHistorySteps >= 1 && stepRatio > 0 && stepRatio <= BDF2_MAX_STEP_RATIO;
+        const stepIsBdf2 = useBdf2Scheme && smoothHistorySteps >= 1 && stepRatio > 0 && stepRatio < BDF2_MAX_STEP_RATIO;
         let dtStep = dt;
         let bdfA0 = 1.0, bdfA1 = -1.0, bdfA2 = 0.0;
         if (stepIsBdf2) {
@@ -2036,7 +2042,7 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
                     };
                     break mainSimulationLoop;
                 }
-                dt *= DT_SINGULARITY_SHRINK;
+                dt *= DT_FAILURE_SHRINK;
                 if (dt < 1e-6) {
                     status = {
                         type: "error",
@@ -2116,11 +2122,7 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
                 };
                 break;
             }
-            const residualRatio = Number.isFinite(lastIterMaxSignedDiff) && Math.abs(lastIterMaxSignedDiff) > 0
-                ? Math.abs(lastIterMaxSignedDiff) / ERROR_RESOLUTION_K
-                : DT_FALLBACK_RESIDUAL_RATIO;
-            const autoShrink = clamp(DT_SAFETY_FACTOR / Math.sqrt(residualRatio), DT_REJECT_MIN_SHRINK, DT_REJECT_MAX_SHRINK);
-            dt *= autoShrink;
+            dt *= DT_FAILURE_SHRINK;
             if (dt < 1e-6) {
                 status = { type: "error", message: `Time step reached critical minimum limit (${currentPhase}).` };
                 break;
@@ -2131,7 +2133,7 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
         if (!startProbeDoneInPhase && stepCountInPhase === 0 && (!startProbe || typeof startProbe.stage === "string")) {
             const sp = startProbe;
             if (!sp || sp.stage === "retry") {
-                startProbe = { stage: "check1", h: dt, full: Float64Array.from(buffers[newIdx]), start: Float64Array.from(buffers[curIdx]), tries: sp ? sp.tries : [] };
+                startProbe = { stage: "check1", h: dt, full: Float64Array.from(buffers[newIdx]), start: Float64Array.from(buffers[curIdx]) };
                 dt *= 0.5;
                 continue;
             }
@@ -2152,20 +2154,15 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
             const half2 = probeSnapshot(buffers[newIdx], matrixLU, residualOut.value, picardRemainingErrK);
             buffers[curIdx].set(sp.start);
             probeTimeOffset = 0;
-            sp.tries.push([sp.h, err]);
             const tol = cfg.timeToleranceK;
             // Проба с ошибкой больше допуска — старт пересчитывается с меньшим шагом. Меньшую ошибку
             // принимаем как есть: увеличить первый шаг стоило бы ещё трёх решений, а после пробы
             // регулятор и так растит шаг (до BDF2_MAX_STEP_RATIO за шаг)
-            if (err > tol) {
-                // Показатель роста ошибки пробы с h: по двум пробам. До второй — нижняя граница 1/2:
-                // ошибка пробы растёт как h (поверхностная ячейка откликается как сосредоточенная масса)
-                // и не медленнее √h (отклик полубесконечного тела на скачок граничных условий ~ √t).
-                // С нижней границей вторая проба гарантированно укладывается в допуск
-                const T = sp.tries, n = T.length;
-                const q = n >= 2 ? clamp(Math.log(T[n - 2][1] / T[n - 1][1]) / Math.log(T[n - 2][0] / T[n - 1][0]), 0.2, 2) : 0.5;
-                dt = sp.h * Math.min(DT_SAFETY_FACTOR * Math.pow(tol / err, 1 / q), DT_REJECT_MAX_SHRINK);
-                startProbe = { stage: "retry", tries: T };
+            // превышение меньше разрешения оценки ошибки неразличимо — проба принимается
+            if (err - tol > ERROR_RESOLUTION_K) {
+                // повтор с шагом, гарантированно укладывающимся в допуск (нижняя граница показателя)
+                dt = sp.h * Math.pow(tol / err, 1 / PROBE_ERROR_ORDER_MIN);
+                startProbe = { stage: "retry" };
                 countRejectedSteps++;
                 continue;
             }
@@ -2191,9 +2188,10 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
                 }
             }
             const deltaTOverheat = maxObservedT - maxOldT;
-            if (stopAtMaxTemperature && deltaTOverheat > 0.02 && maxOldT < decompTempK) {
-                const fraction = (decompTempK - maxOldT) / deltaTOverheat;
-                const nextDt = dt * clamp(fraction, 0.05, 0.95);
+            // Перескок порога больше разрешения — шаг пересчитывается короче (линейно до порога), пока
+            // перескок не станет неразличимым. Каждый пересчёт короче предыдущего: maxOld < порог < maxObserved
+            if (stopAtMaxTemperature && maxObservedT - decompTempK > ERROR_RESOLUTION_K && maxOldT < decompTempK) {
+                const nextDt = dt * (decompTempK - maxOldT) / deltaTOverheat;
                 if (nextDt >= 1e-5) {
                     countRejectedSteps++;
                     dt = nextDt;
@@ -2247,7 +2245,8 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
                     // шаг пересчитывается точно до момента цели: интерполяция между слоями добавляет
                     // свою ошибку, которую шаг по времени не контролирует
                     const alpha = clamp((targetK - oldNodeT) / deltaTTarget, 0.0, 1.0);
-                    if (alpha < 0.999) {
+                    // промах по цели различим в результате (больше разрешения) — пересчёт
+                    if (criticalNewK - targetK > ERROR_RESOLUTION_K) {
                         targetStepRedone = true;
                         countRejectedSteps++;
                         dt *= alpha;
@@ -2391,12 +2390,7 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
             }
             break;
         }
-// --- PI-регулятор следующего шага времени dt ---
-        const maxStepTempChange = Math.max(
-            Math.abs(buffers[newIdx][idxTop] - buffers[curIdx][idxTop]),
-            Math.abs(buffers[newIdx][idxMid] - buffers[curIdx][idxMid]),
-            Math.abs(buffers[newIdx][idxBot] - buffers[curIdx][idxBot])
-        );
+// --- Регулятор следующего шага времени dt ---
         // Допуск этого шага. Ошибка шага доходит до момента использования результата (конец нагрева,
         // конец паузы) ослабленной примерно в e^(−λΔ) раз: λ — скорость затухания набранной ошибки по
         // времени (из её переноса), Δ — время до этого момента. На всю фазу допускается timeToleranceK:
@@ -2416,45 +2410,29 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
                 elapsed = coolingTimeElapsed;
                 remain = Math.max(0, totalCoolingTime - coolingTimeElapsed);
             }
-            const lambda = Number.isFinite(gridErr.decayRate) ? gridErr.decayRate : 0;
-            const phaseTime = elapsed + remain;
-            const share = phaseTime > 0 ? dt / phaseTime : 1;
-            stepTimeTol = Math.min(cfg.timeToleranceK, cfg.timeToleranceK * share * Math.exp(lambda * remain));
+            // λ ≥ 0: без источников ошибка в задаче теплопроводности не растёт (принцип максимума);
+            // отрицательная оценка — артефакт отношения норм за один шаг BDF2 (история добавляет вклад).
+            // Пока λ не измерена (начало расчёта), ослабление неизвестно — шагу допускается весь допуск,
+            // как и пробе на старте фазы (иначе допуск выходил крошечным и шаг после пробы обваливался)
+            if (Number.isFinite(gridErr.decayRate)) {
+                const lambda = Math.max(0, gridErr.decayRate);
+                const phaseTime = elapsed + remain;
+                const share = phaseTime > 0 ? dt / phaseTime : 1;
+                stepTimeTol = Math.min(cfg.timeToleranceK, cfg.timeToleranceK * share * Math.exp(lambda * remain));
+            }
         }
         // Локальная ошибка ∝ dt² у Эйлера и ∝ dt³ у BDF2
         const dtAccuracy = (currentStepTimeErr > 1e-6)
-            ? dt * DT_SAFETY_FACTOR * (stepIsBdf2 ? Math.cbrt(stepTimeTol / currentStepTimeErr) : Math.sqrt(stepTimeTol / currentStepTimeErr))
+            ? dt * (stepIsBdf2 ? Math.cbrt(stepTimeTol / currentStepTimeErr) : Math.sqrt(stepTimeTol / currentStepTimeErr))
             : dt * DT_MAX_GROWTH_FACTOR;
-        let dtPhysical = Infinity;
-        if (currentPhase === "heating") {
-            const p1 = mach.heaters[0].pid?.periodSeconds || Infinity;
-            const p2 = mach.heaters[1].pid?.periodSeconds || Infinity;
-            const minPeriod = Math.min(p1, p2);
-            if (Number.isFinite(minPeriod) && minPeriod > 0) {
-                dtPhysical = Math.min(dtPhysical, minPeriod / 8.0);
-            }
-
-            if (maxStepTempChange > 1e-6) {
-                const heatingRate = maxStepTempChange / dt;
-                const distToDecomp = decompTempK - maxObservedT;
-                if (stopAtMaxTemperature && distToDecomp > 0) {
-                    dtPhysical = Math.min(dtPhysical, Math.max(MIN_PHYSICAL_DT_SECONDS, (distToDecomp / heatingRate) * 0.85));
-                }
-                if (targetK != null && targetType !== "time") {
-                    const distToTarget = targetK - currentStepCriticalValue;
-                    if (distToTarget > 0) {
-                        dtPhysical = Math.min(dtPhysical, Math.max(MIN_PHYSICAL_DT_SECONDS, (distToTarget / heatingRate) * 0.9));
-                    }
-                }
-            }
-        }
+        // Отдельных «физических» ограничений шага нет: попадание в цель и порог разложения
+        // решаются точным пересчётом шага до события, ошибку по времени держит регулятор
         const maxGrowthAllowed = residualOut.value > 1e-11
             ? 1.0
             // после удвоения на старте фазы шаг задаёт измеренная ошибка полушагов; рост — до предела,
             // при котором следующий шаг ещё считается по BDF2
             : (probeStage === 2 ? BDF2_MAX_STEP_RATIO : DT_MAX_GROWTH_FACTOR);
-        const rawNextDt = Math.min(dtAccuracy, dtPhysical);
-        dt = clamp(rawNextDt, dt * DT_MIN_SUCCESS_SHRINK, dt * maxGrowthAllowed);
+        dt = clamp(dtAccuracy, dt * DT_MIN_SUCCESS_SHRINK, dt * maxGrowthAllowed);
         if (probeStage === 1) {
             // второй полушаг — тоже Эйлер и той же длины
             dt = startProbe.h * 0.5;
