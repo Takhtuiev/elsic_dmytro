@@ -87,13 +87,15 @@ export const GRID_LOAD_TASK = defineTask({
             max: 5,
             step: (bp) => getGridDensityLimitsY(bp.machine).step
         },
-        tempStepK: {
-            label: "Temperature step",
-            path: "simulation.accuracyMode.tempStepK",
+        timeToleranceK: {
+            label: "Time tolerance",
+            path: "simulation.accuracyMode.timeToleranceK",
             unit: "K",
-            // С BDF2 ошибка по времени мала даже при крупном шаге — нужен широкий диапазон
-            min: 0.3,
-            max: 10,
+            // Допуск ошибки по времени в конце нагрева и в момент гибки (верхняя граница: итоговая
+            // ошибка по времени в несколько раз меньше). Шаг по времени модель выбирает сама
+            // Нижняя граница: у задачи «минимум ошибки» лучшие точки упирались в прежние 0.1
+            min: 0.02,
+            max: 5,
             step: 0.01
         }
     },
@@ -104,11 +106,13 @@ export const GRID_LOAD_TASK = defineTask({
             // «Операции решателя»: 1 млн ≈ 1,6 мс расчёта (80 млн ≈ 0,13 с)
             read: (res) => res?.technicalMetrics?.iterations?.totalGridPointsProcessed,
             unit: "ops",
-            // Цена одного шага по времени: число шагов целое, и нагрузка меняется скачками на шаг —
-            // разница меньше этого несущественна
+            // Число шагов по времени целое: разница нагрузки, делённая на цену шага, — на сколько шагов
+            // различаются точки. Округляем до целого: меньше половины цены шага — тот же набор шагов
+            // (разница от итераций Пикара), от половины — точка экономит шаг. Порог «целая цена шага»
+            // отбрасывал как раз экономию в один шаг: шаги стоят по-разному, и она выходит чуть меньше средней
             resolution: (res) => {
                 const it = res?.technicalMetrics?.iterations;
-                return it?.totalTimeSteps > 0 ? it.totalGridPointsProcessed / it.totalTimeSteps : NaN;
+                return it?.totalTimeSteps > 0 ? 0.5 * it.totalGridPointsProcessed / it.totalTimeSteps : NaN;
             },
             max: 80e6,
             growsOnly: true
@@ -128,8 +132,7 @@ export const GRID_LOAD_TASK = defineTask({
         }
     },
 
-    minimize: "cpuLoad",
-    simulation: { calculateAccuracyError: true }
+    minimize: "cpuLoad"
 });
 
 // ============================================================================
@@ -171,8 +174,7 @@ export const PID_MAX_TEMP_TASK = defineTask({
         }
     },
 
-    maximize: "peakSurfaceTemp",
-    simulation: { calculateAccuracyError: false }
+    maximize: "peakSurfaceTemp"
 });
 
 // ============================================================================

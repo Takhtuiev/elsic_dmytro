@@ -7,6 +7,7 @@ import {
     formatNumber,
     isMonotoneX,
     makeScale,
+    niceStep,
     monotonePath,
     niceTicks,
     polylinePath,
@@ -16,23 +17,32 @@ import {
     valueAtX
 } from "./chartMath";
 import { placeAxisMarks, placeLabels } from "./labelPlacement";
+import {
+    MARKER_MIN_RADIUS,
+    PLOT_BOTTOM,
+    PLOT_TOP,
+    PLOT_TOP_WITH_HEADER,
+    TICK_FONT,
+    VALUE_FONT
+} from "./chartLayout";
 
 // ============================================================================
 // Оформление
 // ============================================================================
 const FONT_FAMILY = '"Roboto Mono","SF Mono",Consolas,"Liberation Mono",monospace';
-const TICK_FONT = 8;
-const VALUE_FONT = 9;
 const CHAR_WIDTH = 0.6;              // ширина символа моноширинного шрифта, доля от кегля
 const PX_PER_Y_TICK = 26;            // желаемое расстояние между делениями по вертикали
 const PX_PER_X_TICK = 64;            // ...и по горизонтали
 const AXIS_LABEL_GAP = 10;           // минимальный зазор между подписями на оси
 const RANGE_OPACITY = 0.07;
+const TOP_HEADROOM_STEPS = 0.5;     // запас над максимумом данных, доля шага сетки
 const SMOOTH_MAX_POINTS_PER_PX = 1 / 3;  // сглаживать, если точек не больше 1 на 3 px
 const DOTS_MAX_POINTS_PER_PX = 1 / 5;    // точки узлов рисовать, если не гуще 1 на 5 px
 const DECIMATE_POINTS_PER_PX = 1.5;      // прореживать, если гуще 1,5 точки на px
 
 const textWidth = (text, fontSize) => String(text).length * fontSize * CHAR_WIDTH;
+// Единица после числа: градус — слитно, остальные — через пробел («180°», «12 mm», «111.6 s»)
+const unitSuffix = (unit) => (!unit ? "" : unit === "°" ? unit : ` ${unit}`);
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 
 // Значение предела: как у делений, а если оно не «круглое» — на один знак точнее
@@ -141,9 +151,14 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
     // --- Поля и масштабы (поле слева зависит от ширины подписей делений) ---
     // Легенда (chart.legend: [{ label, color, opacity }]) — строка над областью графика
     const legendItems = (chart.legend || []).filter(it => it && it.label);
-    const top = legendItems.length || headerReserve > 0 ? 20 : 8;
-    const bottom = 17;
+    const top = legendItems.length || headerReserve > 0 ? PLOT_TOP_WITH_HEADER : PLOT_TOP;
+    const bottom = PLOT_BOTTOM;
     const roughH = Math.max(20, height - top - bottom);
+    // Над максимумом — не меньше половины шага сетки (если верх шкалы не задан явно)
+    if (!isNum(yAxis.max) && yHi > yLo) {
+        const lo = isNum(yAxis.min) ? yAxis.min : yLo;
+        yHi += niceStep(yHi - lo, roughH / PX_PER_Y_TICK) * TOP_HEADROOM_STEPS;
+    }
     const [yd0, yd1] = resolveDomain(yAxis, yLo, yHi, { nice: true, targetTicks: roughH / PX_PER_Y_TICK });
     const yMinV = Math.min(yd0, yd1), yMaxV = Math.max(yd0, yd1);
     const yTickInfo = niceTicks(yMinV, yMaxV, roughH / PX_PER_Y_TICK);
@@ -172,10 +187,14 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
     }
     yTickValues.sort((a, b) => a - b);
 
+    // Правило единиц: единица оси пишется один раз — у самой верхней подписи оси Y
+    // и у подписи правого края оси X. Поле слева — с запасом под неё у любой подписи.
+    const yUnitText = unitSuffix(units.y);
+    const xUnitText = unitSuffix(units.x);
     const leftLabelChars = Math.max(
         1,
-        ...yTickValues.map(t => fmtYExact(t).length + units.y.length + (units.y.length > 1 ? 1 : 0)),
-        ...yLimits.map(l => fmtYExact(l.value).length)
+        ...yTickValues.map(t => fmtYExact(t).length + yUnitText.length),
+        ...yLimits.map(l => fmtYExact(l.value).length + yUnitText.length)
     );
     const left = Math.round(Math.max(24, textWidth("0".repeat(leftLabelChars), TICK_FONT) + 9));
 
@@ -193,9 +212,12 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
             }
         }
     }
-    const fmtValue = (v) => (units.y === "°" ? String(Math.round(v)) : fmtY(v)) + units.y;
+    const fmtValue = (v) => (units.y === "°" ? String(Math.round(v)) : fmtY(v)) + yUnitText;
     const rightChars = endCandidates.reduce((m, c) => Math.max(m, fmtValue(c.point[1]).length), 0);
-    const right = Math.round(rightChars ? textWidth("0".repeat(rightChars), VALUE_FONT) + 10 : 10);
+    // Подпись правого края шкалы X центрирована на рамке — поле справа не меньше её половины
+    const xEdgeTicks = niceTicks(xMinV, xMaxV, Math.max(2, (width - left - 10) / PX_PER_X_TICK));
+    const xEdgeHalf = textWidth(formatExact(xd1, decimalsForStep(xEdgeTicks.step), xEdgeTicks.step) + xUnitText, TICK_FONT) / 2;
+    const right = Math.round(Math.max(rightChars ? textWidth("0".repeat(rightChars), VALUE_FONT) + 10 : 10, xEdgeHalf + 3));
 
     const plot = { l: left, r: Math.max(left + 10, width - right), t: top, b: Math.max(top + 10, height - bottom) };
     const wPlot = plot.r - plot.l;
@@ -225,6 +247,8 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
     const curvesForLabels = [];
     const series = graphs.map(g => {
         const pixelSegments = [];
+        // Точки, где кривую обрезает граница вида: это не концы и не экстремумы данных
+        const cutPoints = new Set();
         let visibleCount = 0;
         let minP = null, maxP = null, firstP = null, lastP = null;
         for (const seg of g.segments) {
@@ -233,6 +257,8 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
             while (a < seg.length && (seg[a][0] < xMinV || seg[a][0] > xMaxV)) a++;
             while (b >= 0 && (seg[b][0] < xMinV || seg[b][0] > xMaxV)) b--;
             if (a > b) continue;
+            if (a > 0) cutPoints.add(seg[a]);
+            if (b < seg.length - 1) cutPoints.add(seg[b]);
             for (let i = a; i <= b; i++) {
                 const p = seg[i];
                 if (p[0] < xMinV || p[0] > xMaxV) continue;
@@ -269,7 +295,7 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
                 }
             }
         }
-        return { ...g, path, dots, minP, maxP, firstP, lastP };
+        return { ...g, path, dots, minP, maxP, firstP, lastP, cutPoints };
     });
 
     // --- Маркеры и подписи значений ---
@@ -280,7 +306,7 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
         if (!s.showMarker || !showPoints || !s.firstP) continue;
         const pts = [];
         const add = (p, kind) => {
-            if (!p || p[1] < yMinV || p[1] > yMaxV) return;
+            if (!p || p[1] < yMinV || p[1] > yMaxV || s.cutPoints.has(p)) return;
             if (pts.some(q => q.p === p)) return;
             pts.push({ p, kind });
         };
@@ -299,7 +325,7 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
         for (const { p, kind } of pts) {
             const x = xs(p[0]), y = ys(p[1]);
             const fill = kind === "min" ? palette.info.main : kind === "max" ? palette.error.main : s.color;
-            const r = Math.max(2.2, s.lineWidth * 1.2);
+            const r = Math.max(MARKER_MIN_RADIUS, s.lineWidth * 1.2);
             markers.push({ key: `${s.index}-${kind}`, x, y, r, fill, opacity: s.opacity });
             if (!showLabels) continue;
             if (endKeys.has(s.index) && p === s.lastP) continue;
@@ -369,13 +395,14 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
         };
     });
 
-    // Единица оси значений — у верхней подписи деления (или в углу, если верх не занят)
+    // Единица оси Y — у самой верхней видимой подписи (деление или предел)
     {
-        const topTick = yTicks.filter(t => !t.hidden).sort((a, b) => a.y - b.y)[0];
-        if (topTick && topTick.y - plot.t < 12) topTick.text += units.y.length > 1 ? ` ${units.y}` : units.y;
+        const topLabel = [
+            ...yTicks.filter(t => !t.hidden).map(t => ({ item: t, y: t.y })),
+            ...yLimitMarks.map(m => ({ item: m, y: m.labelY }))
+        ].sort((a, b) => a.y - b.y)[0];
+        if (topLabel) topLabel.item.text += yUnitText;
     }
-    const yUnitInCorner = !yTicks.some(t => !t.hidden && t.y - plot.t < 12)
-        && !yLimitMarks.some(m => m.labelY - plot.t < 12);
 
     const xLines = (xAxis.lines || [])
         .filter(l => isNum(l?.value) && l.value >= xMinV - 1e-9 && l.value <= xMaxV + 1e-9)
@@ -391,7 +418,8 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
     const xTickXs = xTickValues.map(v => xs(v));
 
     const leftEdgeText = formatExact(xd0, xDecimals, xTickInfo.step);
-    const rightEdgeText = formatExact(xd1, xDecimals, xTickInfo.step);
+    // Единица оси X — у подписи правого края (она есть всегда)
+    const rightEdgeText = formatExact(xd1, xDecimals, xTickInfo.step) + xUnitText;
     const leftEdgeHalfW = textWidth(leftEdgeText, TICK_FONT) / 2;
     const rightEdgeHalfW = textWidth(rightEdgeText, TICK_FONT) / 2;
 
@@ -399,7 +427,7 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
     const rawXLimits = xLines
         .filter(l => l.axisMark !== false)
         .map((l, i) => {
-            const text = formatExact(l.value, xDecimals, xTickInfo.step);
+            const text = formatExact(l.value, xDecimals, xTickInfo.step) + (Math.abs(l.value - xd1) < 1e-9 ? xUnitText : "");
             return {
                 value: l.value,
                 x: l.x,
@@ -407,16 +435,27 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
                 size: textWidth(text, TICK_FONT),
                 priority: l.priority ?? (100 - i),
                 color: l.color || palette.text.secondary,
+                bold: true,
                 text
             };
         });
+    // Края шкалы показываются всегда и не сдвигаются: подписи линий рядом с ними отодвигаются сами.
+    // Если на краю стоит линия, её подпись и есть подпись края.
+    const EDGE_PRIORITY = Infinity;
+    for (const [value, text] of [[xd0, leftEdgeText], [xd1, rightEdgeText]]) {
+        if (rawXLimits.some(m => Math.abs(m.value - value) < 1e-9)) continue;
+        const x = xs(value);
+        rawXLimits.push({ value, x, pos: x, size: textWidth(text, TICK_FONT), priority: EDGE_PRIORITY, fixed: true, color: palette.text.secondary, bold: false, text });
+    }
 
     const xLimitMarks = placeAxisMarks(rawXLimits, {
-        lo: plot.l,
-        hi: plot.r,
+        // подписи краёв центрированы на рамке и выходят за неё на полширины
+        lo: plot.l - leftEdgeHalfW,
+        hi: plot.r + rightEdgeHalfW,
         gap: 6,
         maxShift: 22,
-        centerPos: xs(0)
+        // симметричная раскладка от нуля — только если ноль внутри шкалы, а не на краю
+        centerPos: xMinV < 0 && xMaxV > 0 ? xs(0) : null
     }).map((m) => ({ ...m, labelX: m.labelPos }));
 
     const xTicks = xTickValues.map((v, i) => {
@@ -429,7 +468,8 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
             Math.abs(x - plot.l) < leftEdgeHalfW + halfW + 4 ||
             Math.abs(x - plot.r) < rightEdgeHalfW + halfW + 4
         );
-        return { value: v, x, text, hidden: overlapsLimit || overlapsEdge };
+        // края подписаны отметками (xLimitMarks)
+        return { value: v, x, text, hidden: isEdge || overlapsLimit || overlapsEdge };
     });
 
     // Текстовые пометки на вертикальных линиях («Центр», «Гибочная зона…»)
@@ -527,9 +567,7 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
         series, markers, valueLabels, placement, endLabels,
         yTicks, xTicks, minorX, minorY, yLimitMarks, xLimitMarks, xLines, xLineNotes, yLineNotes,
         probe: chart.probe?.field ? chart.probe : null,
-        yRanges, xRanges, xRangeNotes, fillPolygons, yUnitInCorner, legend: layoutLegend(legendItems, left, width - 4 - headerReserve),
-        xUnitVisible: !xTicks.some(t => !t.hidden && plot.r - t.x < textWidth(t.text, TICK_FONT) / 2 + textWidth(units.x, TICK_FONT) + 4) &&
-            !xLimitMarks.some(m => plot.r - m.labelX < m.size / 2 + textWidth(units.x, TICK_FONT) + 4)
+        yRanges, xRanges, xRangeNotes, fillPolygons, legend: layoutLegend(legendItems, left, width - 4 - headerReserve)
     };
 }
 
@@ -594,13 +632,13 @@ function HoverReadout({ model, hover, rows, xValue, palette, xDecimals, yDecimal
     let lines;
     if (probe) {
         const v = fieldValueAt(probe.field, xValue, yValue);
-        header = `${formatNumber(xValue, xDecimals + 1)} × ${formatNumber(yValue, yDecimals + 1)} ${units.x}`;
+        header = `${formatNumber(xValue, xDecimals + 1)} × ${formatNumber(yValue, yDecimals + 1)}${unitSuffix(units.x)}`;
         lines = [{ color: null, text: v === null ? "—" : `${formatNumber(v, probe.decimals ?? 1)}${probe.unit ?? ""}`, name: "" }];
     } else {
-        header = `${formatNumber(xValue, xDecimals + 1)} ${units.x}`;
+        header = `${formatNumber(xValue, xDecimals + 1)}${unitSuffix(units.x)}`;
         lines = rows.length
-            ? rows.slice(0, 8).map(({ s, v }) => ({ color: s.color, text: `${formatNumber(v, yDecimals + 1)}${units.y}`, name: s.name }))
-            : [{ color: null, text: `${formatNumber(yValue, yDecimals + 1)} ${units.y}`, name: "" }];
+            ? rows.slice(0, 8).map(({ s, v }) => ({ color: s.color, text: `${formatNumber(v, yDecimals + 1)}${unitSuffix(units.y)}`, name: s.name }))
+            : [{ color: null, text: `${formatNumber(yValue, yDecimals + 1)}${unitSuffix(units.y)}`, name: "" }];
     }
     const fs = 8.5;
     const lineH = fs + 3;
@@ -866,21 +904,15 @@ const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
                         {model.xTicks.map(t => !t.hidden && (
                             <text key={`xt-${t.value}`} x={t.x} y={model.plot.b + 4} textAnchor="middle" dominantBaseline="hanging">{t.text}</text>
                         ))}
-                        <text x={model.plot.r} y={model.plot.b + 4} textAnchor="end" dominantBaseline="hanging" opacity={0.8}>
-                            {model.xUnitVisible ? model.units.x : ""}
-                        </text>
                     </g>
                     <g fontSize={TICK_FONT} fontWeight={700}>
                         {model.yLimitMarks.map((m, i) => (
                             <text key={`ylt-${i}`} x={model.plot.l - 4} y={m.labelY} textAnchor="end" dominantBaseline="central" fill={m.color}>{m.text}</text>
                         ))}
                         {model.xLimitMarks.map((m, i) => (
-                            <text key={`xlt-${i}`} x={m.labelX} y={m.labelY ?? model.plot.b + 4} textAnchor="middle" dominantBaseline="hanging" fill={m.color}>{m.text}</text>
+                            <text key={`xlt-${i}`} x={m.labelX} y={m.labelY ?? model.plot.b + 4} textAnchor="middle" dominantBaseline="hanging" fill={m.color} fontWeight={m.bold ? 700 : 400}>{m.text}</text>
                         ))}
                     </g>
-                    {model.yUnitInCorner && (
-                        <text x={model.plot.l - 4} y={model.plot.t + 1} fontSize={TICK_FONT} fill={axisColor} textAnchor="end" dominantBaseline="hanging" opacity={0.8}>{model.units.y}</text>
-                    )}
 
                     {/* Пометки на линиях */}
                     <g fontSize={TICK_FONT} fontWeight={600} stroke={haloColor} strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">
@@ -933,8 +965,9 @@ const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
                             {model.legend.map((it, i) => (
                                 <g key={`lg-${i}`} transform={`translate(${it.x},4)`}>
                                     <rect width={8} height={8} rx={1.5} fill={it.color} fillOpacity={isNum(it.opacity) ? it.opacity : 1}
-                                        stroke={it.stroke || it.color} strokeOpacity={0.9} strokeWidth={0.75} />
-                                    <text x={11} y={4} dominantBaseline="central">{it.label}</text>
+                                        stroke={it.stroke || it.color} strokeOpacity={0.9} strokeWidth={it.dashArray ? 1 : 0.75}
+                                        strokeDasharray={it.dashArray || undefined} />
+                                    <text x={11} y={4} dominantBaseline="central" fill={it.textColor || undefined}>{it.label}</text>
                                 </g>
                             ))}
                         </g>

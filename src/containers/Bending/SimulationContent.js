@@ -98,7 +98,6 @@ export default function SimulationContent({ value = {}, onChange }) {
         oneDimensional = false,
         accuracyMode = "optimal",
         customAccuracyParams = null,
-        calculateAccuracyError = true,
         ui
     } = value;
 
@@ -284,20 +283,6 @@ export default function SimulationContent({ value = {}, onChange }) {
                         </MyTextField>
                     </Box>
 
-                    {/* Переключатель расчета погрешности */}
-                    <FormControlLabel
-                        control={
-                            <Switch
-                                size="small"
-                                checked={Boolean(calculateAccuracyError)}
-                                onChange={(e) => updateValue(() => ({
-                                    calculateAccuracyError: e.target.checked
-                                }))}
-                            />
-                        }
-                        label="Estimate numerical error"
-                        sx={{ mx: 0.5, mt: 1 }}
-                    />
 
 
                 </ConfigCard>

@@ -49,10 +49,11 @@ const fmtMm = (v) => (Math.round(v * 10) / 10).toFixed(1);
 
 /**
  * Гибочная зона на графике «Temperature across width».
- * - фактическая зона (вся толщина ≥ уровня): всегда зелёная заливка + сплошные границы со значением на оси;
+ * - фактическая зона (вся толщина ≥ уровня): зелёная заливка + сплошные границы со значением на оси;
  * - требуемая зона θ·(r + K·t): пунктир без значений на оси. Если она шире фактической —
  *   пунктир красный, а недостающие полосы между зелёной зоной и пунктиром залиты красным.
- * Порог по температуре уже виден горизонтальной полосой окна формования, поэтому в подписи только ширины.
+ * Ширины — в легенде в строке заголовка (рядом с переключателем вида), а не поверх кривых.
+ * Порог по температуре уже виден горизонтальной полосой окна формования.
  */
 export const withBendZoneOverlay = (chart, { halfWidth, requiredWidth, colors }) => {
     if (!chart?.axes?.x) return chart;
@@ -65,38 +66,36 @@ export const withBendZoneOverlay = (chart, { halfWidth, requiredWidth, colors })
     const short = hasRequired && reqHalf > zoneHalf + 1e-9;
     const ok = colors.successMain;
     const bad = colors.errorMain;
+    const reqColor = short ? bad : ok;
     const FILL = 0.08;
+    const REQUIRED_DASH = "2 3";
 
     const lines = [];
     const ranges = [];
-    const parts = [hasZone ? `Bending zone ${fmtMm(2 * zoneHalf)} mm` : "No bending zone"];
-    if (hasRequired) parts.push(`required ${fmtMm(requiredWidth)} mm`);
-    const label = parts.join(" · ");
-    const labelColor = short ? bad : ok;
+    const legend = [
+        hasZone
+            ? { label: `Bending zone ${fmtMm(2 * zoneHalf)} mm`, color: ok, opacity: FILL * 2.5, stroke: ok }
+            : { label: "No bending zone", color: bad, opacity: FILL * 2.5, stroke: bad },
+        hasRequired && { label: `required ${fmtMm(requiredWidth)} mm`, color: reqColor, opacity: 0, stroke: reqColor, dashArray: REQUIRED_DASH, textColor: short ? bad : undefined },
+    ].filter(Boolean);
 
     if (hasZone) {
         lines.push(
             { value: -zoneHalf, color: ok, lineWidth: 0.5, dashArray: "none", opacity: 1 },
             { value: zoneHalf, color: ok, lineWidth: 0.5, dashArray: "none", opacity: 1 }
         );
-        ranges.push({ from: -zoneHalf, to: zoneHalf, color: ok, opacity: FILL, label, labelColor });
+        ranges.push({ from: -zoneHalf, to: zoneHalf, color: ok, opacity: FILL });
     }
     if (hasRequired) {
-        const reqColor = short ? bad : ok;
         lines.push(
-            { value: -reqHalf, color: reqColor, lineWidth: 1, dashArray: "2 3", opacity: 0.85, axisMark: false },
-            { value: reqHalf, color: reqColor, lineWidth: 1, dashArray: "2 3", opacity: 0.85, axisMark: false }
+            { value: -reqHalf, color: reqColor, lineWidth: 1, dashArray: REQUIRED_DASH, opacity: 0.85, axisMark: false },
+            { value: reqHalf, color: reqColor, lineWidth: 1, dashArray: REQUIRED_DASH, opacity: 0.85, axisMark: false }
         );
         if (short) {
-            if (hasZone) {
-                // Недостающая ширина с обеих сторон
-                ranges.push(
-                    { from: -reqHalf, to: -zoneHalf, color: bad, opacity: FILL },
-                    { from: zoneHalf, to: reqHalf, color: bad, opacity: FILL }
-                );
-            } else {
-                ranges.push({ from: -reqHalf, to: reqHalf, color: bad, opacity: FILL, label, labelColor });
-            }
+            // Недостающая ширина: с обеих сторон от фактической зоны (или вся требуемая, если зоны нет)
+            ranges.push(...(hasZone
+                ? [{ from: -reqHalf, to: -zoneHalf, color: bad, opacity: FILL }, { from: zoneHalf, to: reqHalf, color: bad, opacity: FILL }]
+                : [{ from: -reqHalf, to: reqHalf, color: bad, opacity: FILL }]));
         }
     }
 
@@ -114,6 +113,7 @@ export const withBendZoneOverlay = (chart, { halfWidth, requiredWidth, colors })
 
     return {
         ...chart,
+        legend: [...(chart.legend || []), ...legend],
         axes: applyOverlay(chart.axes),
         ...(Array.isArray(chart.views)
             ? { views: chart.views.map((v) => (v.axes ? { ...v, axes: applyOverlay(v.axes) } : v)) }
@@ -154,8 +154,40 @@ const createContoursAxes = (roundedXMax, lastXCoord, matKFactor, colors) => {
     };
 };
 
-export const buildTimeDynamicsChart = (rawData, heatTimeSec, baseYAxis, colors, layerColors) => {
-    const empty = { graphs: [], axes: { x: { unit: "s", lines: [], ranges: [] }, y: baseYAxis } };
+// Общая шкала температур для графиков процесса («по времени» и «по ширине»): одни и те же
+// температуры должны читаться одинаково. Диапазон — все кривые обоих графиков и окно
+// формования; над максимумом — не меньше половины шага, края округлены до этого шага.
+const PROCESS_CURVE_KEYS = ["rawHorTopH", "rawHorMidH", "rawHorBotH", "rawHorTopP", "rawHorMidP", "rawHorBotP"];
+// Края шкалы округляются до шага ~1/10 диапазона: «красиво», но без пустых полос
+const PROCESS_AXIS_ROUNDING_DIVISIONS = 10;
+const PROCESS_AXIS_TOP_HEADROOM_STEPS = 0.5;   // над максимумом — не меньше половины шага
+export const processTemperatureAxis = (rawData, baseYAxis) => {
+    let lo = Infinity, hi = -Infinity;
+    const take = (points) => {
+        for (const p of points || []) {
+            if (Array.isArray(p) && Number.isFinite(p[1])) {
+                if (p[1] < lo) lo = p[1];
+                if (p[1] > hi) hi = p[1];
+            }
+        }
+    };
+    for (const g of rawData?.graphsChart2Raw || []) take(g.points);
+    for (const key of PROCESS_CURVE_KEYS) take(rawData?.[key]);
+    const dataHi = hi;
+    for (const r of baseYAxis.ranges || []) {
+        if (r.extendDomain === false) continue;
+        for (const v of [r.from, r.to]) {
+            if (Number.isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+        }
+    }
+    if (!(hi > lo)) return baseYAxis;
+    const step = niceStep(hi - lo, PROCESS_AXIS_ROUNDING_DIVISIONS);
+    if (Number.isFinite(dataHi)) hi = Math.max(hi, dataHi + step * PROCESS_AXIS_TOP_HEADROOM_STEPS);
+    return { ...baseYAxis, min: Math.floor(lo / step + 1e-9) * step, max: Math.ceil(hi / step - 1e-9) * step };
+};
+
+export const buildTimeDynamicsChart = (rawData, heatTimeSec, processYAxis, colors, layerColors) => {
+    const empty = { graphs: [], axes: { x: { unit: "s", lines: [], ranges: [] }, y: processYAxis } };
     if (!rawData?.graphsChart2Raw) return empty;
 
     const styleMap = {
@@ -171,7 +203,7 @@ export const buildTimeDynamicsChart = (rawData, heatTimeSec, baseYAxis, colors, 
         graphs: rawData.graphsChart2Raw.map((g) => ({ ...g, ...styleMap[g.typeKey] })),
         axes: {
             x: { unit: "s", lines: [{ value: heatTimeSec, color: colors.textSecondary }], ranges: [] },
-            y: baseYAxis,
+            y: processYAxis,
         },
     };
 };
@@ -249,8 +281,9 @@ export const buildHeaterDynamicsChart = (
     };
 };
 
-export const buildSpatialCharts = (rawData, baseYAxis, ambientTemp, matKFactor, colors, layerColors) => {
-    const chart3YAxis = baseYAxis.lines.length ? { ...baseYAxis, min: ambientTemp } : baseYAxis;
+// processYAxis — общая шкала графиков процесса (processTemperatureAxis), для графика по ширине
+export const buildSpatialCharts = (rawData, baseYAxis, processYAxis, matKFactor, colors, layerColors) => {
+    const chart3YAxis = processYAxis;
 
     if (!rawData) {
         return {

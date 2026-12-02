@@ -459,7 +459,8 @@ const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, best
             {open && summary && (
                 <Box sx={{ px: 1.25, py: 1 }}>
                     {/* Метрики: подпись | значение | предел | статус */}
-                    <Box sx={{ display: "grid", gridTemplateColumns: "auto minmax(0, 1fr) auto 14px", columnGap: 1.25, rowGap: 0.5, alignItems: "baseline" }}>
+                    {/* Узкий экран: предел — под подписью, чтобы значению хватало ширины */}
+                    <Box sx={{ display: "grid", gridTemplateColumns: { xs: "auto minmax(0, 1fr) 14px", sm: "auto minmax(0, 1fr) auto 14px" }, columnGap: 1.25, rowGap: 0.5, alignItems: "baseline" }}>
                         {columns.map((col) => {
                             const v = values[col.name];
                             if (!v) return null;
@@ -469,12 +470,13 @@ const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, best
                                     <Typography sx={{ color: C.textDim, fontSize: FS.sm, whiteSpace: "nowrap" }}>
                                         {col.label}
                                         {col.isObjective && <Box component="span" sx={{ color: C.accent, ml: 0.5, fontSize: FS.xs, fontWeight: 700 }}>{goalLabel.toUpperCase()}</Box>}
+                                        {bound !== "—" && <Box component="span" sx={{ ...NUM, display: { xs: "block", sm: "none" }, color: C.textMute, fontSize: FS.xs }}>{bound}</Box>}
                                     </Typography>
                                     <Typography sx={{ ...NUM, textAlign: "right", fontSize: FS.lg, fontWeight: 700, color: v.feasible ? C.text : C.err, overflowWrap: "anywhere" }}>
                                         {formatMetricValue(v.value, col.resolution)}
                                         {col.unit && <Box component="span" sx={{ color: C.textMute, fontSize: FS.xs, fontWeight: 500 }}>{NBSP}{col.unit}</Box>}
                                     </Typography>
-                                    <Typography sx={{ ...NUM, color: C.textMute, fontSize: FS.xs, whiteSpace: "nowrap" }}>{bound !== "—" ? bound : ""}</Typography>
+                                    <Typography sx={{ ...NUM, display: { xs: "none", sm: "block" }, color: C.textMute, fontSize: FS.xs, whiteSpace: "nowrap" }}>{bound !== "—" ? bound : ""}</Typography>
                                     <Typography sx={{ fontSize: FS.sm, fontWeight: 700, color: v.feasible ? C.ok : C.err }}>{bound !== "—" ? (v.feasible ? "✓" : "✗") : ""}</Typography>
                                 </React.Fragment>
                             );
@@ -484,7 +486,7 @@ const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, best
                     {bestLog?.candidateParams && (
                         <Box sx={{ mt: 1, pt: 0.75, borderTop: `1px solid ${C.border}` }}>
                             <Typography sx={{ ...headTitleSx, color: C.textMute, mb: 0.25 }}>Parameters</Typography>
-                            <Box sx={{ display: "grid", gridTemplateColumns: "auto minmax(0, 1fr) auto", columnGap: 1.25, rowGap: "2px", alignItems: "baseline" }}>
+                            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "auto minmax(0, 1fr)", sm: "auto minmax(0, 1fr) auto" }, columnGap: 1.25, rowGap: "2px", alignItems: "baseline" }}>
                                 {Object.entries(bestLog.candidateParams).map(([name, value]) => {
                                     const cfg = task?.parameters?.[name];
                                     const rangeText = formatParamRange(name, cfg, task?.parameters);
@@ -492,12 +494,13 @@ const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, best
                                         <React.Fragment key={name}>
                                             <Typography component="span" sx={{ color: C.textDim, fontSize: FS.sm }}>
                                                 {cfg?.label || name}
+                                                {rangeText && <Box component="span" sx={{ ...NUM, display: { xs: "block", sm: "none" }, color: C.textMute, fontSize: FS.xs }}>{rangeText}</Box>}
                                             </Typography>
                                             <Typography component="span" sx={{ ...NUM, color: C.text, fontSize: FS.sm, fontWeight: 700, textAlign: "right", overflowWrap: "anywhere" }}>
                                                 {formatParamValue(name, value, task?.parameters)}
                                                 {cfg?.unit ? `${NBSP}${cfg.unit}` : ""}
                                             </Typography>
-                                            <Typography component="span" sx={{ ...NUM, color: C.textMute, fontSize: FS.xs, whiteSpace: "nowrap" }}>
+                                            <Typography component="span" sx={{ ...NUM, display: { xs: "none", sm: "block" }, color: C.textMute, fontSize: FS.xs, whiteSpace: "nowrap" }}>
                                                 {rangeText}
                                             </Typography>
                                         </React.Fragment>
@@ -1027,6 +1030,7 @@ export function BayeusianLogDialog({ open, onClose, parentState, setParentState 
     const progressPanel = (
         <Panel
             title="Run"
+            sx={{ flexShrink: 0 }}
             right={
                 <Box sx={{ ...NUM, fontSize: FS.sm, color: C.textDim, display: "flex", gap: 1.5 }}>
                     <Box component="span" sx={{ display: { md: "none" } }}>
@@ -1284,12 +1288,13 @@ export function BayeusianLogDialog({ open, onClose, parentState, setParentState 
                     gridTemplateColumns: { md: "minmax(360px, 31%) minmax(0, 1fr)" }
                 }}
             >
-                <Box sx={{ display: "flex", flexDirection: "column", gap: { xs: 0.75, md: 1.25 }, minHeight: 0, overflowY: { md: "auto" } }}>
+                {/* Узкий экран: колонка прокручивается целиком, панели не сжимаются (иначе обрезаются) */}
+                <Box sx={{ display: "flex", flexDirection: "column", gap: { xs: 0.75, md: 1.25 }, flexShrink: { xs: 0, md: 1 }, minHeight: { md: 0 }, overflowY: { md: "auto" } }}>
                     {progressPanel}
                     {leaderPanel}
                     {chartPanel}
                 </Box>
-                <Box sx={{ minHeight: 0, display: "flex", flexDirection: "column" }}>
+                <Box sx={{ flexShrink: { xs: 0, md: 1 }, minHeight: { md: 0 }, display: "flex", flexDirection: "column" }}>
                     {logPanel}
                 </Box>
             </Box>

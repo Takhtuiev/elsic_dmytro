@@ -335,6 +335,10 @@ export function placeLabels({ labels, curves, markers, plot, obstacles = [] }) {
                     cy = label.y + slot.shift * label.h;
                 }
                 const rect = { cx, cy, l: cx - hw, r: cx + hw, t: cy - hh, b: cy + hh, area: label.w * label.h, ax: label.x, ay: label.y };
+                // За рамкой графика подпись ложится на подписи осей или обрезается краем — такой вариант не допускается
+                if (rect.l < plot.l || rect.r > plot.r || rect.t < plot.t || rect.b > plot.b) continue;
+                // Текст поверх неподвижной пометки (подписи зоны, линии) нечитаем — тоже не допускается
+                if (obstacles.some(o => overlapArea(rect, o) > 0)) continue;
                 rect.cost = staticCost(label, sides, rect, gap, slot.dir) + slot.cost;
                 list.push(rect);
             }
@@ -342,6 +346,14 @@ export function placeLabels({ labels, curves, markers, plot, obstacles = [] }) {
         list.sort((a, b) => a.cost - b.cost);
         return list.slice(0, KEEP_CANDIDATES);
     });
+    // Подписи без места внутри графика не показываются (маркер точки остаётся)
+    for (let i = labels.length - 1; i >= 0; i--) {
+        if (!options[i].length) {
+            labels = labels.filter((_, k) => k !== i);
+            options.splice(i, 1);
+        }
+    }
+    if (!labels.length) return result;
 
     const n = labels.length;
     // Соседи: подписи, кандидаты которых вообще могут пересечься
@@ -487,29 +499,34 @@ export function placeAxisMarks(items, { lo, hi, gap = 4, maxShift = 18, centerPo
         return Array.from(res);
     };
 
-    // 2. Обычная расстановка (для осей без центра симметрии, например оси Y)
+    // 2. Обычная расстановка (для осей без центра симметрии, например оси Y).
+    // Подписи с fixed: true не сдвигаются — при наложении уступает соседняя.
     const solveLinear = (sorted) => {
-        const xs = sorted.map((it) => Math.max(lo + it.half, Math.min(hi - it.half, it.pos)));
+        const xs = sorted.map((it) => (it.fixed ? it.pos : Math.max(lo + it.half, Math.min(hi - it.half, it.pos))));
         for (let iter = 0; iter < 12; iter++) {
             let moved = false;
             for (let k = 1; k < xs.length; k++) {
                 const need = sorted[k - 1].half + sorted[k].half + gap;
                 const overlap = xs[k - 1] + need - xs[k];
                 if (overlap > 0.05) {
-                    xs[k - 1] -= overlap / 2;
-                    xs[k] += overlap / 2;
+                    const a = sorted[k - 1].fixed, b = sorted[k].fixed;
+                    if (a && b) continue;
+                    const share = a ? 0 : b ? 1 : 0.5;
+                    xs[k - 1] -= overlap * share;
+                    xs[k] += overlap * (1 - share);
                     moved = true;
                 }
             }
-            if (xs[0] < lo + sorted[0].half) {
+            if (xs[0] < lo + sorted[0].half && !sorted.some(it => it.fixed)) {
                 const shift = lo + sorted[0].half - xs[0];
                 for (let k = 0; k < xs.length; k++) xs[k] += shift;
                 moved = true;
             }
             const last = xs.length - 1;
-            if (xs[last] > hi - sorted[last].half) {
+            if (xs[last] > hi - sorted[last].half && !sorted[last].fixed) {
                 xs[last] = hi - sorted[last].half;
                 for (let k = last - 1; k >= 0; k--) {
+                    if (sorted[k].fixed) break;
                     const need = sorted[k].half + sorted[k + 1].half + gap;
                     xs[k] = Math.min(xs[k], xs[k + 1] - need);
                 }
@@ -526,13 +543,14 @@ export function placeAxisMarks(items, { lo, hi, gap = 4, maxShift = 18, centerPo
         sorted.every((it, k) =>
             xs[k] >= lo + it.half - 0.1 &&
             xs[k] <= hi - it.half + 0.1 &&
-            Math.abs(xs[k] - it.pos) <= maxShift + 0.1
+            Math.abs(xs[k] - it.pos) <= (it.fixed ? 0 : maxShift) + 0.1 &&
+            (k === 0 || xs[k] - xs[k - 1] >= sorted[k - 1].half + it.half + gap - 0.1)
         );
 
     // Сортируем по приоритету, а при равном приоритете — от центра (0) к краям
     const candidates = items
         .map((item, idx) => ({ ...item, idx, half: item.size / 2 }))
-        .filter((it) => it.pos >= lo - 1 && it.pos <= hi + 1 && it.size <= hi - lo)
+        .filter((it) => it.pos >= lo - it.half && it.pos <= hi + it.half && it.size <= hi - lo)
         .sort((a, b) =>
             (b.priority || 0) - (a.priority || 0) ||
             (hasCenter ? Math.abs(a.pos - centerPos) - Math.abs(b.pos - centerPos) : 0) ||

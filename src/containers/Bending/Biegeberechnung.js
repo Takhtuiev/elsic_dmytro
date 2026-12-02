@@ -74,7 +74,6 @@ const INITIAL_STATE = {
 
         // Точность расчёта: "fast" | "optimal" | "accurate" | объект пользовательских параметров
         accuracyMode: "optimal",
-        calculateAccuracyError: true,
 
         // Какие графики показывать
         ui: {

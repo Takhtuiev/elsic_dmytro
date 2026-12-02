@@ -19,6 +19,7 @@ import {
     buildTimeDynamicsChart,
     buildHeaterDynamicsChart,
     buildSpatialCharts,
+    processTemperatureAxis,
     withBendZoneOverlay
 } from "./Chart/chartBuilders";
 
@@ -134,7 +135,7 @@ const SolverLine = React.memo(({ metrics }) => {
         ? accuracy.accuracyMode.charAt(0).toUpperCase() + accuracy.accuracyMode.slice(1)
         : null;
     const load = iterations?.totalGridPointsProcessed;
-    const loadText = isNum(load) ? (load >= 1e6 ? `${(load / 1e6).toFixed(1)} M` : `${Math.round(load / 1e3)} k`) : null;
+    const loadText = isNum(load) ? (load) : null;
 
     const items = [
         mode && ["Mode", mode],
@@ -207,7 +208,6 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
     const matKFactor = profile?.material?.kFactor ?? 0;
     const profileWidth = Number(profile?.width);
     const profileThickness = Number(profile?.thickness);
-    const ambientTemp = profile?.simulation?.temperatures?.ambientC ?? 20;
 
     useEffect(() => {
         const node = containerRef.current;
@@ -278,9 +278,12 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
 
     const baseYAxis = useMemo(() => createTemperatureYAxis(profile?.material, themeColors), [profile?.material, themeColors]);
 
+    // Общая шкала температур «по времени» и «по ширине»
+    const processYAxis = useMemo(() => processTemperatureAxis(rawData, baseYAxis), [rawData, baseYAxis]);
+
     const timeDynamicsChart = useMemo(
-        () => (showTimeDynamics ? buildTimeDynamicsChart(rawData, heatTimeSec, baseYAxis, themeColors, layerColors) : null),
-        [showTimeDynamics, rawData, heatTimeSec, baseYAxis, themeColors, layerColors]
+        () => (showTimeDynamics ? buildTimeDynamicsChart(rawData, heatTimeSec, processYAxis, themeColors, layerColors) : null),
+        [showTimeDynamics, rawData, heatTimeSec, processYAxis, themeColors, layerColors]
     );
 
     const heaterDynamicsChart = useMemo(
@@ -291,8 +294,8 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
     );
 
     const spatialCharts = useMemo(
-        () => buildSpatialCharts(rawData, baseYAxis, ambientTemp, matKFactor, themeColors, layerColors),
-        [rawData, baseYAxis, ambientTemp, matKFactor, themeColors, layerColors]
+        () => buildSpatialCharts(rawData, baseYAxis, processYAxis, matKFactor, themeColors, layerColors),
+        [rawData, baseYAxis, processYAxis, matKFactor, themeColors, layerColors]
     );
 
     // --- Показатели ---

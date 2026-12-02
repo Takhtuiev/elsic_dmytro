@@ -3,7 +3,7 @@ export const MACHINES = {
     MACHINE_LINE_1: {
         name: "H.P. Burger Line 1",
 
-        rTool: 1.2,
+        rTool: 2,
 
         pidPhaseOffsetSeconds: 90,
 
@@ -48,7 +48,7 @@ export const MACHINES = {
     MACHINE_LINE_2: {
         name: "Line 2",
 
-        rTool: 1.2,
+        rTool: 2,
 
         pidPhaseOffsetSeconds: 0,
 
@@ -93,7 +93,7 @@ export const MACHINES = {
     MACHINE_LINE_3: {
         name: "Line 3",
 
-        rTool: 1.2,
+        rTool: 2,
 
         heaters: [
             {
