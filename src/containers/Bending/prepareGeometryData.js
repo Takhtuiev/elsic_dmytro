@@ -21,7 +21,10 @@ export function prepareGeometryData(material, result2D, ui = {}) {
     const showTimeDynamics = Boolean(ui.showTimeDynamics);
     const showHeaterDynamics = ui.showHeaterDynamics ?? true;
 
-    const { xCoordinatesMm, yCoordinatesMm, Nx, Ny, heating, pause } = profileData;
+    // У нагрева и паузы свои сетки по толщине (сетка перестраивается в конце нагрева)
+    const { yCoordinatesMm, Ny, heating: heatingPhase, pause: pausePhase } = profileData;
+    const { xCoordinatesMm, Nx, T: pause } = pausePhase;
+    const { xCoordinatesMm: xCoordinatesMmH, Nx: NxH, T: heating } = heatingPhase;
     const thickness = xCoordinatesMm[Nx - 1];
     const width = (yCoordinatesMm[Ny - 1] * 2);
     const matKFactor = material?.kFactor ?? 0;
@@ -35,22 +38,21 @@ export function prepareGeometryData(material, result2D, ui = {}) {
     const vertPointsPause = [];
     const targetYIdx = 0; // Индекс геометрического центра детали по ширине
 
-    for (let i = 0; i < Nx; i++) {
-        const xCoord = xCoordinatesMm[i];
-        const idx = i * Ny + targetYIdx;
-
-        // Данные для фазы нагрева
-        const valH = heating[idx];
-        if (showVerticalSlice) vertPointsHeating.push([xCoord, valH]);
+    // Данные для фазы нагрева
+    for (let i = 0; i < NxH; i++) {
+        const valH = heating[i * Ny + targetYIdx];
+        if (showVerticalSlice) vertPointsHeating.push([xCoordinatesMmH[i], valH]);
         if (Number.isFinite(valH)) {
             if (valH > heatingMaxT) heatingMaxT = valH;
             if (valH < heatingMinT) heatingMinT = valH;
             hasValidH = true;
         }
+    }
 
-        // Данные для фазы паузы (охлаждения)
-        const valP = pause[idx];
-        if (showVerticalSlice) vertPointsPause.push([xCoord, valP]);
+    // Данные для фазы паузы (охлаждения)
+    for (let i = 0; i < Nx; i++) {
+        const valP = pause[i * Ny + targetYIdx];
+        if (showVerticalSlice) vertPointsPause.push([xCoordinatesMm[i], valP]);
         if (Number.isFinite(valP)) {
             if (valP > pauseMaxT) pauseMaxT = valP;
             if (valP < pauseMinT) pauseMinT = valP;
@@ -66,16 +68,17 @@ export function prepareGeometryData(material, result2D, ui = {}) {
     const rawHorTopP = [], rawHorMidP = [], rawHorBotP = [];
 
     if (showHorizontalWidth && Ny > 1) {
-        const midXIdx = Math.floor(Nx / 2);
-        const botXIdx = Nx - 1;
+        // Середина толщины — по узлу у середины каждой сетки (у нагрева и паузы сетки свои)
+        const midXIdx = Math.floor(Nx / 2), midXIdxH = Math.floor(NxH / 2);
+        const botXIdx = Nx - 1, botXIdxH = NxH - 1;
 
         for (let j = Ny - 1; j > 0; j--) {
             const yCoord = yCoordinatesMm[j];
             if (yCoord > 0) {
                 const negY = -yCoord;
                 rawHorTopH.push([negY, heating[j]]);
-                rawHorMidH.push([negY, heating[midXIdx * Ny + j]]);
-                rawHorBotH.push([negY, heating[botXIdx * Ny + j]]);
+                rawHorMidH.push([negY, heating[midXIdxH * Ny + j]]);
+                rawHorBotH.push([negY, heating[botXIdxH * Ny + j]]);
                 rawHorTopP.push([negY, pause[j]]);
                 rawHorMidP.push([negY, pause[midXIdx * Ny + j]]);
                 rawHorBotP.push([negY, pause[botXIdx * Ny + j]]);
@@ -84,8 +87,8 @@ export function prepareGeometryData(material, result2D, ui = {}) {
         for (let j = 0; j < Ny; j++) {
             const yCoord = yCoordinatesMm[j];
             rawHorTopH.push([yCoord, heating[j]]);
-            rawHorMidH.push([yCoord, heating[midXIdx * Ny + j]]);
-            rawHorBotH.push([yCoord, heating[botXIdx * Ny + j]]);
+            rawHorMidH.push([yCoord, heating[midXIdxH * Ny + j]]);
+            rawHorBotH.push([yCoord, heating[botXIdxH * Ny + j]]);
             rawHorTopP.push([yCoord, pause[j]]);
             rawHorMidP.push([yCoord, pause[midXIdx * Ny + j]]);
             rawHorBotP.push([yCoord, pause[botXIdx * Ny + j]]);
@@ -110,12 +113,12 @@ export function prepareGeometryData(material, result2D, ui = {}) {
     // Поля сечения (для чтения температуры под курсором на графике зон)
     let sectionFields = null;
 
-    if (showContours2D && Ny > 1 && Nx > 1) {
+    if (showContours2D && Ny > 1 && Nx > 1 && NxH > 1) {
         // Границы и зоны — единая схема (Chart/temperatureZones.js)
         const levels = temperatureLevels(material).map(l => ({ name: l.key, value: l.value }));
 
         const fields = {
-            Heating: buildSectionField(heating, Nx, Ny, xCoordinatesMm, yCoordinatesMm),
+            Heating: buildSectionField(heating, NxH, Ny, xCoordinatesMmH, yCoordinatesMm),
             Pause: buildSectionField(pause, Nx, Ny, xCoordinatesMm, yCoordinatesMm)
         };
 

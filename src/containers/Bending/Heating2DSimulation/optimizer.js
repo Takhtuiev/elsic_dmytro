@@ -7,10 +7,6 @@ import { createDiagnosticLogger } from "./optimizerDiagnostics.js";
 // (синтетика с известным оптимумом + реальная модель нагрева).
 // ============================================================================
 
-// Ограничения
-// «Далеко за границей»: прогноз превышает лимит примерно на 15% масштаба ограничения
-const FAR_OUTSIDE_LOG_MARGIN = Math.log(1.15);
-
 // Модель цели
 // Сдвиг априорного среднего модели цели в «плохую» сторону (в σ наблюдений)
 const OBJECTIVE_PRIOR_PESSIMISM = 0.5;
@@ -60,6 +56,8 @@ const FINISH_RUN_MAX_CEILING_FACTOR = 2;
 const UNRELIABLE_ABORT_OBJECTIVE_NOISE = 100;
 // Калибровка неопределённости: сколько последних «прогноз → факт» хранить
 const MAX_RESIDUAL_PAIRS = 45;
+// Регуляризация диагонали ковариации GP (в долях дисперсии Y) для устойчивости разложения Холецкого
+const GP_JITTER = 1e-6;
 
 // ============================================================================
 // 1. ЧИСЛЕННЫЕ И МАТЕМАТИЧЕСКИЕ ОСНОВЫ
@@ -295,8 +293,10 @@ function calculateConstrainedEI(
         return 0;
     }
 
+    // Улучшение — это наблюдаемое значение нового прогона против лучшего наблюдённого,
+    // поэтому разброс — полная неопределённость наблюдения (модель + шум метрики)
     const mu = objectivePrediction.meanLog;
-    const sigma = objectivePrediction.sigmaLog;
+    const sigma = observationSigma(objectivePrediction);
     const yTarget = transform.forward(bestValue);
     if (!Number.isFinite(yTarget)) return 0;
     const normScale = Number.isFinite(improvementScale) && improvementScale > 0
@@ -340,6 +340,13 @@ function calculateConstrainedEI(
     return Number.isFinite(result) ? Math.max(0, result) : 0;
 }
 
+// Неопределённость результата прогона: неопределённость модели (латентная σ) плюс шум
+// самой метрики (σ шума, найденная по правдоподобию). Решение «пройдёт ли прогон ограничение»
+// касается наблюдаемого значения, а не гладкой латентной функции
+function observationSigma(prediction) {
+    return Math.hypot(prediction.sigmaLog, prediction.noiseLog || 0);
+}
+
 // Вероятность того, что величина, прогноз которой (в пространстве GP) равен prediction,
 // окажется ниже порога yLimit (тоже в пространстве GP)
 function probabilityYBelow(prediction, yLimit) {
@@ -352,8 +359,9 @@ function probabilityYBelow(prediction, yLimit) {
     ) {
         return 0;
     }
-    if (prediction.sigmaLog < 1e-9) return prediction.meanLog <= yLimit ? 1 : 0;
-    const p = normalCDF((yLimit - prediction.meanLog) / prediction.sigmaLog);
+    const sigma = observationSigma(prediction);
+    if (sigma < 1e-9) return prediction.meanLog <= yLimit ? 1 : 0;
+    const p = normalCDF((yLimit - prediction.meanLog) / sigma);
     return Number.isFinite(p) ? Math.max(0, Math.min(1, p)) : 0;
 }
 
@@ -526,8 +534,9 @@ function optimizeLengthScales(
     minAxisScales = null,
     isCoarseAxis = null,
     isMaxGoal = false,
-    baseNugget = 1e-4,
-    priorMeanShift = 0
+    noiseFloor = 0,
+    priorMeanShift = 0,
+    prevNoise = null
 ) {
     const totalObservations = Array.isArray(X) ? X.length : 0;
 
@@ -549,10 +558,13 @@ function optimizeLengthScales(
         !Number.isInteger(numParams) ||
         numParams < 1
     ) {
-        return estimateLengthScales(
-            Array.isArray(X) ? X : [],
-            Number.isInteger(numParams) && numParams > 0 ? numParams : 1
-        );
+        return {
+            scales: estimateLengthScales(
+                Array.isArray(X) ? X : [],
+                Number.isInteger(numParams) && numParams > 0 ? numParams : 1
+            ),
+            noiseVariance: Math.max(0, noiseFloor)
+        };
     }
 
     let sampleX = X;
@@ -638,7 +650,7 @@ function optimizeLengthScales(
         }
     }
 
-    const evaluate = candidateScales => {
+    const evaluate = (candidateScales, candidateNoise) => {
         const model = fitGaussianProcess(
             sampleX,
             sampleY,
@@ -646,7 +658,7 @@ function optimizeLengthScales(
             candidateScales,
             sampleIsComplete,
             isCoarseAxis,
-            baseNugget,
+            candidateNoise,
             priorMeanShift
         );
 
@@ -657,21 +669,65 @@ function optimizeLengthScales(
         return model.logMarginalLikelihood;
     };
 
-    let bestScore = evaluate(scales);
+    // Дисперсия шума метрики — гиперпараметр модели наравне с масштабами. Снизу — шум квантования
+    // разрешения метрики (noiseFloor), а без него — регуляризация Холецкого; сверху — весь разброс
+    // данных (модель «только шум»)
+    let sampleMean = 0;
+    for (let i = 0; i < sampleY.length; i++) sampleMean += (sampleY[i] - sampleMean) / (i + 1);
+    let sampleVariance = 0;
+    for (let i = 0; i < sampleY.length; i++) sampleVariance += (sampleY[i] - sampleMean) ** 2;
+    sampleVariance /= sampleY.length;
+    const noiseUpper = Math.max(sampleVariance, Number.MIN_VALUE);
+    const noiseLower = Math.min(noiseUpper, Math.max(noiseFloor, GP_JITTER * noiseUpper));
+    const clampNoise = v => Math.max(noiseLower, Math.min(noiseUpper, v));
 
-    if (!Number.isFinite(bestScore)) {
-        return scales;
+    // Правдоподобие по шуму бывает многомодальным (гладкая модель с малым шумом против грубой
+    // с большим), поэтому стартовое значение — лучшее на логарифмической сетке от нижней границы
+    // до верхней (шаг — множитель ×2 по σ шума, как шаги масштабов ниже), плюс прошлое значение
+    const noiseStdRange = Math.sqrt(noiseUpper / noiseLower);
+    const noiseGridCount = Math.max(1, Math.ceil(Math.log2(noiseStdRange)));
+    const noiseStarts = [];
+    for (let j = 0; j <= noiseGridCount; j++) {
+        noiseStarts.push(noiseLower * Math.pow(noiseUpper / noiseLower, j / noiseGridCount));
+    }
+    if (Number.isFinite(prevNoise) && prevNoise > 0) noiseStarts.push(clampNoise(prevNoise));
+    let noiseVariance = noiseLower;
+    let bestScore = -Infinity;
+    for (const v of noiseStarts) {
+        const score = evaluate(scales, v);
+        if (score > bestScore) {
+            bestScore = score;
+            noiseVariance = v;
+        }
     }
 
+    if (!Number.isFinite(bestScore)) {
+        return { scales, noiseVariance };
+    }
+
+    // Шаги по шуму — те же множители, что у масштабов, но для σ шума (дисперсия — их квадраты)
+    const SCALE_STEP_DOWN = 0.65;
+    const SCALE_STEP_UP = 1.5;
     for (let pass = 0; pass < MAX_PASSES; pass++) {
         let improved = false;
+
+        for (const factor of [SCALE_STEP_DOWN, SCALE_STEP_UP]) {
+            const candidate = clampNoise(noiseVariance * factor * factor);
+            if (Math.abs(candidate / noiseVariance - 1) < 1e-9) continue;
+            const score = evaluate(scales, candidate);
+            if (score > bestScore + 1e-8) {
+                noiseVariance = candidate;
+                bestScore = score;
+                improved = true;
+            }
+        }
 
         for (let d = 0; d < numParams; d++) {
             const originalScale = scales[d];
 
             const candidates = [
-                Math.max(lowerBounds[d], originalScale * 0.65),
-                Math.min(upperBounds[d], originalScale * 1.5)
+                Math.max(lowerBounds[d], originalScale * SCALE_STEP_DOWN),
+                Math.min(upperBounds[d], originalScale * SCALE_STEP_UP)
             ];
 
             for (const candidate of candidates) {
@@ -682,7 +738,7 @@ function optimizeLengthScales(
                 const testScales = new Float64Array(scales);
                 testScales[d] = candidate;
 
-                const score = evaluate(testScales);
+                const score = evaluate(testScales, noiseVariance);
 
                 if (score > bestScore + 1e-8) {
                     scales[d] = candidate;
@@ -695,14 +751,16 @@ function optimizeLengthScales(
         if (!improved) break;
     }
 
-    return scales;
+    return { scales, noiseVariance };
 }
 
 // ============================================================================
 // 3. ЯДРО GAUSSIAN PROCESS: ОБУЧЕНИЕ И ПРОГНОЗ
 // ============================================================================
 
-function fitGaussianProcess(X, Y, noise, lengthScales, isComplete, isCoarseAxis = null, baseNugget = 1e-4, priorMeanShift = 0) {
+// noise — дополнительная дисперсия отдельных наблюдений (оборванные прогоны), noiseVariance —
+// дисперсия шума метрики, общая для всех наблюдений; обе в единицах Y
+function fitGaussianProcess(X, Y, noise, lengthScales, isComplete, isCoarseAxis = null, noiseVariance = 0, priorMeanShift = 0) {
     const invalidModel = reason => ({
         valid: false,
         reason,
@@ -714,6 +772,7 @@ function fitGaussianProcess(X, Y, noise, lengthScales, isComplete, isCoarseAxis 
         !Array.isArray(X) ||
         !Array.isArray(Y) ||
         !Array.isArray(noise) ||
+        !(Number.isFinite(noiseVariance) && noiseVariance >= 0) ||
         !lengthScales ||
         X.length === 0 ||
         Y.length !== X.length ||
@@ -839,9 +898,7 @@ function fitGaussianProcess(X, Y, noise, lengthScales, isComplete, isCoarseAxis 
             return invalidModel("INVALID_OBSERVATION_NOISE");
         }
 
-        normalizedNoise[i] = rawNoise > 0
-            ? (rawNoise / yVarianceScale)
-            : baseNugget;
+        normalizedNoise[i] = (rawNoise + noiseVariance) / yVarianceScale;
 
         if (!Number.isFinite(normalizedNoise[i])) {
             return invalidModel("INVALID_NORMALIZED_NOISE");
@@ -871,7 +928,7 @@ function fitGaussianProcess(X, Y, noise, lengthScales, isComplete, isCoarseAxis 
     }
 
     let L = null;
-    let jitter = 1e-6;
+    let jitter = GP_JITTER;
     let lastAttemptedJitter = jitter;
     let jitterRetries = 0;
 
@@ -941,6 +998,7 @@ function fitGaussianProcess(X, Y, noise, lengthScales, isComplete, isCoarseAxis 
         yMean,
         yStd: safeYStd,
         normalizedY,
+        noiseVariance,
         jitter: lastAttemptedJitter,
         jitterRetries,
         trainingCount: N,
@@ -1018,7 +1076,8 @@ function predictGaussianProcess(model, x) {
         varianceNormalized: variance,
         sigmaNormalized,
         meanLog,
-        sigmaLog
+        sigmaLog,
+        noiseLog: Math.sqrt(model.noiseVariance)
     };
 }
 
@@ -1121,7 +1180,7 @@ function probabilityBelow(prediction, rawLimit) {
     }
 
     const limitLog = Math.log1p(rawLimit);
-    const sigma = prediction.sigmaLog;
+    const sigma = observationSigma(prediction);
 
     if (sigma < 1e-9) {
         return prediction.meanLog <= limitLog ? 1 : 0;
@@ -1467,10 +1526,11 @@ function createProfileContext(res) {
         return bestIdx;
     };
 
-    const makeAccessors = (field) => ({
-        surfaceTop: (yMm = 0) => (field && prof ? field[findYIndex(yMm)] : NaN),
-        surfaceBottom: (yMm = 0) => (field && prof ? field[(prof.Nx - 1) * prof.Ny + findYIndex(yMm)] : NaN),
-        core: (yMm = 0) => (field && prof ? field[((prof.Nx - 1) >> 1) * prof.Ny + findYIndex(yMm)] : NaN)
+    // phase — { Nx, T }: у нагрева и паузы свои сетки по толщине
+    const makeAccessors = (phase) => ({
+        surfaceTop: (yMm = 0) => (phase && prof ? phase.T[findYIndex(yMm)] : NaN),
+        surfaceBottom: (yMm = 0) => (phase && prof ? phase.T[(phase.Nx - 1) * prof.Ny + findYIndex(yMm)] : NaN),
+        core: (yMm = 0) => (phase && prof ? phase.T[((phase.Nx - 1) >> 1) * prof.Ny + findYIndex(yMm)] : NaN)
     });
 
     return {
@@ -1886,13 +1946,18 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             constraintLengthScales: Array.isArray(state.globalGPState.constraintLengthScales)
                 ? state.globalGPState.constraintLengthScales.map(s => (s ? new Float64Array(Object.values(s)) : null))
                 : [],
+            constraintNoise: Array.isArray(state.globalGPState.constraintNoise)
+                ? [...state.globalGPState.constraintNoise]
+                : [],
             lastConstraintScaleCompleteCount: Array.isArray(state.globalGPState.lastConstraintScaleCompleteCount)
                 ? [...state.globalGPState.lastConstraintScaleCompleteCount]
                 : []
         }
         : {
             loadLengthScales: null,
+            loadNoise: null,
             constraintLengthScales: [],
+            constraintNoise: [],
             lastLoadScaleCompleteCount: -Infinity,
             lastConstraintScaleCompleteCount: []
         };
@@ -2002,11 +2067,28 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             constraintDefs.push({
                 min: rawList[idx]?.min,
                 max: rawList[idx]?.max,
-                tolerance: rawList[idx]?.tolerance
+                tolerance: rawList[idx]?.tolerance,
+                resolution: null
             });
             constraintLimitsGP.push(0);
             refreshConstraintLimit(idx);
         }
+    };
+    // Разрешение метрики ограничения (может зависеть от результата — берём последнее известное)
+    const updateConstraintResolutions = (rawList) => {
+        for (let k = 0; k < constraintDefs.length; k++) {
+            const r = rawList[k]?.resolution;
+            if (Number.isFinite(r) && r > 0) constraintDefs[k].resolution = r;
+        }
+    };
+    // Нижняя граница дисперсии шума ограничения в пространстве GP: шум квантования разрешения
+    // метрики (равномерное распределение шириной r: r²/12), переведённый наклоном преобразования
+    // на пределе ограничения, где решается допустимость
+    const constraintNoiseFloor = (k) => {
+        const r = constraintDefs[k]?.resolution;
+        if (!(Number.isFinite(r) && r > 0)) return 0;
+        const slope = 1 / (constraintScales[k] + Math.abs(constraintTols[k] || 0));
+        return (r * slope) ** 2 / 12;
     };
     const pushConstraintObservation = (k, excess, noiseValue) => {
         observedConstraintExcess[k].push(excess);
@@ -2029,6 +2111,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             observedLogConstraints[k] = observedConstraintExcess[k].map(e => constraintToY(k, e));
             refreshConstraintLimit(k);
             globalGPState.constraintLengthScales[k] = null;
+            globalGPState.constraintNoise[k] = null;
         }
     };
     const observedAllFeasible = state?.observedAllFeasible || [];
@@ -2076,33 +2159,25 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         return n / (s * s);
     });
 
-    // Nugget цели в нормированных единицах GP: допуск цели переводится в пространство
-    // преобразования (через его производную в точке лучшего значения) и делится на разброс Y.
-    const computeObjectiveNugget = (T, ys, includeMask = null) => {
-        if (!(Number.isFinite(objectiveTolerance) && objectiveTolerance > 0)) return 1e-4;
+    // Нижняя граница дисперсии шума цели в единицах преобразования: шум квантования разрешения
+    // цели (r²/12), переведённый наклоном преобразования в точке лучшего значения (или среднего)
+    const objectiveNoiseFloor = (T, ys) => {
+        if (!(Number.isFinite(objectiveTolerance) && objectiveTolerance > 0)) return 0;
         let mean = 0;
         let count = 0;
-        for (let i = 0; i < ys.length; i++) {
-            if ((includeMask && !includeMask[i]) || !Number.isFinite(ys[i])) continue;
+        for (const y of ys) {
+            if (!Number.isFinite(y)) continue;
             count++;
-            mean += (ys[i] - mean) / count;
+            mean += (y - mean) / count;
         }
-        let variance = 0;
-        for (let i = 0; i < ys.length; i++) {
-            if ((includeMask && !includeMask[i]) || !Number.isFinite(ys[i])) continue;
-            variance += (ys[i] - mean) ** 2;
-        }
-        const std = count > 1 ? Math.sqrt(variance / count) : 0;
-        if (!(std > 1e-12)) return 1e-4;
         const refValue = gBestMetrics ? gBestLoad : T.inverse(mean);
-        const tolY = objectiveTolerance * T.slope(refValue);
-        return Math.max(1e-6, Math.min(2e-3, (tolY / std) ** 2));
+        return (objectiveTolerance * T.slope(refValue)) ** 2 / 12;
     };
 
     // Сравнение преобразований по правдоподобию модели в ИСХОДНЫХ единицах цели:
     // log p(v) = log p(y_norm) + Σ log|T'(v)| − N·log σ_y (поправка на замену переменных,
     // как в методе Бокса — Кокса). Переключаемся только при явном перевесе.
-    const selectObjectiveTransform = (completeIdx, progressFactor, constraintNugget) => {
+    const selectObjectiveTransform = (completeIdx, progressFactor) => {
         const X = completeIdx.map(i => observedX[i]);
         const values = completeIdx.map(i => observedLoad[i]);
         const zeros = new Array(X.length).fill(0);
@@ -2116,12 +2191,11 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                 scores[mode] = -Infinity;
                 continue;
             }
-            const nugget = Math.max(computeObjectiveNugget(T, ys), constraintNugget * 0.5);
-            const scales = optimizeLengthScales(
+            const { scales, noiseVariance } = optimizeLengthScales(
                 X, ys, zeros, numParams, progressFactor, trues, null,
-                minAxisScales, isCoarseAxis, isMaximize(), nugget, prior
+                minAxisScales, isCoarseAxis, isMaximize(), objectiveNoiseFloor(T, ys), prior
             );
-            const gp = fitGaussianProcess(X, ys, zeros, scales, trues, isCoarseAxis, nugget, prior);
+            const gp = fitGaussianProcess(X, ys, zeros, scales, trues, isCoarseAxis, noiseVariance, prior);
             if (!gp?.valid) {
                 scores[mode] = -Infinity;
                 continue;
@@ -2145,6 +2219,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             objT = makeObjectiveTransform(bestMode);
             rebuildObjectiveY();
             globalGPState.loadLengthScales = null;
+            globalGPState.loadNoise = null;
         }
     };
 
@@ -2155,6 +2230,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             objectiveShift = Math.abs(val) + 10;
             rebuildObjectiveY();
             globalGPState.loadLengthScales = null;
+            globalGPState.loadNoise = null;
         }
     };
     let gBestMetrics = state?.gBestMetrics || null;
@@ -2916,6 +2992,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             allConstraintsFinite;
         if (isUsableAbortObservation) {
             ensureConstraintSlots(normalizedConstraints, rawConstraints);
+            updateConstraintResolutions(rawConstraints);
             if (abortMetricConstraintIdx === null) {
                 const matchIdx = rawConstraints.findIndex(rc => matchesAbortMetric(rc?.value));
                 abortMetricConstraintIdx = matchIdx >= 0 ? matchIdx : -1;
@@ -3015,6 +3092,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         }
         if (isValidObservation) {
             ensureConstraintSlots(normalizedConstraints, rawConstraints);
+            updateConstraintResolutions(rawConstraints);
             ensurePositiveObjective(load);
             const predicted = decision?.predictionForResidual;
             if (
@@ -3242,13 +3320,17 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             for (let d = 0; d < numParams; d++) {
                 scales[d] = Math.max(minAxisScales[d], rawScales[d]);
             }
+            const abortNoiseVariance = abortConstraintIdx >= 0
+                ? globalGPState.constraintNoise[abortConstraintIdx]
+                : globalGPState.loadNoise;
             const fitted = fitGaussianProcess(
                 observedX,
                 abortTargetY,
                 abortTargetNoise,
                 scales,
                 observedIsComplete,
-                isCoarseAxis
+                isCoarseAxis,
+                Number.isFinite(abortNoiseVariance) ? abortNoiseVariance : 0
             );
             if (fitted?.valid) {
                 abortMetricModel = fitted;
@@ -3350,15 +3432,6 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         const leaderForSchedule = getLeaderRegion();
         const reoptimizeInterval = leaderForSchedule && isRegionAtMinimumSize(leaderForSchedule) ? 3 : 5;
 
-        let coarseStepEnergy = 0;
-        for (let d = 0; d < numParams; d++) {
-            if (isCoarseAxis[d]) {
-                const stepD = normAxisSteps[d] || 0;
-                coarseStepEnergy += stepD * stepD;
-            }
-        }
-        const constraintNugget = Math.max(1e-4, Math.min(2.5e-3, coarseStepEnergy * 0.75));
-
         // Масштаб цели: модуль лучшего значения, но не меньше доли разброса наблюдений и допуска.
         // Так EI и пороги сходимости одинаково ведут себя для отрицательных целей и целей около нуля.
         const completeObjValues = [];
@@ -3393,12 +3466,10 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                 completeIdx.length - lastTransformCheckCount >= checkInterval
             ) {
                 lastTransformCheckCount = completeIdx.length;
-                selectObjectiveTransform(completeIdx, progressFactor, constraintNugget);
+                selectObjectiveTransform(completeIdx, progressFactor);
             }
         }
 
-        const rawObjectiveNugget = computeObjectiveNugget(objT, observedLogLoad, observedIsComplete);
-        const objectiveNugget = Math.max(rawObjectiveNugget, constraintNugget * 0.5);
         const objectivePriorShift = isMaximize() ? -OBJECTIVE_PRIOR_PESSIMISM : OBJECTIVE_PRIOR_PESSIMISM;
 
         recalibrateDynamicConstraintScales();
@@ -3408,7 +3479,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             !globalGPState.loadLengthScales ||
             currentCompleteCount - globalGPState.lastLoadScaleCompleteCount >= reoptimizeInterval
         ) {
-            globalGPState.loadLengthScales = optimizeLengthScales(
+            const fit = optimizeLengthScales(
                 observedX,
                 observedLogLoad,
                 objectiveTrainingNoise(),
@@ -3419,16 +3490,19 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                 minAxisScales,
                 isCoarseAxis,
                 isMaximize(),
-                objectiveNugget,
-                objectivePriorShift
+                objectiveNoiseFloor(objT, observedLogLoad.filter((_, i) => observedIsComplete[i])),
+                objectivePriorShift,
+                globalGPState.loadNoise
             );
+            globalGPState.loadLengthScales = fit.scales;
+            globalGPState.loadNoise = fit.noiseVariance;
             globalGPState.lastLoadScaleCompleteCount = currentCompleteCount;
         }
 // Обучение масштабов для каждого компаса (с ленивым пропуском для "спящих" компасов)
         for (let k = 0; k < numConstraints; k++) {
             const lastCount = globalGPState.lastConstraintScaleCompleteCount[k] ?? -Infinity;
             if (!globalGPState.constraintLengthScales[k] || currentCompleteCount - lastCount >= reoptimizeInterval) {
-                globalGPState.constraintLengthScales[k] = optimizeLengthScales(
+                const fit = optimizeLengthScales(
                     observedX,
                     observedLogConstraints[k],
                     observedConstraintNoise[k],
@@ -3439,8 +3513,12 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                     minAxisScales,
                     isCoarseAxis,
                     false,
-                    constraintNugget
+                    constraintNoiseFloor(k),
+                    0,
+                    globalGPState.constraintNoise[k]
                 );
+                globalGPState.constraintLengthScales[k] = fit.scales;
+                globalGPState.constraintNoise[k] = fit.noiseVariance;
                 globalGPState.lastConstraintScaleCompleteCount[k] = currentCompleteCount;
             }
         }
@@ -3452,7 +3530,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             globalGPState.loadLengthScales,
             observedIsComplete,
             isCoarseAxis,
-            objectiveNugget,
+            globalGPState.loadNoise,
             objectivePriorShift
         );
 
@@ -3466,7 +3544,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                 globalGPState.constraintLengthScales[k],
                 observedIsComplete,
                 isCoarseAxis,
-                constraintNugget
+                globalGPState.constraintNoise[k]
             );
             if (!cGP?.valid) {
                 allConstraintsGPValid = false;
@@ -3545,40 +3623,6 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             }
         }
 
-        // Считаем долю успешных попаданий в ограничения за последние 8 шагов после инициализации
-        const bayesFeasHistory = observedAllFeasible.slice(initPointsCount);
-        const recentWindow = bayesFeasHistory.slice(-8);
-        const recentFeasRate = recentWindow.length > 0
-            ? recentWindow.filter(Boolean).length / recentWindow.length
-            : 0.5;
-
-        // Базовый порог адаптируется к статистике: при частых нарушениях растёт, при серии успехов — смягчается
-        const adaptiveBaseFeas = Math.max(0.20, Math.min(0.42, 0.36 - 0.18 * recentFeasRate));
-
-        const getDynamicMinFeasibility = (evalPred, isLocalOpt = false) => {
-            if (!hasFeasibleResult || numConstraints === 0) return 0;
-
-            let maxRelUncertainty = 0;
-            let activeCount = 0;
-            for (let k = 0; k < numConstraints; k++) {
-                const cPred = evalPred.constraintPreds[k];
-                const cGP = globalConstraintModels[k];
-                if (!cPred || !cGP) continue;
-                if (evalPred.probs[k] < 0.98) activeCount++;
-
-                const relSigma = cPred.sigmaLog / Math.max(1e-6, cGP.yStd);
-                if (relSigma > maxRelUncertainty) {
-                    maxRelUncertainty = relSigma;
-                }
-            }
-
-            // Если модель плохо знает область (relSigma > 0.15), требуем пропорционально более высокую надёжность
-            const epistemicPenalty = Math.max(0, Math.min(0.28, (maxRelUncertainty - 0.15) * 0.45));
-            const constraintScale = Math.pow(adaptiveBaseFeas, Math.sqrt(Math.max(1, activeCount)));
-            const optOffset = isLocalOpt ? 0.03 : 0.0;
-
-            return Math.max(0.18, Math.min(0.65, constraintScale + epistemicPenalty + optOffset));
-        };
         const evaluateCandidatePredictions = (candX) => {
             const rawLoadPred = predictGaussianProcess(loadGP, candX);
             if (!rawLoadPred) return null;
@@ -3626,7 +3670,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                 }
                 const rho = Math.max(-0.8, Math.min(0.8, corrInfo?.rho || 0));
                 active.push({
-                    limZ: (Math.log1p(constraintLimitsGP[k]) - cPred.meanLog) / cPred.sigmaLog,
+                    limZ: (Math.log1p(constraintLimitsGP[k]) - cPred.meanLog) / observationSigma(cPred),
                     rho,
                     condSigma: Math.sqrt(Math.max(1e-12, 1 - rho * rho))
                 });
@@ -3690,43 +3734,64 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         const EI_NEGLIGIBLE = relObjTol !== null ? relObjTol : MIN_SIGNIFICANT_EI;
         // Преобразование цели на эту итерацию (меняется только между итерациями)
         const iterObjT = objT;
+        // Решения о сходимости (сжатие региона, исчерпание) касаются самой функции, а не удачи
+        // отдельного прогона: улучшение латентного прогноза (без шума) против лучшего латентного
+        // прогноза среди допустимых наблюдений. Выбор точки при этом остаётся по наблюдаемым
+        // значениям — удачный прогон тоже реальный результат
+        const withoutNoise = (pred) => (pred ? { ...pred, noiseLog: 0 } : pred);
+        let latentIncumbent = NaN;
+        if (hasFeasibleResult) {
+            for (let i = 0; i < observedX.length; i++) {
+                if (!observedIsComplete[i] || !observedAllFeasible[i]) continue;
+                const pred = predictGaussianProcess(loadGP, observedX[i]);
+                if (!pred) continue;
+                const v = iterObjT.inverse(pred.meanLog);
+                if (Number.isFinite(v) && (!Number.isFinite(latentIncumbent) || isBetterVal(v, latentIncumbent))) {
+                    latentIncumbent = v;
+                }
+            }
+        }
+        const latentAcquisition = (evalPred) => {
+            if (!Number.isFinite(latentIncumbent)) return 0;
+            const constraintPreds = evalPred.constraintPreds.map(withoutNoise);
+            const latentPred = {
+                ...evalPred,
+                loadPrediction: withoutNoise(evalPred.loadPrediction),
+                constraintPreds,
+                probs: constraintPreds.map((c, k) => probabilityBelow(c, constraintLimitsGP[k]))
+            };
+            return calculateConstrainedEI(
+                latentIncumbent,
+                latentPred.loadPrediction,
+                buildConditionalFeasibility(latentPred),
+                isMaximize(),
+                refObjScale,
+                iterObjT
+            );
+        };
         const scoreCandidate = (candX) => {
             const evalPred = evaluateCandidatePredictions(candX);
             if (!evalPred) return null;
             const { loadPrediction, constraintPreds, pFeasible } = evalPred;
             let acquisition;
             if (hasFeasibleResult) {
-                if (pFeasible < getDynamicMinFeasibility(evalPred, false)) {
-                    acquisition = 0;
-                } else {
-                    let isFarOutsideLimit = false;
-                    if (pFeasible < 0.28) {
-                        for (let k = 0; k < numConstraints; k++) {
-                            const cPred = constraintPreds[k];
-                            const lim = constraintLimitsGP[k];
-                            if (cPred && Number.isFinite(lim) && cPred.meanLog > Math.log1p(lim) + FAR_OUTSIDE_LOG_MARGIN) {
-                                isFarOutsideLimit = true;
-                                break;
-                            }
-                        }
-                    }
-                    acquisition = isFarOutsideLimit
-                        ? 0
-                        : calculateConstrainedEI(
-                            bestObjectiveValue,
-                            loadPrediction,
-                            buildConditionalFeasibility(evalPred),
-                            isMaximize(),
-                            refObjScale,
-                            iterObjT
-                        );
-                }
+                // EI с ограничениями уже взвешивает улучшение вероятностью допустимости
+                // (с шумом метрик) — отдельный порог вероятности не нужен
+                acquisition = calculateConstrainedEI(
+                    bestObjectiveValue,
+                    loadPrediction,
+                    buildConditionalFeasibility(evalPred),
+                    isMaximize(),
+                    refObjScale,
+                    iterObjT
+                );
             } else {
                 // Допустимой точки ещё нет: ищем самую вероятно допустимую
                 acquisition = pFeasible + 1e-4 * Math.min(10, loadPrediction.sigmaNormalized);
             }
             return {
                 acquisition,
+                latentAcquisition: hasFeasibleResult ? latentAcquisition(evalPred) : acquisition,
                 stats: {
                     loadPrediction,
                     allConstraintPredictions: constraintPreds,
@@ -3769,7 +3834,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         // ---------------------------------------------------------------
         // 7.10.5b. ЛОКАЛЬНАЯ ОПТИМИЗАЦИЯ EI ОТ ЛУЧШИХ КАНДИДАТОВ (внутри коробки региона)
         // ---------------------------------------------------------------
-        const eiOptStats = { starts: 0, improvements: 0, cutByFeas: 0 };
+        const eiOptStats = { starts: 0, improvements: 0 };
         if (hasFeasibleResult && scored.length > 0) {
             const evalPointAcquisition = (candX) => {
                 const evalPred = evaluateCandidatePredictions(candX);
@@ -3777,12 +3842,6 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
 
                 const { loadPrediction, constraintPreds, pFeasible } = evalPred;
                 const condProbFn = buildConditionalFeasibility(evalPred);
-
-                const dynamicLocalFloor = getDynamicMinFeasibility(evalPred, true);
-                if (pFeasible < dynamicLocalFloor) {
-                    eiOptStats.cutByFeas++;
-                    return null;
-                }
 
                 const ei = calculateConstrainedEI(
                     bestObjectiveValue,
@@ -3966,13 +4025,12 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                                     compResidual[d] = Math.max(-maxRem, Math.min(maxRem, trialCont[d] - qComp.x[d]));
                                 }
 
-                                const predComp = evaluateCandidatePredictions(qComp.x);
-                                if (!predComp) break;
-
-                                if (predComp.pFeasible >= getDynamicMinFeasibility(predComp, false)) {
+                                // Компенсация удалась, если в новой точке есть ожидаемое улучшение
+                                // с учётом вероятности допустимости
+                                const qScored = evalPointAcquisition(qComp.x);
+                                if (qScored) {
                                     compX = qComp.x;
-                                    const qScored = evalPointAcquisition(qComp.x);
-                                    if (qScored && !seenCandidateKeys.has(qComp.key)) {
+                                    if (!seenCandidateKeys.has(qComp.key)) {
                                         registerLocalCandidate(qComp, qScored, leaderRegion ? leaderRegion.id : -1);
                                     }
                                 } else {
@@ -4080,8 +4138,8 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                 }
             }
         }
-        // Чистый (без локальных добавок) максимум EI по всему пулу — для критериев сходимости
-        const bestPoolAcquisition = Math.max(bestAcquisition, scored.length ? scored[0].acquisition : -Infinity);
+        // Максимум латентного EI по пулу — для критериев сходимости
+        const bestPoolAcquisition = scored.reduce((m, e) => Math.max(m, e.latentAcquisition), -Infinity);
 
         if (!hasFeasibleResult && numConstraints > 0) {
             const violationImproved =
@@ -4196,10 +4254,11 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                 ? {
                     transformMode: objT.mode,
                     loadMeanLog: stats.loadPrediction.meanLog,
-                    loadSigmaLog: stats.loadPrediction.rawSigmaLog,
+                    // Остатки наблюдений сравниваются с полной неопределённостью наблюдения (модель + шум)
+                    loadSigmaLog: Math.hypot(stats.loadPrediction.rawSigmaLog, stats.loadPrediction.noiseLog || 0),
                     constraints: (stats.allConstraintPredictions || []).map(c => ({
                         meanLog: c?.meanLog ?? NaN,
-                        sigmaLog: c?.rawSigmaLog ?? NaN
+                        sigmaLog: c ? Math.hypot(c.rawSigmaLog, c.noiseLog || 0) : NaN
                     }))
                 }
                 : null
@@ -4218,10 +4277,15 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             gpScales: {
                 objective: Array.from(loadGP.lengthScales),
                 objectiveLML: loadGP.logMarginalLikelihood,
+                // σ шума, найденная по правдоподобию, в единицах метрики (около предела / лучшего значения)
+                objectiveNoiseStd: gBestMetrics
+                    ? Math.sqrt(loadGP.noiseVariance) / objT.slope(gBestLoad)
+                    : null,
                 constraints: globalConstraintModels.map((cGP, idx) => ({
                     name: constraintNames[idx] || `c_${idx}`,
                     scales: Array.from(cGP.lengthScales),
-                    lml: cGP.logMarginalLikelihood
+                    lml: cGP.logMarginalLikelihood,
+                    noiseStd: Math.sqrt(cGP.noiseVariance) * (constraintScales[idx] + Math.abs(constraintTols[idx] || 0))
                 }))
             },
             eiOptStats,

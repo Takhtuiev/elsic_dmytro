@@ -1,4 +1,4 @@
-import { ERROR_RESOLUTION_K, getGridDensityLimitsX, getGridDensityLimitsY } from "./heating2DModel";
+import { ERROR_RESOLUTION_K, getGridDensityLimitsY } from "./heating2DModel";
 
 // ============================================================================
 // ЗАДАЧИ ОПТИМИЗАЦИИ
@@ -67,15 +67,16 @@ export const GRID_LOAD_TASK = defineTask({
     label: "Grid: minimum load",
 
     params: {
-        gridDensityX: {
-            label: "Grid density X",
-            path: "simulation.accuracyMode.gridDensityX",
-            // Интервалов на мм толщины; шаг — один интервал (ниже минимума модели — 5 интервалов —
-            // все значения дают одну и ту же сетку)
-            unit: "/mm",
-            min: (bp) => atLeast(1.8, getGridDensityLimitsX(Number(bp.thicknessMm)).min),
-            max: 13,
-            step: (bp) => getGridDensityLimitsX(Number(bp.thicknessMm)).step
+        gridErrorXK: {
+            label: "Grid error X",
+            path: "simulation.accuracyMode.gridErrorXK",
+            // Допустимая ошибка сетки по толщине: число узлов по толщине модель подбирает сама
+            // (1D-расчётами оси), поэтому одна и та же цель держится на любой толщине и паузе.
+            // Шаг — разрешение оценки ошибки
+            unit: "K",
+            min: 0.01,
+            max: 1,
+            step: ERROR_RESOLUTION_K
         },
         gridDensityY: {
             label: "Grid density Y",
@@ -103,7 +104,7 @@ export const GRID_LOAD_TASK = defineTask({
     metrics: {
         cpuLoad: {
             label: "Load",
-            // «Операции решателя»: 1 млн ≈ 1,6 мс расчёта (80 млн ≈ 0,13 с)
+            // «Операции» решателя и переноса ошибки: 1 млн ≈ 1,2 мс расчёта (80 млн ≈ 0,1 с)
             read: (res) => res?.technicalMetrics?.iterations?.totalGridPointsProcessed,
             unit: "ops",
             // Число шагов по времени целое: разница нагрузки, делённая на цену шага, — на сколько шагов
@@ -114,13 +115,16 @@ export const GRID_LOAD_TASK = defineTask({
                 const it = res?.technicalMetrics?.iterations;
                 return it?.totalTimeSteps > 0 ? 0.5 * it.totalGridPointsProcessed / it.totalTimeSteps : NaN;
             },
-            max: 80e6,
+            max: 150e6,
             growsOnly: true
         },
         errorScore: {
             label: "Error",
-            // √(время² + сетка² + Пикар²), как в модели
-            read: (res) => res?.technicalMetrics?.accuracy?.totalErrorScore,
+            // Оценка сверху без гашения частей: наибольшая по оси и границе зоны гибки сумма модулей
+            // частей (сетка по толщине, по ширине, шаг по времени) в одной точке + остаток Пикара.
+            // Подписанная сумма модели («итог» в интерфейсе) может быть меньше из-за гашения частей,
+            // а оно зависит от сценария и последовательности шагов — оптимизатор находил бы «удачные» точки
+            read: (res) => res?.technicalMetrics?.accuracy?.errorBoundC,
             unit: "K",
             // Разрешение оценки ошибки модели: варианты сетки у предела нагрузки отличаются по ошибке
             // на тысячные доли — при 0.005 поиск останавливался, считая такие улучшения несущественными
@@ -128,7 +132,7 @@ export const GRID_LOAD_TASK = defineTask({
             // Оценка — ошибка температуры (К) на оси и на границе зоны гибки, близкая к реальной
             // (уравнение переноса ошибки; прежняя завышала в 1.6–2 раза). 0.25 К — точность не хуже,
             // чем давали прежние 0.5
-            max: 0.5
+            max: 0.2
         }
     },
 
@@ -369,7 +373,11 @@ function defineTask(input) {
                     min: metrics[name].min,
                     max: metrics[name].max,
                     // Предел строгий, если явно не разрешён выход за него
-                    tolerance: metrics[name].limitTolerance ?? 0
+                    tolerance: metrics[name].limitTolerance ?? 0,
+                    // Разрешение метрики — нижняя граница её шума в модели оптимизатора
+                    resolution: typeof metrics[name].resolution === "function"
+                        ? metrics[name].resolution(res, ctx)
+                        : metrics[name].resolution
                 }))
             };
         }
