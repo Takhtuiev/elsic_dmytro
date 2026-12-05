@@ -1,4 +1,4 @@
-import { ERROR_RESOLUTION_K, getGridDensityLimitsY } from "./heating2DModel";
+import { ERROR_RESOLUTION_K } from "./heating2DModel";
 
 // ============================================================================
 // ЗАДАЧИ ОПТИМИЗАЦИИ
@@ -28,11 +28,6 @@ const ABORT_CEILING_FACTOR = 3;
 // ----------------------------------------------------------------------------
 // Диапазоны, которые зависят от модели и машины
 // ----------------------------------------------------------------------------
-
-// Нижняя граница пользователя, но не ниже минимума модели (если модель его знает)
-function atLeast(userMin, modelMin) {
-    return Number.isFinite(modelMin) ? Math.max(userMin, modelMin) : userMin;
-}
 
 function getHeaterPids(baseParams) {
     const heaters = baseParams?.machine?.heaters;
@@ -78,15 +73,15 @@ export const GRID_LOAD_TASK = defineTask({
             max: 1,
             step: ERROR_RESOLUTION_K
         },
-        gridDensityY: {
-            label: "Grid density Y",
-            path: "simulation.accuracyMode.gridDensityY",
-            // Интервалов на мм зоны нагрева; ширина области считается сама.
-            // Шаг — один интервал зоны: промежуточные значения дают почти ту же сетку
-            unit: "/mm",
-            min: (bp) => atLeast(0.5, getGridDensityLimitsY(bp.machine).min),
-            max: 5,
-            step: (bp) => getGridDensityLimitsY(bp.machine).step
+        gridErrorYK: {
+            label: "Grid error Y",
+            path: "simulation.accuracyMode.gridErrorYK",
+            // Допустимая ошибка сетки по ширине: число интервалов зоны нагрева модель подбирает сама
+            // (грубыми 2D-расчётами). Шаг — разрешение оценки ошибки
+            unit: "K",
+            min: 0.01,
+            max: 1,
+            step: ERROR_RESOLUTION_K
         },
         timeToleranceK: {
             label: "Time tolerance",
@@ -105,7 +100,7 @@ export const GRID_LOAD_TASK = defineTask({
         cpuLoad: {
             label: "Load",
             // «Операции» решателя и переноса ошибки: 1 млн ≈ 1,2 мс расчёта (80 млн ≈ 0,1 с)
-            read: (res) => res?.technicalMetrics?.iterations?.totalGridPointsProcessed,
+            read: (res) => res?.technicalMetrics?.cpuWorkloadUnits,
             unit: "ops",
             // Число шагов по времени целое: разница нагрузки, делённая на цену шага, — на сколько шагов
             // различаются точки. Округляем до целого: меньше половины цены шага — тот же набор шагов
@@ -113,7 +108,7 @@ export const GRID_LOAD_TASK = defineTask({
             // отбрасывал как раз экономию в один шаг: шаги стоят по-разному, и она выходит чуть меньше средней
             resolution: (res) => {
                 const it = res?.technicalMetrics?.iterations;
-                return it?.totalTimeSteps > 0 ? 0.5 * it.totalGridPointsProcessed / it.totalTimeSteps : NaN;
+                return it?.totalTimeSteps > 0 ? 0.5 * res.technicalMetrics.cpuWorkloadUnits / it.totalTimeSteps : NaN;
             },
             max: 150e6,
             growsOnly: true
@@ -132,7 +127,7 @@ export const GRID_LOAD_TASK = defineTask({
             // Оценка — ошибка температуры (К) на оси и на границе зоны гибки, близкая к реальной
             // (уравнение переноса ошибки; прежняя завышала в 1.6–2 раза). 0.25 К — точность не хуже,
             // чем давали прежние 0.5
-            max: 0.2
+            max: 0.15
         }
     },
 

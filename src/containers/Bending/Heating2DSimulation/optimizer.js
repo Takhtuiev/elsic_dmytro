@@ -1,4 +1,5 @@
 import { createDiagnosticLogger } from "./optimizerDiagnostics.js";
+import { midThicknessAt } from "./heating2DModel.js";
 
 
 // ============================================================================
@@ -1530,7 +1531,8 @@ function createProfileContext(res) {
     const makeAccessors = (phase) => ({
         surfaceTop: (yMm = 0) => (phase && prof ? phase.T[findYIndex(yMm)] : NaN),
         surfaceBottom: (yMm = 0) => (phase && prof ? phase.T[(phase.Nx - 1) * prof.Ny + findYIndex(yMm)] : NaN),
-        core: (yMm = 0) => (phase && prof ? phase.T[((phase.Nx - 1) >> 1) * prof.Ny + findYIndex(yMm)] : NaN)
+        // середина толщины — интерполяцией в x = h/2 (узел «посередине по номеру» стоит не посередине)
+        core: (yMm = 0) => (phase && prof ? midThicknessAt(phase.T, phase.xCoordinatesMm, phase.Nx, prof.Ny)(findYIndex(yMm)) : NaN)
     });
 
     return {
@@ -3061,7 +3063,8 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         if (!isInitialPoint) {
             const acc = metrics?.accuracy;
             const timeErr = acc?.timeIntegrationErrorC;
-            const gridItemErr = acc?.spatialGridErrorC;
+            // ошибка сетки — сумма модулей частей по толщине и ширине (как в оценке сверху)
+            const gridItemErr = Math.abs(acc?.spatialGridErrorXC) + Math.abs(acc?.spatialGridErrorYC);
             const picardErr = Number.isFinite(acc?.picardConvergenceErrorC)
                 ? Math.abs(acc.picardConvergenceErrorC)
                 : NaN;

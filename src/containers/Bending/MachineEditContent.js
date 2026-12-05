@@ -1,127 +1,71 @@
-import React, { useCallback, memo } from "react";
-import { Box, Typography, Divider } from "@mui/material";
-import MyTextField from "./MyTextField";
-import { BlockMath } from "react-katex";
-import "katex/dist/katex.min.css";
+// Редактирование станка: имя, общие параметры, нагреватели (верх / низ). Пустое поле нижнего
+// нагревателя — значение берётся у верхнего (подсказка в поле)
+import React, { useCallback } from "react";
+import { Box, TextField, Typography } from "@mui/material";
+import { PropertyEditTable } from "./settingsKit";
+import { HEATER_COLUMNS, HEATER_GROUPS, getPath, pathKey } from "./MachineContent";
 
-const UNIT_FONT_SIZE = "0.75rem";
-const FRACTION_FONT_SIZE = "0.55rem";
-// Единая сетка: Параметр | Инпут TOP | Инпут BOTTOM | UNIT (в конце)
-const GRID_TEMPLATE = "1.5fr 1fr 1fr 0.5fr";
+const PATHS = Object.fromEntries(HEATER_GROUPS.flatMap((g) => g.props.map((p) => [pathKey(p.path), p.path])));
 
-const HEATER_PROPS = [
-    { key: "regulatorTemperatureC", label: "Regulator temperature", unit: String.raw`\,^{\circ}C` },
-    { key: "heaterTemperatureFactor", label: "Temperature factor", unit: "" },
-    { key: "heaterEmissivity", label: "Heater emissivity", unit: "" },
-    { key: "viewFactor", label: "View factor", unit: "" },
-    { key: "radiationGain", label: "Radiation gain", unit: "" },
-    { key: "convectiveHeatTransferCoefficient", label: "Heat transfer coefficient", unit: String.raw`\frac{W}{m^2\cdot K}` }
-];
-
-const HeaterRow = memo(({ prop, topValue, bottomValue, onHeaterValueChange }) => {
-    const isFraction = prop.unit.includes(String.raw`\frac`);
-
-    return (
-        <Box sx={{ display: "grid", gridTemplateColumns: GRID_TEMPLATE, alignItems: "center", gap: 1.5, borderBottom: "1px solid", borderColor: "divider", py: 0.5 }}>
-            <Typography variant="body2" color="text.primary" sx={{ fontWeight: 500, minWidth: 0 }}>{prop.label}</Typography>
-
-            {/* Чистые инпуты без внутренних единиц измерения */}
-            <MyTextField
-                value={topValue}
-                onChange={(val) => onHeaterValueChange(0, prop.key, val)}
-                type="number"
-                size="small"
-                fullWidth
-            />
-            <MyTextField
-                value={bottomValue}
-                onChange={(val) => onHeaterValueChange(1, prop.key, val)}
-                type="number"
-                size="small"
-                fullWidth
-            />
-
-            {/* Выделенная колонка под Единицу измерения в самом конце */}
-            <Box sx={{ display: "flex", alignItems: "center", minHeight: 24, color: "text.secondary" }}>
-                {prop.unit ? (
-                    <Box sx={{
-                        "& .katex-display": { margin: 0, fontSize: isFraction ? FRACTION_FONT_SIZE : UNIT_FONT_SIZE, display: "flex", alignItems: "center" },
-                        "& .katex": { lineHeight: 1, display: "flex", alignItems: "center" },
-                        "& .katex-html": { display: "flex", alignItems: "center" }
-                    }}><BlockMath math={prop.unit} /></Box>
-                ) : <Typography variant="body2" color="text.disabled">—</Typography>}
-            </Box>
-        </Box>
-    );
-});
+// Записать значение по пути (пустое — удалить ключ; пустой вложенный объект — удалить)
+const setPath = (obj, path, v) => {
+    const next = { ...(obj || {}) };
+    if (path.length === 1) {
+        if (v === "") delete next[path[0]];
+        else next[path[0]] = v;
+        return next;
+    }
+    const child = setPath(next[path[0]], path.slice(1), v);
+    if (Object.keys(child).length) next[path[0]] = child;
+    else delete next[path[0]];
+    return next;
+};
 
 export default function MachineEditContent({ value = {}, onChange }) {
-    const handleValueChange = useCallback((key, rawValue) => {
-        onChange({
-            ...value,
-            [key]: key === "name" ? rawValue : rawValue === "" ? "" : Number(rawValue)
-        });
+    const setField = useCallback((key, v) => onChange({ ...value, [key]: v }), [value, onChange]);
+
+    const setHeater = useCallback((rowKey, column, v) => {
+        const heaters = [value?.heaters?.[0] || {}, value?.heaters?.[1] || {}];
+        const index = column === "top" ? 0 : 1;
+        heaters[index] = setPath(heaters[index], PATHS[rowKey], v);
+        onChange({ ...value, heaters });
     }, [value, onChange]);
 
-    const handleHeaterValueChange = useCallback((heaterIndex, key, rawValue) => {
-        const currentHeaters = value?.heaters || [];
-        const nextHeaters = [currentHeaters[0] || {}, currentHeaters[1] || {}];
-        const nextHeater = { ...nextHeaters[heaterIndex] };
-
-        if (rawValue === "") delete nextHeater[key];
-        else nextHeater[key] = Number(rawValue);
-
-        nextHeaters[heaterIndex] = nextHeater;
-        onChange({ ...value, heaters: nextHeaters });
-    }, [value, onChange]);
+    const top = value?.heaters?.[0];
+    const bottom = value?.heaters?.[1];
+    const groupRows = (g) => g.props.map((p) => ({
+        key: pathKey(p.path),
+        label: p.label,
+        hint: p.hint,
+        unit: p.unit,
+        step: p.step,
+        min: p.min,
+        max: p.max,
+        values: { top: getPath(top, p.path) ?? "", bottom: getPath(bottom, p.path) ?? "" },
+        placeholders: { bottom: getPath(top, p.path) }
+    }));
+    const generalRows = [
+        { key: "rTool", label: "Tool radius", hint: "inner bend radius", unit: "mm", value: value?.rTool ?? "" },
+        { key: "pidPhaseOffsetSeconds", label: "Regulator phase offset", hint: "shifts both regulator cycles", unit: "s", value: value?.pidPhaseOffsetSeconds ?? "", min: -1e9 }
+    ];
 
     return (
-        <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-            <MyTextField
+        <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5, width: "100%" }}>
+            <TextField
                 label="Machine name"
                 value={value?.name ?? ""}
-                onChange={(val) => handleValueChange("name", val)}
+                onChange={(e) => setField("name", e.target.value)}
                 size="small"
                 fullWidth
-                slotProps={{ htmlInput: { style: { padding: "4px 8px", fontWeight: 700 } } }}
+                slotProps={{ htmlInput: { style: { fontWeight: 600 } } }}
             />
-
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
-                <MyTextField
-                    label="Tool radius"
-                    value={value?.rTool ?? ""}
-                    onChange={(val) => handleValueChange("rTool", val)}
-                    type="number"
-                    size="small"
-                    sx={{ maxWidth: 260 }}
-                    slotProps={{ htmlInput: { min: 0, style: { padding: "4px 8px", fontSize: "0.875rem" } } }}
-                />
-                {/* Единицы измерения для радиуса инструмента также вынесены в конец строки */}
-                <Box sx={{ display: "inline-flex", mt: 1, color: "text.secondary", "& .katex-display": { margin: 0, fontSize: UNIT_FONT_SIZE, display: "inline-flex" }, "& .katex": { lineHeight: 1 } }}>
-                    <BlockMath math="mm" />
-                </Box>
-            </Box>
-
-            <Divider />
-
-            <Box sx={{ display: "flex", flexDirection: "column", gap: 0.75 }}>
-                <Box sx={{ display: "grid", gridTemplateColumns: GRID_TEMPLATE, px: 1, pb: 0.5, borderBottom: "2px solid", borderColor: "divider" }}>
-                    <Typography variant="caption" fontWeight={700} color="text.secondary">PARAMETER</Typography>
-                    <Typography variant="caption" fontWeight={700} color="primary.main">TOP HEATER</Typography>
-                    <Typography variant="caption" fontWeight={700} color="secondary.main">BOTTOM HEATER</Typography>
-                    <Typography variant="caption" fontWeight={700} color="text.secondary">UNIT</Typography>
-                </Box>
-
-                {HEATER_PROPS.map(prop => (
-                    <HeaterRow
-                        key={prop.key}
-                        prop={prop}
-                        topValue={value?.heaters?.[0]?.[prop.key] ?? ""}
-                        bottomValue={value?.heaters?.[1]?.[prop.key] ?? ""}
-                        onHeaterValueChange={handleHeaterValueChange}
-                    />
+            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, columnGap: 3, rowGap: 1.75, alignItems: "start" }}>
+                <PropertyEditTable title="General" rows={generalRows} onChange={(key, _c, v) => setField(key, v)} />
+                {HEATER_GROUPS.map((g) => (
+                    <PropertyEditTable key={g.title} title={g.title} rows={groupRows(g)} columns={HEATER_COLUMNS} onChange={setHeater} />
                 ))}
             </Box>
+            <Typography sx={{ fontSize: "0.68rem", color: "text.disabled" }}>Empty bottom field — the value of the top heater is used.</Typography>
         </Box>
     );
 }

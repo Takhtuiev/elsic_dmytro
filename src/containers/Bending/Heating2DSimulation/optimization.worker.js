@@ -3,8 +3,6 @@ import { optimizeForMaxSpeed } from "./optimizer.js";
 import { simulate2DHeating } from "./heating2DModel.js";
 import { resolveOptimizerTask, DEFAULT_TASK_ID } from "./optimizer.config.js";
 
-// Доля прогресса одной симуляции, отводимая на нагрев (остальное — охлаждение)
-const FIXED_HEATING_PERCENT = 90;
 // Не чаще одного обновления прогресса в UI за этот интервал (мс)
 const UI_TICK_INTERVAL_MS = 50;
 
@@ -53,10 +51,7 @@ async function run(command, data) {
     const task = resolveOptimizerTask(taskId, baseParams, paramOverrides, data.options?.settingsOverrides || null);
     const workerStartTime = performance.now();
 
-    const simulate = (params) => simulate2DHeating({
-        ...params,
-        simulation: { ...params.simulation, maxHeatingPercent: FIXED_HEATING_PERCENT }
-    });
+    const simulate = (params) => simulate2DHeating(params);
 
     // Модель сообщает прогресс каждые 2 % (это нужно оптимизатору для ранних обрывов),
     // а интерфейсу хватает ~20 обновлений в секунду

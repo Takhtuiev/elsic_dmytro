@@ -6,6 +6,7 @@ import {
     findFullThicknessHalfWidth
 } from "./IsothermsModel";
 import { temperatureLevels, temperatureZoneBands } from "./Chart/temperatureZones";
+import { midThicknessAt } from "./Heating2DSimulation/heating2DModel";
 
 /**
  * Генерирует массивы точек для графиков React-компонента на основе физики материала
@@ -68,8 +69,10 @@ export function prepareGeometryData(material, result2D, ui = {}) {
     const rawHorTopP = [], rawHorMidP = [], rawHorBotP = [];
 
     if (showHorizontalWidth && Ny > 1) {
-        // Середина толщины — по узлу у середины каждой сетки (у нагрева и паузы сетки свои)
-        const midXIdx = Math.floor(Nx / 2), midXIdxH = Math.floor(NxH / 2);
+        // Середина толщины (x = h/2) — интерполяцией по узлам каждой сетки (у нагрева и паузы сетки свои,
+        // узел «посередине по номеру» стоит не посередине)
+        const midAtH = midThicknessAt(heating, xCoordinatesMmH, NxH, Ny);
+        const midAtP = midThicknessAt(pause, xCoordinatesMm, Nx, Ny);
         const botXIdx = Nx - 1, botXIdxH = NxH - 1;
 
         for (let j = Ny - 1; j > 0; j--) {
@@ -77,20 +80,20 @@ export function prepareGeometryData(material, result2D, ui = {}) {
             if (yCoord > 0) {
                 const negY = -yCoord;
                 rawHorTopH.push([negY, heating[j]]);
-                rawHorMidH.push([negY, heating[midXIdxH * Ny + j]]);
+                rawHorMidH.push([negY, midAtH(j)]);
                 rawHorBotH.push([negY, heating[botXIdxH * Ny + j]]);
                 rawHorTopP.push([negY, pause[j]]);
-                rawHorMidP.push([negY, pause[midXIdx * Ny + j]]);
+                rawHorMidP.push([negY, midAtP(j)]);
                 rawHorBotP.push([negY, pause[botXIdx * Ny + j]]);
             }
         }
         for (let j = 0; j < Ny; j++) {
             const yCoord = yCoordinatesMm[j];
             rawHorTopH.push([yCoord, heating[j]]);
-            rawHorMidH.push([yCoord, heating[midXIdxH * Ny + j]]);
+            rawHorMidH.push([yCoord, midAtH(j)]);
             rawHorBotH.push([yCoord, heating[botXIdxH * Ny + j]]);
             rawHorTopP.push([yCoord, pause[j]]);
-            rawHorMidP.push([yCoord, pause[midXIdx * Ny + j]]);
+            rawHorMidP.push([yCoord, midAtP(j)]);
             rawHorBotP.push([yCoord, pause[botXIdx * Ny + j]]);
         }
     }

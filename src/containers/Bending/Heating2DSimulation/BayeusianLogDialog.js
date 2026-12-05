@@ -397,8 +397,8 @@ const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, best
     const it = tm?.iterations;
     const shownValues = Object.values(values).map((v) => v.value);
     const isShown = (v) => shownValues.some((x) => sameValue(x, v));
-    const errorParts = acc && Number.isFinite(acc.totalErrorScore)
-        ? [["time", acc.timeIntegrationErrorC], ["grid", acc.spatialGridErrorC], ["Picard", acc.picardConvergenceErrorC]]
+    const errorParts = acc && Number.isFinite(acc.errorBoundC)
+        ? [["time", acc.timeIntegrationErrorC], ["thickness", acc.spatialGridErrorXC], ["width", acc.spatialGridErrorYC], ["Picard", acc.picardConvergenceErrorC]]
             .map(([n, v]) => `${n}${NBSP}${Number.isFinite(v) ? Math.abs(v).toFixed(3) : "—"}`).join("  ")
         : null;
 
@@ -407,8 +407,8 @@ const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, best
         !isFinal && Number.isFinite(tm.calculationTimeMs) && ["Simulation time", `${tm.calculationTimeMs.toFixed(0)}${NBSP}ms`],
         Number.isFinite(it?.totalTimeSteps) && ["Solver steps", `${it.totalTimeSteps}${it.rejectedTimeSteps ? ` (${it.rejectedTimeSteps} rejected)` : ""}`],
         Number.isFinite(it?.totalPicardIterations) && ["Picard iterations", String(it.totalPicardIterations)],
-        Number.isFinite(it?.totalGridPointsProcessed) && !isShown(it.totalGridPointsProcessed) && ["Load", `${formatMetricValue(it.totalGridPointsProcessed, 1)}${NBSP}ops`],
-        errorParts && !isShown(acc.totalErrorScore) && ["Error score", acc.totalErrorScore.toFixed(3)],
+        Number.isFinite(tm.cpuWorkloadUnits) && !isShown(tm.cpuWorkloadUnits) && ["Load", `${formatMetricValue(tm.cpuWorkloadUnits, 1)}${NBSP}ops`],
+        errorParts && !isShown(acc.errorBoundC) && ["Error bound", acc.errorBoundC.toFixed(3)],
         errorParts && ["Error components", errorParts]
     ].filter(Boolean) : [];
 
@@ -651,11 +651,11 @@ function StepDetails({ log, task }) {
                         <KV label="Solver steps" value={`${it.totalTimeSteps}${it.rejectedTimeSteps ? ` (${it.rejectedTimeSteps} rejected)` : ""}`} color={it.rejectedTimeSteps ? C.warn : C.textDim} />
                     )}
                     {Number.isFinite(it?.totalPicardIterations) && <KV label="Picard iterations" value={it.totalPicardIterations} color={C.textDim} />}
-                    {Number.isFinite(it?.totalGridPointsProcessed) && <KV label="Load" value={`${formatMetricValue(it.totalGridPointsProcessed, 1)}${NBSP}ops`} color={C.textDim} />}
-                    {Number.isFinite(acc?.totalErrorScore) && (
+                    {Number.isFinite(tm?.cpuWorkloadUnits) && <KV label="Load" value={`${formatMetricValue(tm.cpuWorkloadUnits, 1)}${NBSP}ops`} color={C.textDim} />}
+                    {Number.isFinite(acc?.errorBoundC) && (
                         <KV
-                            label="Error: time / grid / Picard"
-                            value={[acc.timeIntegrationErrorC, acc.spatialGridErrorC, acc.picardConvergenceErrorC].map((v) => (Number.isFinite(v) ? Math.abs(v).toFixed(3) : "—")).join(" / ")}
+                            label="Error: time / thickness / width / Picard"
+                            value={[acc.timeIntegrationErrorC, acc.spatialGridErrorXC, acc.spatialGridErrorYC, acc.picardConvergenceErrorC].map((v) => (Number.isFinite(v) ? Math.abs(v).toFixed(3) : "—")).join(" / ")}
                             color={C.textDim}
                         />
                     )}
@@ -821,7 +821,7 @@ export function BayeusianLogDialog({ open, onClose, parentState, setParentState 
         const oneDimensional = baseParams.simulation.oneDimensional === true;
         const paramOverrides = Object.fromEntries(
             Object.entries(activeTask.parameters)
-                .filter(([key]) => !(oneDimensional && key === "gridDensityY"))
+                .filter(([key]) => !(oneDimensional && key === "gridErrorYK"))
                 .map(([key, { label, path, unit, min, max, step }]) => [key, { label, path, unit, min, max, step }])
         );
         workerRef.current.postMessage({

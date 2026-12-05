@@ -1,94 +1,34 @@
-import React, { useEffect, useState, useCallback, memo } from "react";
-import {
-    Box, Typography, Radio, Card, CardContent,
-    FormControlLabel, Switch, MenuItem
-} from "@mui/material";
-import MyTextField from "./MyTextField";
-import { BlockMath } from "react-katex";
-import "katex/dist/katex.min.css";
-import {ACCURACY_MODES} from "./Heating2DSimulation/heating2DModel";
-
-const CARD_SX = {
-    borderRadius: 2,
-    borderColor: "divider",
-    backgroundColor: (t) => t.palette.mode === "dark"
-        ? "background.paper"
-        : "rgba(0, 0, 0, 0.01)"
-};
-
-const TITLE_SX = {
-    fontWeight: 700,
-    color: "text.primary",
-    fontSize: "0.85rem",
-    textTransform: "uppercase",
-    letterSpacing: 0.8
-};
+// Окно настроек расчёта нагрева: цель, точность, условия, отображение
+import React, { useCallback, useEffect, useState } from "react";
+import { Box, FormControlLabel, Switch, Typography } from "@mui/material";
+import { ACCURACY_MODES, ACCURACY_ERROR_TARGETS_K } from "./Heating2DSimulation/heating2DModel";
+import { NumberRow, SegmentedRow, SettingsSection, ToggleRow } from "./settingsKit";
 
 const TARGET_TYPES = [
-    { key: "minTemperature", label: "Minimum temperature", unit: String.raw`\,^{\circ}C` },
-    { key: "surfaceTemperature", label: "Surface temperature", unit: String.raw`\,^{\circ}C` },
-    { key: "time", label: "Time", unit: "s" }
+    { value: "minTemperature", label: "Min. temperature", unit: "°C", hint: "coldest point of the section" },
+    { value: "surfaceTemperature", label: "Surface", unit: "°C", hint: "hotter surface" },
+    { value: "time", label: "Time", unit: "s", hint: "fixed heating time" }
 ];
 
-const RowField = memo(({ label, value, onChange, unit, disabled }) => (
-    <Box sx={{
-        display: "grid",
-        gridTemplateColumns: "1fr 45px",
-        alignItems: "center",
-        gap: 1,
-        flexGrow: 1
-    }}>
-        <MyTextField
-            label={label}
-            value={value}
-            onChange={onChange}
-            type="number"
-            size="small"
-            fullWidth
-            disabled={disabled}
-        />
-        <Box sx={{
-            display: "flex",
-            alignItems: "center",
-            pl: 0.5,
-            minHeight: 24,
-            color: "text.secondary",
-            "& .katex-display": {
-                margin: 0,
-                fontSize: unit?.includes(String.raw`\frac`) ? "0.55rem" : "0.75rem",
-                display: "flex",
-                alignItems: "center"
-            }
-        }}>
-            {unit ? <BlockMath math={unit} /> : null}
-        </Box>
-    </Box>
-));
+const CHARTS = [
+    { key: "showVerticalSlice", label: "Temperature through thickness", def: true },
+    { key: "showTimeDynamics", label: "Temperature vs. time", def: false },
+    { key: "showHeaterDynamics", label: "Heater temperatures", def: true },
+    { key: "showHorizontalWidth", label: "Temperature across width", def: false },
+    { key: "showContours2D", label: "Cross-section isotherms", def: false }
+];
 
-const ConfigCard = memo(({ title, children, action }) => (
-    <Card variant="outlined" sx={CARD_SX}>
-        <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
-            <Box sx={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                mb: 2
-            }}>
-                <Typography variant="subtitle2" sx={TITLE_SX}>
-                    {title}
-                </Typography>
-                {action}
-            </Box>
-            <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                {children}
-            </Box>
-        </CardContent>
-    </Card>
-));
+const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+// Пояснение к своему режиму точности: общая цель или заданные части
+const customHint = (p) => {
+    if (!p) return null;
+    if (Number.isFinite(p.errorTargetK)) return `±${p.errorTargetK} K`;
+    const parts = [p.gridErrorXK, p.gridErrorYK, p.timeToleranceK].filter(Number.isFinite);
+    return parts.length ? "per part" : null;
+};
 
 export default function SimulationContent({ value = {}, onChange }) {
-    const [linkTemps, setLinkTemps] = useState(true);
-
     const {
         temperatures,
         cooling,
@@ -101,319 +41,140 @@ export default function SimulationContent({ value = {}, onChange }) {
         ui
     } = value;
 
-    const isCustomActive = typeof accuracyMode === "object" && accuracyMode !== null;
-    const savedCustomParams = isCustomActive ? accuracyMode : customAccuracyParams;
-    const hasCustomOption = Boolean(savedCustomParams);
-    const selectAccuracyValue = isCustomActive ? "custom" : accuracyMode;
-
-    const {
-        showVerticalSlice,
-        showHorizontalWidth,
-        showTimeDynamics,
-        showHeaterDynamics,
-        showContours2D
-    } = ui ?? {};
-
+    const [linkTemps, setLinkTemps] = useState(true);
     useEffect(() => {
-        setLinkTemps(
-            temperatures?.ambientC === temperatures?.ambientRadiationC &&
-            temperatures?.ambientC === temperatures?.initialC
-        );
-    }, [
-        temperatures?.ambientC,
-        temperatures?.ambientRadiationC,
-        temperatures?.initialC
-    ]);
+        setLinkTemps(temperatures?.ambientC === temperatures?.ambientRadiationC && temperatures?.ambientC === temperatures?.initialC);
+    }, [temperatures?.ambientC, temperatures?.ambientRadiationC, temperatures?.initialC]);
 
-    const updateValue = useCallback(
-        (updater) => onChange?.({ ...value, ...updater(value) }),
-        [value, onChange]
-    );
+    const update = useCallback((patch) => onChange?.({ ...value, ...(typeof patch === "function" ? patch(value) : patch) }), [value, onChange]);
 
-    const handleTempChange = useCallback(
-        (key) => (val) => updateValue((prev) => {
-            const next = val === "" ? "" : Number(val);
-            const currentTemperatures = prev.temperatures ?? {};
+    // Точность: режим из списка или свой (объект параметров, обычно из оптимизатора)
+    const isCustom = typeof accuracyMode === "object" && accuracyMode !== null;
+    const savedCustom = isCustom ? accuracyMode : customAccuracyParams;
+    const accuracyValue = isCustom ? "custom" : accuracyMode;
+    const accuracyOptions = [
+        ...(ACCURACY_MODES || []).map((m) => ({ value: m, label: capitalize(m), hint: ACCURACY_ERROR_TARGETS_K?.[m] != null ? `±${ACCURACY_ERROR_TARGETS_K[m]} K` : undefined })),
+        ...(savedCustom ? [{ value: "custom", label: "Custom", hint: customHint(savedCustom) }] : [])
+    ];
+    const setAccuracy = (v) => {
+        if (v === "custom") {
+            if (savedCustom) update({ accuracyMode: savedCustom });
+            return;
+        }
+        update({ accuracyMode: v, ...(savedCustom ? { customAccuracyParams: savedCustom } : {}) });
+    };
 
-            return {
-                temperatures: linkTemps && key === "ambientC"
-                    ? {
-                        ambientC: next,
-                        ambientRadiationC: next,
-                        initialC: next
-                    }
-                    : { ...currentTemperatures, [key]: next }
-            };
-        }),
-        [linkTemps, updateValue]
-    );
+    const targetType = TARGET_TYPES.find((t) => t.value === target?.type) || TARGET_TYPES[0];
 
-    const handleChartUiChange = useCallback(
-        (key) => (e) => updateValue((prev) => ({
-            ui: {
-                ...prev.ui,
-                [key]: e.target.checked
-            }
-        })),
-        [updateValue]
-    );
+    const setTemp = (key) => (v) => update((prev) => ({
+        temperatures: linkTemps && key === "ambientC"
+            ? { ambientC: v, ambientRadiationC: v, initialC: v }
+            : { ...(prev.temperatures ?? {}), [key]: v }
+    }));
+    const toggleLink = (checked) => {
+        setLinkTemps(checked);
+        if (checked) {
+            update((prev) => ({
+                temperatures: { ambientC: prev.temperatures?.ambientC, ambientRadiationC: prev.temperatures?.ambientC, initialC: prev.temperatures?.ambientC }
+            }));
+        }
+    };
 
     return (
-        <Box sx={{
-            display: "flex",
-            flexDirection: { xs: "column", md: "row" },
-            gap: 2.5,
-            width: "100%"
-        }}>
-            <Box sx={{ flex: 1, display: "flex", flexDirection: "column", gap: 2.5 }}>
-                <Typography variant="subtitle2" sx={TITLE_SX}>
-                    Target Settings
-                </Typography>
-
-                <ConfigCard title={`Mode: ${TARGET_TYPES.find((item) => item.key === target?.type)?.label ?? ""}`}>
-                    <RowField
+        <Box
+            sx={{
+                display: "grid",
+                gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" },
+                columnGap: 3,
+                rowGap: 1.75,
+                alignItems: "start",
+                width: "100%"
+            }}
+        >
+            <Box sx={{ display: "flex", flexDirection: "column", gap: 1.75 }}>
+                <SettingsSection title="Heating target">
+                    <SegmentedRow
+                        value={targetType.value}
+                        options={TARGET_TYPES.map((t) => ({ value: t.value, label: t.label }))}
+                        onChange={(v) => update((prev) => ({ target: { ...prev.target, type: v } }))}
+                    />
+                    <NumberRow
                         label="Target value"
+                        hint={targetType.hint}
                         value={target?.value}
-                        onChange={(v) => updateValue((prev) => ({
-                            target: { ...prev.target, value: v === "" ? "" : Number(v) }
-                        }))}
-                        unit={TARGET_TYPES.find((item) => item.key === target?.type)?.unit}
+                        onChange={(v) => update((prev) => ({ target: { ...prev.target, value: v } }))}
+                        unit={targetType.unit}
                     />
+                </SettingsSection>
 
-                    <Box sx={{ display: "flex", flexDirection: "column", gap: 0.75 }}>
-                        {TARGET_TYPES.map((item) => (
-                            <Box
-                                key={item.key}
-                                onClick={() => updateValue((prev) => ({
-                                    target: { ...prev.target, type: item.key }
-                                }))}
-                                sx={{
-                                    p: 1,
-                                    display: "flex",
-                                    alignItems: "center",
-                                    cursor: "pointer",
-                                    border: "1px solid",
-                                    borderRadius: 1.5,
-                                    borderColor: target?.type === item.key ? "primary.main" : "divider",
-                                    bgcolor: target?.type === item.key ? "action.selected" : "transparent"
-                                }}
-                            >
-                                <Radio
-                                    checked={target?.type === item.key}
-                                    size="small"
-                                    sx={{ p: 0, mr: 1 }}
-                                />
-                                <Typography variant="body2" sx={{
-                                    fontWeight: target?.type === item.key ? 600 : 400
-                                }}>
-                                    {item.label}
-                                </Typography>
-                            </Box>
-                        ))}
-                    </Box>
-                </ConfigCard>
-
-                <ConfigCard title="Solver Settings">
-
-                    <FormControlLabel
-                        control={
-                            <Switch
-                                size="small"
-                                checked={Boolean(stopAtMaxTemperature)}
-                                onChange={(e) => updateValue(() => ({
-                                    stopAtMaxTemperature: e.target.checked
-                                }))}
-                            />
-                        }
+                <SettingsSection title="Solver">
+                    <SegmentedRow label="Accuracy (max. temperature error)" value={accuracyValue} options={accuracyOptions} onChange={setAccuracy} />
+                    <NumberRow
+                        label="Max. simulation time"
+                        hint="stops if the target is not reached"
+                        value={maxTimeSeconds}
+                        onChange={(v) => update({ maxTimeSeconds: v })}
+                        unit="s"
+                    />
+                    <ToggleRow
                         label="Stop at maximum temperature"
-                        sx={{ mx: 0.5 }}
+                        hint="when the surface reaches the decomposition temperature"
+                        checked={stopAtMaxTemperature}
+                        onChange={(c) => update({ stopAtMaxTemperature: c })}
                     />
-
-                    <Box sx={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 2,
-                        mt: 1,
-                        mb: 1,
-                        px: 0.5
-                    }}>
-                        <Typography
-                            sx={{
-                                whiteSpace: "nowrap",
-                            }}
-                        >
-                            Calculation Accuracy
-                        </Typography>
-                        <MyTextField
-                            select
-                            size="small"
-                            value={selectAccuracyValue}
-                            onChange={(v) => {
-                                if (v === "custom") {
-                                    if (savedCustomParams) {
-                                        updateValue(() => ({
-                                            accuracyMode: savedCustomParams
-                                        }));
-                                    }
-                                    return;
-                                }
-                                updateValue(() => ({
-                                    accuracyMode: v,
-                                    ...(savedCustomParams ? { customAccuracyParams: savedCustomParams } : {})
-                                }));
-                            }}
-                            sx={{
-                                flexGrow: 1,
-                                '& .MuiSelect-select': {
-                                    py: 0.75,
-                                    fontSize: "0.85rem"
-                                }
-                            }}
-                        >
-                            {(ACCURACY_MODES || ["fast", "optimal", "accurate"]).map((mode) => (
-                                <MenuItem key={mode} value={mode} sx={{ fontSize: "0.85rem" }}>
-                                    {mode.charAt(0).toUpperCase() + mode.slice(1)}
-                                </MenuItem>
-                            ))}
-                            {hasCustomOption && (
-                                <MenuItem value="custom" sx={{ fontSize: "0.85rem" }}>
-                                    Custom (Optimized)
-                                </MenuItem>
-                            )}
-                        </MyTextField>
-                    </Box>
-
-
-
-                </ConfigCard>
-
-                <ConfigCard title="Workpiece Geometry">
-                    {/* Ширина расчётной области считается сама (растёт, пока до края доходит боковое тепло);
-                        здесь только выбор модели: 2D по сечению или 1D по толщине */}
-                    <FormControlLabel
-                        control={
-                            <Switch
-                                size="small"
-                                checked={oneDimensional}
-                                onChange={(e) => updateValue(() => ({ oneDimensional: e.target.checked }))}
-                            />
-                        }
-                        label="1D model (through thickness only)"
+                    <ToggleRow
+                        label="1D model"
+                        hint="through thickness only, no lateral heat flow"
+                        checked={oneDimensional}
+                        onChange={(c) => update({ oneDimensional: c })}
                     />
-                </ConfigCard>
+                </SettingsSection>
+
+                <SettingsSection title="Charts">
+                    {CHARTS.map((c) => (
+                        <ToggleRow
+                            key={c.key}
+                            label={c.label}
+                            checked={ui?.[c.key] ?? c.def}
+                            onChange={(checked) => update((prev) => ({ ui: { ...prev.ui, [c.key]: checked } }))}
+                        />
+                    ))}
+                </SettingsSection>
             </Box>
 
-            <Box sx={{ flex: 1, display: "flex", flexDirection: "column", gap: 2.5 }}>
-                <ConfigCard
+            <Box sx={{ display: "flex", flexDirection: "column", gap: 1.75 }}>
+                <SettingsSection
                     title="Temperatures"
-                    action={
+                    action={(
                         <FormControlLabel
-                            control={
-                                <Switch
-                                    size="small"
-                                    checked={linkTemps}
-                                    onChange={(e) => {
-                                        setLinkTemps(e.target.checked);
-                                        if (e.target.checked) {
-                                            updateValue((prev) => ({
-                                                temperatures: {
-                                                    ambientC: prev.temperatures?.ambientC,
-                                                    ambientRadiationC: prev.temperatures?.ambientC,
-                                                    initialC: prev.temperatures?.ambientC
-                                                }
-                                            }));
-                                        }
-                                    }}
-                                />
-                            }
-                            label="Link"
-                            sx={{
-                                m: 0,
-                                "& .MuiFormControlLabel-label": {
-                                    fontSize: "0.8rem",
-                                    fontWeight: 600
-                                }
-                            }}
+                            control={<Switch size="small" checked={linkTemps} onChange={(e) => toggleLink(e.target.checked)} />}
+                            label={<Typography sx={{ fontSize: "0.72rem", color: "text.secondary" }}>Same for all</Typography>}
+                            labelPlacement="start"
+                            sx={{ m: 0, gap: 0.5 }}
                         />
-                    }
+                    )}
                 >
-                    <RowField
-                        label="Ambient temperature"
-                        value={temperatures?.ambientC}
-                        onChange={handleTempChange("ambientC")}
-                        unit={String.raw`\,^{\circ}C`}
-                    />
-                    <RowField
-                        label="Ambient radiation temp."
-                        value={temperatures?.ambientRadiationC}
-                        onChange={handleTempChange("ambientRadiationC")}
-                        unit={String.raw`\,^{\circ}C`}
-                        disabled={linkTemps}
-                    />
-                    <RowField
-                        label="Initial temperature"
-                        value={temperatures?.initialC}
-                        onChange={handleTempChange("initialC")}
-                        unit={String.raw`\,^{\circ}C`}
-                        disabled={linkTemps}
-                    />
-                </ConfigCard>
+                    <NumberRow label="Ambient air" value={temperatures?.ambientC} onChange={setTemp("ambientC")} unit="°C" />
+                    <NumberRow label="Ambient radiation" hint="surroundings the sheet radiates to" value={temperatures?.ambientRadiationC} onChange={setTemp("ambientRadiationC")} unit="°C" disabled={linkTemps} />
+                    <NumberRow label="Initial sheet" value={temperatures?.initialC} onChange={setTemp("initialC")} unit="°C" disabled={linkTemps} />
+                </SettingsSection>
 
-                <ConfigCard title="Cooling & Environment">
-                    <RowField
-                        label="Cooling time"
+                <SettingsSection title="Pause before bending">
+                    <NumberRow
+                        label="Pause time"
+                        hint="transfer from heater to bending"
                         value={cooling?.timeSeconds}
-                        onChange={(v) => updateValue((prev) => ({
-                            cooling: {
-                                ...prev.cooling,
-                                timeSeconds: v === "" ? "" : Number(v)
-                            }
-                        }))}
+                        onChange={(v) => update((prev) => ({ cooling: { ...prev.cooling, timeSeconds: v } }))}
                         unit="s"
                     />
-                    <RowField
-                        label="Air convection coefficient"
+                    <NumberRow
+                        label="Air convection"
+                        hint="heat transfer coefficient"
                         value={cooling?.convectiveHeatTransferCoefficient}
-                        onChange={(v) => updateValue((prev) => ({
-                            cooling: {
-                                ...prev.cooling,
-                                convectiveHeatTransferCoefficient: v === "" ? "" : Number(v)
-                            }
-                        }))}
-                        unit={String.raw`\frac{W}{m^2\cdot K}`}
+                        onChange={(v) => update((prev) => ({ cooling: { ...prev.cooling, convectiveHeatTransferCoefficient: v } }))}
+                        unit="W/(m²·K)"
                     />
-                    <RowField
-                        label="Maximum simulation time"
-                        value={maxTimeSeconds}
-                        onChange={(v) => updateValue(() => ({
-                            maxTimeSeconds: v === "" ? "" : Number(v)
-                        }))}
-                        unit="s"
-                    />
-                </ConfigCard>
-
-                <ConfigCard title="Charts Visibility">
-                    <FormControlLabel
-                        control={<Switch size="small" checked={showVerticalSlice ?? true} onChange={handleChartUiChange("showVerticalSlice")} />}
-                        label="Temperature through thickness"
-                    />
-                    <FormControlLabel
-                        control={<Switch size="small" checked={Boolean(showTimeDynamics)} onChange={handleChartUiChange("showTimeDynamics")} />}
-                        label="Temperature vs. time"
-                    />
-                    <FormControlLabel
-                        control={<Switch size="small" checked={showHeaterDynamics ?? true} onChange={handleChartUiChange("showHeaterDynamics")} />}
-                        label="Heater temperatures"
-                    />
-                    <FormControlLabel
-                        control={<Switch size="small" checked={Boolean(showHorizontalWidth)} onChange={handleChartUiChange("showHorizontalWidth")} />}
-                        label="Temperature across width"
-                    />
-                    <FormControlLabel
-                        control={<Switch size="small" checked={Boolean(showContours2D)} onChange={handleChartUiChange("showContours2D")} />}
-                        label="Cross-section isotherms"
-                    />
-                </ConfigCard>
+                </SettingsSection>
             </Box>
         </Box>
     );
