@@ -2,17 +2,15 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
     Box,
     Button,
-    IconButton,
+    ButtonBase,
     InputAdornment,
     Link,
-    Menu,
-    MenuItem,
     Paper,
-    TextField
+    TextField,
+    Typography
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
-import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
-import DatabaseIcon from "@mui/icons-material/Storage";
+import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import TuneIcon from "@mui/icons-material/Tune";
 import InsightsIcon from "@mui/icons-material/Insights";
 import MenuBookIcon from "@mui/icons-material/MenuBookOutlined";
@@ -22,7 +20,7 @@ import { useNavigate } from "react-router-dom";
 import ProfileRow from "./ProfileRow";
 import PreviewToolbar from "./PreviewToolbar";
 import BendingPreview from "./BendingPreview";
-import { SectionHeader, SelectorField, NUMERIC_SX } from "./uiKit";
+import { SectionHeader, NUMERIC_SX } from "./uiKit";
 import {
     calculateBlankLength,
     calculateOuterLengthToEnd,
@@ -128,20 +126,58 @@ const UnitText = ({ children }) => (
     <Box component="span" sx={{ fontSize: "0.8rem", color: "text.secondary" }}>{children}</Box>
 );
 
-const ParamField = ({ label, value, onChange, step = 1, endAdornment, error }) => (
+// Строка настройки: подпись слева, элемент справа (подписи одной ширины — элементы стоят столбцом)
+const SetupRow = ({ label, children }) => (
+    <Box sx={{ display: "grid", gridTemplateColumns: "5.25rem minmax(0, 1fr)", alignItems: "center", columnGap: 1, minHeight: 34 }}>
+        <Typography noWrap sx={{ fontSize: "0.8rem", color: "text.secondary" }}>{label}</Typography>
+        <Box sx={{ minWidth: 0 }}>{children}</Box>
+    </Box>
+);
+
+// Выбор из справочника / открытие настроек: кнопка во всю ширину, текст слева, шеврон справа;
+// detail — вторая строка мелко (например, ключевые параметры)
+const PickerButton = ({ value, detail, onClick, icon }) => (
+    <ButtonBase
+        onClick={onClick}
+        focusRipple
+        sx={(theme) => ({
+            width: "100%",
+            display: "flex",
+            alignItems: "center",
+            gap: 1,
+            px: 1,
+            py: 0.5,
+            minHeight: 34,
+            textAlign: "left",
+            borderRadius: 1,
+            border: "1px solid",
+            borderColor: theme.palette.divider,
+            transition: "border-color 0.15s, background-color 0.15s",
+            "&:hover": { borderColor: theme.palette.text.secondary, bgcolor: theme.palette.action.hover },
+            "&.Mui-focusVisible": { borderColor: theme.palette.primary.main }
+        })}
+    >
+        {icon && <Box sx={{ display: "flex", color: "text.secondary", flexShrink: 0 }}>{icon}</Box>}
+        <Box sx={{ minWidth: 0, flex: 1 }}>
+            <Typography noWrap sx={{ fontSize: "0.85rem", fontWeight: 600, lineHeight: 1.3 }}>{value || "—"}</Typography>
+            {detail && <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.68rem", color: "text.secondary", lineHeight: 1.3 }}>{detail}</Typography>}
+        </Box>
+        <ChevronRightIcon fontSize="small" sx={{ color: "text.secondary", flexShrink: 0 }} />
+    </ButtonBase>
+);
+
+// Числовое поле размера: цифры справа моноширинным, единица серым
+const SizeField = ({ value, onChange, error, step, ariaLabel }) => (
     <TextField
-        label={label}
         size="small"
         type="number"
         value={value}
         error={error}
         onChange={(e) => onChange(e.target.value)}
-        sx={hideSpinnersSx}
+        sx={{ ...hideSpinnersSx, width: "6.5rem", flexShrink: 0 }}
         slotProps={{
-            htmlInput: { step, min: 0, inputMode: "decimal", style: NUMERIC_SX },
-            input: {
-                endAdornment: endAdornment && <InputAdornment position="end">{endAdornment}</InputAdornment>
-            }
+            htmlInput: { step, min: 0, inputMode: "decimal", "aria-label": ariaLabel, style: { ...NUMERIC_SX, padding: "6px 8px", textAlign: "right" } },
+            input: { endAdornment: <InputAdornment position="end"><UnitText>mm</UnitText></InputAdornment> }
         }}
     />
 );
@@ -150,14 +186,17 @@ const ParamField = ({ label, value, onChange, step = 1, endAdornment, error }) =
 const describeSimulation = (simulation) => {
     const target = simulation?.target;
     const targetText = target?.type === "time"
-        ? `${target.value} s`
+        ? `Heat ${target.value} s`
         : target?.type === "surfaceTemperature"
             ? `Surface ${target?.value} °C`
             : `Min ${target?.value} °C`;
     const mode = typeof simulation?.accuracyMode === "string"
         ? simulation.accuracyMode.charAt(0).toUpperCase() + simulation.accuracyMode.slice(1)
         : "Custom";
-    return `${targetText} · pause ${simulation?.cooling?.timeSeconds ?? "—"} s · ${mode}`;
+    return {
+        value: targetText,
+        detail: `pause ${simulation?.cooling?.timeSeconds ?? "—"} s · ${mode}${simulation?.oneDimensional ? " · 1D" : ""}`
+    };
 };
 
 export default function Biegeberechnung() {
@@ -174,7 +213,6 @@ export default function Biegeberechnung() {
     const [isLogOpen, setIsLogOpen] = useState(false);
     const [rotationPreview, setRotationPreview] = useState(null);
     const [verticalShelfIndex, setVerticalShelfIndex] = useState(null);
-    const [thicknessMenuAnchor, setThicknessMenuAnchor] = useState(null);
 
     useEffect(() => {
         dispatch(setProfile(state));
@@ -442,8 +480,8 @@ export default function Biegeberechnung() {
                     pb: 1.5
                 }}
             >
-                <SectionHeader title="Part" sx={{ pt: 1.25 }} />
-                <Box sx={{ px: 1.5 }}>
+                {/* Деталь: имя и краткая сводка */}
+                <Box sx={{ px: 1.5, pt: 1.5 }}>
                     <TextField
                         label="Part name"
                         size="small"
@@ -453,11 +491,95 @@ export default function Biegeberechnung() {
                             const name = e.target.value;
                             setState((prev) => ({ ...prev, name }));
                         }}
+                        slotProps={{ htmlInput: { style: { fontWeight: 600 } } }}
                     />
+                    <Typography sx={{ ...NUMERIC_SX, fontSize: "0.72rem", color: "text.secondary", mt: 0.5, px: 0.25 }}>
+                        {shelves.length} legs · {bends.length} bends
+                        {Number.isFinite(blankLength) ? ` · blank ${blankLength.toFixed(2)} mm` : ""}
+                    </Typography>
                 </Box>
 
-                <SectionHeader title="Profile" />
-                <Box>
+                {/* Станок, материал, лист — от них зависит всё остальное */}
+                <SectionHeader title="Setup" />
+                <Box sx={{ px: 1.5, display: "flex", flexDirection: "column", gap: 0.75 }}>
+                    <SetupRow label="Machine">
+                        <PickerButton
+                            value={machine?.name}
+                            detail={Number.isFinite(Number(machine?.rTool)) ? `tool radius ${machine.rTool} mm` : undefined}
+                            onClick={openMachineDialog}
+                        />
+                    </SetupRow>
+                    <SetupRow label="Material">
+                        <PickerButton
+                            value={material?.name}
+                            detail={Number.isFinite(Number(material?.minFormingTemp))
+                                ? `forming ${material.minFormingTemp}–${material.maxFormingTemp} °C · K ${material.kFactor}`
+                                : undefined}
+                            onClick={openMaterialDialog}
+                        />
+                    </SetupRow>
+                    <SetupRow label="Thickness">
+                        <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, minWidth: 0 }}>
+                            <SizeField
+                                value={thickness}
+                                step="0.1"
+                                ariaLabel="Thickness"
+                                error={!(thicknessNumber > 0)}
+                                onChange={(value) => updateGeometry({ thickness: toNumberOrEmpty(value) })}
+                            />
+                            {/* частые толщины — одним нажатием */}
+                            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.25, minWidth: 0 }}>
+                                {THICKNESS_PRESETS.map((value) => {
+                                    const active = thicknessNumber === value;
+                                    return (
+                                        <ButtonBase
+                                            key={value}
+                                            onClick={() => updateGeometry({ thickness: value })}
+                                            aria-pressed={active}
+                                            sx={(theme) => ({
+                                                ...NUMERIC_SX,
+                                                minWidth: 24,
+                                                height: 22,
+                                                px: 0.5,
+                                                borderRadius: 0.75,
+                                                fontSize: "0.72rem",
+                                                fontWeight: active ? 700 : 400,
+                                                color: active ? theme.palette.primary.contrastText : theme.palette.text.secondary,
+                                                bgcolor: active ? theme.palette.primary.main : "transparent",
+                                                "&:hover": { bgcolor: active ? theme.palette.primary.dark : theme.palette.action.hover, color: active ? theme.palette.primary.contrastText : theme.palette.text.primary }
+                                            })}
+                                        >
+                                            {value}
+                                        </ButtonBase>
+                                    );
+                                })}
+                            </Box>
+                        </Box>
+                    </SetupRow>
+                    <SetupRow label="Part width">
+                        <SizeField
+                            value={width}
+                            step="1"
+                            ariaLabel="Part width"
+                            error={!(widthNumber > 0)}
+                            onChange={(value) => updateGeometry({ width: toNumberOrEmpty(value) })}
+                        />
+                    </SetupRow>
+                    <SetupRow label="Simulation">
+                        <PickerButton {...describeSimulation(simulation)} onClick={openSimulationDialog} icon={<TuneIcon fontSize="small" />} />
+                    </SetupRow>
+                </Box>
+
+                {/* Профиль: полки и гибы таблицей */}
+                <SectionHeader
+                    title="Profile"
+                    action={(
+                        <Button size="small" startIcon={<AddIcon fontSize="small" />} onClick={addBend} sx={{ textTransform: "none", py: 0, minHeight: 0, fontSize: "0.78rem" }}>
+                            Add bend
+                        </Button>
+                    )}
+                />
+                <Box sx={{ display: "flex", flexDirection: "column" }}>
                     {shelves.map((shelf, index) => (
                         <ProfileRow
                             key={index}
@@ -476,55 +598,9 @@ export default function Biegeberechnung() {
                         />
                     ))}
                 </Box>
-                <Box sx={{ px: 1.5, pt: 0.75 }}>
-                    <Button fullWidth size="small" variant="outlined" startIcon={<AddIcon />} onClick={addBend} sx={{ borderStyle: "dashed" }}>
-                        Add bend
-                    </Button>
-                </Box>
-
-                <SectionHeader title="Setup" />
-                <Box sx={{ px: 1.5, display: "flex", flexDirection: "column", gap: 1.5 }}>
-                    <SelectorField label="Machine" value={machine?.name} onOpen={openMachineDialog} icon={<DatabaseIcon fontSize="small" />} />
-                    <SelectorField label="Material" value={material?.name} onOpen={openMaterialDialog} icon={<DatabaseIcon fontSize="small" />} />
-
-                    <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1 }}>
-                        <ParamField
-                            label="Thickness"
-                            value={thickness}
-                            step="0.1"
-                            error={!(thicknessNumber > 0)}
-                            onChange={(value) => updateGeometry({ thickness: toNumberOrEmpty(value) })}
-                            endAdornment={
-                                <Box sx={{ display: "flex", alignItems: "center" }}>
-                                    <UnitText>mm</UnitText>
-                                    <IconButton
-                                        size="small"
-                                        aria-label="Thickness presets"
-                                        onClick={(e) => setThicknessMenuAnchor(e.currentTarget)}
-                                        sx={{ p: 0.25, ml: 0.25, color: "text.secondary" }}
-                                    >
-                                        <KeyboardArrowDownIcon fontSize="small" />
-                                    </IconButton>
-                                </Box>
-                            }
-                        />
-                        <ParamField
-                            label="Part width"
-                            value={width}
-                            step="1"
-                            error={!(widthNumber > 0)}
-                            onChange={(value) => updateGeometry({ width: toNumberOrEmpty(value) })}
-                            endAdornment={<UnitText>mm</UnitText>}
-                        />
-                    </Box>
-
-                    <SelectorField
-                        label="Simulation"
-                        value={describeSimulation(simulation)}
-                        onOpen={openSimulationDialog}
-                        icon={<TuneIcon fontSize="small" />}
-                    />
-                </Box>
+                <Typography sx={{ fontSize: "0.68rem", color: "text.disabled", px: 1.5, pt: 0.5 }}>
+                    L — leg length, B — bend angle. Bend view shows the machine setup.
+                </Typography>
 
                 <SectionHeader title="Tools" />
                 <Box sx={{ px: 1.5, display: "flex", flexDirection: "column", gap: 1 }}>
@@ -551,22 +627,6 @@ export default function Biegeberechnung() {
                     accuracyModes={ACCURACY_MODES}
                 />
 
-                <Menu anchorEl={thicknessMenuAnchor} open={Boolean(thicknessMenuAnchor)} onClose={() => setThicknessMenuAnchor(null)}>
-                    {THICKNESS_PRESETS.map((value) => (
-                        <MenuItem
-                            key={value}
-                            dense
-                            selected={thicknessNumber === value}
-                            onClick={() => {
-                                updateGeometry({ thickness: value });
-                                setThicknessMenuAnchor(null);
-                            }}
-                            sx={NUMERIC_SX}
-                        >
-                            {value} mm
-                        </MenuItem>
-                    ))}
-                </Menu>
             </Paper>
         </Box>
     );

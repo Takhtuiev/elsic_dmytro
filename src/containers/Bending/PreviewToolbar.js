@@ -4,6 +4,7 @@ import FlipIcon from "@mui/icons-material/Flip";
 import PrintIcon from "@mui/icons-material/Print";
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
 import { NUMERIC_SX } from "./uiKit";
+import { printOnePage } from "./printFit";
 
 const formatAngle = (value) => {
     const v = Math.round(Number(value) || 0);
@@ -94,8 +95,8 @@ const PreviewToolbar = React.memo(({
 
             <Divider orientation="vertical" flexItem sx={{ my: 1 }} />
 
-            <Tooltip title="Print">
-                <IconButton size="small" aria-label="Print" onClick={() => window.print()}>
+            <Tooltip title="Print (fit to one page)">
+                <IconButton size="small" aria-label="Print" onClick={printOnePage}>
                     <PrintIcon fontSize="small" />
                 </IconButton>
             </Tooltip>

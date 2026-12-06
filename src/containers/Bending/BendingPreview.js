@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Box, LinearProgress, Typography, useTheme } from "@mui/material";
+import { Box, IconButton, LinearProgress, Typography, useTheme } from "@mui/material";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import { alpha } from "@mui/material/styles";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
@@ -268,20 +269,22 @@ const Stat = ({ label, value, unit, note, sub, tone, emphasis, hero, span }) => 
 );
 
 // Рамка секции с сеткой показателей
-const StatPanel = ({ children, columns = "repeat(auto-fill, minmax(8.5rem, 1fr))" }) => (
+// accent — контекстная панель (настройка станка для выбранного гиба): рамка цветом акцента
+const StatPanel = ({ children, accent, columns = "repeat(auto-fill, minmax(8.5rem, 1fr))" }) => (
     <Box
-        sx={{
+        sx={(theme) => ({
             mx: 1.5,
             px: 1.25,
             py: 1,
             borderRadius: 1,
             border: "1px solid",
-            borderColor: "divider",
+            borderColor: accent ? theme.palette.primary.main : theme.palette.divider,
+            bgcolor: accent ? alpha(theme.palette.primary.main, 0.04) : "transparent",
             display: "grid",
             gridTemplateColumns: columns,
             columnGap: 2,
             rowGap: 1
-        }}
+        })}
     >
         {children}
     </Box>
@@ -316,34 +319,59 @@ const SolverPanel = ({ metrics }) => {
 };
 
 // Секция «Solution»: точность слева, параметры решателя справа
+// Свёрнутость секции «Solution» запоминается в браузере (может быть недоступно — тогда по умолчанию)
+const SOLUTION_OPEN_KEY = "bending.solution.open";
+const readSolutionOpen = () => {
+    try { return window.localStorage.getItem(SOLUTION_OPEN_KEY) !== "0"; } catch { return true; }
+};
+
 const SolutionSection = React.memo(({ metrics, thickness }) => {
+    const [open, setOpen] = useState(readSolutionOpen);
+    const toggle = () => setOpen((v) => {
+        try { window.localStorage.setItem(SOLUTION_OPEN_KEY, v ? "0" : "1"); } catch { /* недоступно */ }
+        return !v;
+    });
     if (!metrics) return null;
     const accuracy = metrics.accuracy;
+    const summary = [
+        isNum(accuracy?.errorBoundC) && `±${accuracy.errorBoundC.toFixed(3)} K`,
+        isNum(metrics.calculationTimeMs) && `${metrics.calculationTimeMs.toFixed(0)} ms`
+    ].filter(Boolean).join(" · ");
     const mode = accuracy?.accuracyMode && typeof accuracy.accuracyMode === "string"
         ? accuracy.accuracyMode.charAt(0).toUpperCase() + accuracy.accuracyMode.slice(1)
         : null;
     return (
-        <>
+        <Box className="no-print">
             <SectionHeader
                 title="Solution"
-                action={mode && (
-                    <Box
-                        component="span"
-                        sx={(theme) => ({
-                            px: 0.75,
-                            py: 0.1,
-                            borderRadius: 0.75,
-                            fontSize: "0.68rem",
-                            fontWeight: 600,
-                            bgcolor: alpha(theme.palette.primary.main, 0.1),
-                            color: "primary.main"
-                        })}
-                    >
-                        {mode}
+                action={(
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+                        {!open && summary && (
+                            <Typography sx={{ ...NUMERIC_SX, fontSize: "0.72rem", color: "text.secondary" }}>{summary}</Typography>
+                        )}
+                        {mode && (
+                            <Box
+                                component="span"
+                                sx={(theme) => ({
+                                    px: 0.75,
+                                    py: 0.1,
+                                    borderRadius: 0.75,
+                                    fontSize: "0.68rem",
+                                    fontWeight: 600,
+                                    bgcolor: alpha(theme.palette.primary.main, 0.1),
+                                    color: "primary.main"
+                                })}
+                            >
+                                {mode}
+                            </Box>
+                        )}
+                        <IconButton className="no-print" size="small" onClick={toggle} aria-label={open ? "Collapse solution details" : "Expand solution details"} aria-expanded={open} sx={{ p: 0.25 }}>
+                            <ExpandMoreIcon fontSize="small" sx={{ transform: open ? "rotate(180deg)" : "none", transition: "transform 0.15s" }} />
+                        </IconButton>
                     </Box>
                 )}
             />
-            <Box
+            {open && <Box
                 sx={{
                     mx: 1.5,
                     px: 1.25,
@@ -359,8 +387,8 @@ const SolutionSection = React.memo(({ metrics, thickness }) => {
             >
                 <AccuracyPanel accuracy={accuracy} thickness={thickness} />
                 <SolverPanel metrics={metrics} />
-            </Box>
-        </>
+            </Box>}
+        </Box>
     );
 });
 SolutionSection.displayName = "SolutionSection";
@@ -576,62 +604,66 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
             </Box>
 
             <Box className="bend-preview-bottom" sx={{ display: "flex", flexDirection: "column", width: "100%", borderTop: "1px solid", borderColor: "divider" }}>
-                <SectionHeader title="Blank" />
-                <StatPanel>
-                    <Stat label="Blank length" value={fixed(blankLength, 2)} unit="mm" hero />
-                    <Stat label="Width" value={isNum(profileWidth) && profileWidth > 0 ? String(profileWidth) : null} unit="mm" />
-                    <Stat label="Mass" value={fixed(mass, 3)} unit="kg" />
-                </StatPanel>
-
+                {/* Порядок: настройка станка для выбранного гиба (контекст) → нагрев (главный результат и
+                    предупреждения) → заготовка → графики → детали решения */}
                 {machineParams && (
-                    <>
+                    <Box className="print-block">
                         <SectionHeader title={`Bend ${bendNumber} · machine setup`} />
-                        <StatPanel>
-                            <Stat label="Stop position" value={fixed(machineParams.stopPosition, 2)} unit="mm" emphasis />
+                        <StatPanel accent>
+                            <Stat label="Stop position" value={fixed(machineParams.stopPosition, 2)} unit="mm" hero />
                             <Stat label="Bar lowering" value={fixed(machineParams.barLowering, 2)} unit="mm" />
                             <Stat label="Bend angle" value={fixed(machineParams.bendAngle, 1)} unit="°" />
                         </StatPanel>
-                    </>
+                    </Box>
                 )}
 
-                <SectionHeader title="Heating" />
-                <StatPanel>
-                    <Stat
-                        label="Heating time"
-                        value={isNum(result2D?.heatingTimeSeconds) ? formatTime(result2D.heatingTimeSeconds) : null}
-                        note={heatingTimePm != null ? `± ${heatingTimePm.toFixed(1)} s` : undefined}
-                        sub={isNum(heatingDeltaT) ? `ΔT through thickness ${heatingDeltaT.toFixed(1)} °C` : undefined}
-                        tone={status?.type === "error" ? "error" : undefined}
-                        hero
-                    />
-                    <Stat
-                        label="Pause"
-                        value={isNum(coolingSeconds) ? String(coolingSeconds) : null}
-                        unit="s"
-                        sub={isNum(pauseDeltaT) ? `ΔT through thickness ${pauseDeltaT.toFixed(1)} °C` : undefined}
-                    />
-                    <Stat
-                        label="Bending zone"
-                        value={rawData ? (Number.isFinite(plasticZoneWidth) ? fixed(plasticZoneWidth, 1) : "0.0") : null}
-                        unit="mm"
-                        note={zonePm != null ? `± ${zonePm.toFixed(2)}` : undefined}
-                        tone={zoneTone}
-                        emphasis
-                        sub={[
-                            rawData && Number.isFinite(requiredZoneWidth) && `required ${fixed(requiredZoneWidth, 1)} mm${zoneMargin != null ? `, margin ${zoneMargin >= 0 ? "+" : "−"}${Math.abs(zoneMargin).toFixed(1)}` : ""}`,
-                            Number.isFinite(spatialCharts?.bendZoneLevel) && `full thickness ≥ ${Math.round(spatialCharts.bendZoneLevel)} °C`,
-                            governingBend && Number.isFinite(requiredZoneWidth) && `bend ${governingBend.index + 1}: ${Math.round(180 - governingBend.angle)}°, r ${toolRadius} mm`
-                        ].filter(Boolean).join(" · ") || undefined}
-                        span={Number.isFinite(requiredZoneWidth) ? 2 : undefined}
-                    />
-                </StatPanel>
+                <Box className="print-block">
+                    <SectionHeader title="Heating" />
+                    <StatPanel>
+                        <Stat
+                            label="Heating time"
+                            value={isNum(result2D?.heatingTimeSeconds) ? formatTime(result2D.heatingTimeSeconds) : null}
+                            note={heatingTimePm != null ? `± ${heatingTimePm.toFixed(1)} s` : undefined}
+                            sub={isNum(heatingDeltaT) ? `ΔT through thickness ${heatingDeltaT.toFixed(1)} °C` : undefined}
+                            tone={status?.type === "error" ? "error" : undefined}
+                            hero
+                        />
+                        <Stat
+                            label="Pause"
+                            value={isNum(coolingSeconds) ? String(coolingSeconds) : null}
+                            unit="s"
+                            sub={isNum(pauseDeltaT) ? `ΔT through thickness ${pauseDeltaT.toFixed(1)} °C` : undefined}
+                        />
+                        <Stat
+                            label="Bending zone"
+                            value={rawData ? (Number.isFinite(plasticZoneWidth) ? fixed(plasticZoneWidth, 1) : "0.0") : null}
+                            unit="mm"
+                            note={zonePm != null ? `± ${zonePm.toFixed(2)}` : undefined}
+                            tone={zoneTone}
+                            emphasis
+                            sub={[
+                                rawData && Number.isFinite(requiredZoneWidth) && `required ${fixed(requiredZoneWidth, 1)} mm${zoneMargin != null ? `, margin ${zoneMargin >= 0 ? "+" : "−"}${Math.abs(zoneMargin).toFixed(1)}` : ""}`,
+                                Number.isFinite(spatialCharts?.bendZoneLevel) && `full thickness ≥ ${Math.round(spatialCharts.bendZoneLevel)} °C`,
+                                governingBend && Number.isFinite(requiredZoneWidth) && `bend ${governingBend.index + 1}: ${Math.round(180 - governingBend.angle)}°, r ${toolRadius} mm`
+                            ].filter(Boolean).join(" · ") || undefined}
+                            span={Number.isFinite(requiredZoneWidth) ? 2 : undefined}
+                        />
+                    </StatPanel>
 
-                {status?.type && status.type !== "ok" && status.message && (
-                    <Notice type={status.type}>{status.message}</Notice>
-                )}
-                {(result2D?.warnings || []).map((w) => <Notice key={w} type="warn">{w}</Notice>)}
+                    {status?.type && status.type !== "ok" && status.message && (
+                        <Notice type={status.type}>{status.message}</Notice>
+                    )}
+                    {(result2D?.warnings || []).map((w) => <Notice key={w} type="warn">{w}</Notice>)}
+                </Box>
 
-                <SolutionSection metrics={result2D?.technicalMetrics} thickness={profileThickness} />
+                <Box className="print-block">
+                    <SectionHeader title="Blank" />
+                    <StatPanel>
+                        <Stat label="Blank length" value={fixed(blankLength, 2)} unit="mm" hero />
+                        <Stat label="Width" value={isNum(profileWidth) && profileWidth > 0 ? String(profileWidth) : null} unit="mm" />
+                        <Stat label="Mass" value={fixed(mass, 3)} unit="kg" />
+                    </StatPanel>
+                </Box>
 
                 {charts.length > 0 && (
                     <>
@@ -639,6 +671,7 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
                         <Box sx={{ position: "relative", px: 1.5 }}>
                             {isCalculating && (
                                 <LinearProgress
+                                    className="no-print"
                                     variant="determinate"
                                     value={progress}
                                     aria-label="Simulation progress"
@@ -663,6 +696,8 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
                         </Box>
                     </>
                 )}
+
+                <SolutionSection metrics={result2D?.technicalMetrics} thickness={profileThickness} />
 
                 {charts.length === 0 && isCalculating && (
                     <Box sx={{ px: 1.5, pt: 1.5 }}>
