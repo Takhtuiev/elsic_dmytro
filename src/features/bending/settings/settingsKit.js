@@ -1,0 +1,288 @@
+// Элементы окон настроек (симуляция, станок, материал) в одном стиле с панелью результатов:
+// секции с заголовком мелкими прописными и рамкой, строки «подпись — значение — единица»,
+// числа моноширинным, единицы обычным серым текстом.
+import React, { memo } from "react";
+import { Box, List, ListItemButton, Switch, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import { NUMERIC_SX } from "../ui/uiKit";
+
+// Секция: заголовок цветом акцента с линией под ним, справа — действие (переключатель, пояснение)
+export const SettingsSection = memo(({ title, action, children }) => (
+    <Box sx={{ minWidth: 0 }}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, pb: 0.4, mb: 0.5, borderBottom: "1px solid", borderColor: "text.disabled", minHeight: 26 }}>
+            <Typography component="h3" sx={{ fontSize: "0.74rem", fontWeight: 700, color: "primary.main", whiteSpace: "nowrap", flex: 1 }}>
+                {title}
+            </Typography>
+            {action}
+        </Box>
+        <Box sx={{ display: "flex", flexDirection: "column" }}>{children}</Box>
+    </Box>
+));
+SettingsSection.displayName = "SettingsSection";
+
+// Сетка строки: подпись | поле | единица (единица — фиксированной ширины, поля выровнены)
+const ROW_SX = {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr) minmax(5.5rem, 7.5rem) 4.5rem",
+    alignItems: "center",
+    columnGap: 1,
+    minHeight: 30
+};
+
+// Подпись; пояснение — во всплывающей подсказке (подпись подчёркнута пунктиром)
+const Label = ({ children, hint, disabled }) => (
+    <Typography
+        noWrap
+        title={hint}
+        sx={{
+            fontSize: "0.78rem",
+            color: disabled ? "text.disabled" : "text.primary",
+            minWidth: 0,
+            ...(hint && { textDecoration: "underline dotted", textDecorationColor: "rgba(127,127,127,0.6)", textUnderlineOffset: "3px", cursor: "help" })
+        }}
+    >
+        {children}
+    </Typography>
+);
+
+const Unit = ({ children }) => (
+    <Typography noWrap sx={{ fontSize: "0.75rem", color: "text.secondary" }}>{children || ""}</Typography>
+);
+
+// Компактное числовое поле: цифры моноширинным, по правому краю
+// min / max — допустимый диапазон: вне его поле подсвечивается (значение всё равно принимается)
+export const NumberInput = memo(({ value, onChange, disabled, min = 0, max, step, ariaLabel, placeholder }) => (
+    <TextField
+        error={typeof value === "number" && (value < min || (max != null && value > max))}
+        value={value ?? ""}
+        onChange={(e) => onChange?.(e.target.value === "" ? "" : Number(e.target.value))}
+        type="number"
+        size="small"
+        disabled={disabled}
+        fullWidth
+        placeholder={placeholder}
+        slotProps={{
+            htmlInput: {
+                min,
+                max,
+                step,
+                "aria-label": ariaLabel,
+                style: { ...NUMERIC_SX, padding: "3px 8px", fontSize: "0.8rem", textAlign: "right" }
+            }
+        }}
+    />
+));
+NumberInput.displayName = "NumberInput";
+
+// Строка с числовым полем
+export const NumberRow = memo(({ label, hint, value, onChange, unit, disabled, step, min, max }) => (
+    <Box sx={ROW_SX}>
+        <Label hint={hint} disabled={disabled}>{label}</Label>
+        <NumberInput value={value} onChange={onChange} disabled={disabled} step={step} min={min} max={max} ariaLabel={label} />
+        <Unit>{unit}</Unit>
+    </Box>
+));
+NumberRow.displayName = "NumberRow";
+
+// Строка с переключателем
+export const ToggleRow = memo(({ label, hint, checked, onChange, disabled }) => (
+    <Box sx={{ display: "flex", alignItems: "center", gap: 1, minHeight: 30 }}>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Label hint={hint} disabled={disabled}>{label}</Label>
+        </Box>
+        <Switch size="small" checked={Boolean(checked)} disabled={disabled} onChange={(e) => onChange?.(e.target.checked)} slotProps={{ input: { "aria-label": label } }} />
+    </Box>
+));
+ToggleRow.displayName = "ToggleRow";
+
+// Выбор одного варианта из нескольких — сегменты на всю ширину
+export const SegmentedRow = memo(({ label, value, options, onChange }) => (
+    <Box sx={{ py: 0.4 }}>
+        {label && <Typography sx={{ fontSize: "0.72rem", color: "text.secondary", mb: 0.5 }}>{label}</Typography>}
+        <ToggleButtonGroup
+            exclusive
+            fullWidth
+            size="small"
+            value={value}
+            onChange={(_, v) => { if (v != null) onChange?.(v); }}
+            sx={{
+                "& .MuiToggleButton-root": {
+                    textTransform: "none",
+                    fontSize: "0.78rem",
+                    py: 0.25,
+                    px: 1,
+                    lineHeight: 1.25,
+                    flexDirection: "column"
+                }
+            }}
+        >
+            {options.map((o) => (
+                <ToggleButton key={o.value} value={o.value} disabled={o.disabled}>
+                    <span>{o.label}</span>
+                    {o.hint && (
+                        <Box component="span" sx={{ ...NUMERIC_SX, fontSize: "0.66rem", color: "text.secondary", lineHeight: 1.2 }}>{o.hint}</Box>
+                    )}
+                </ToggleButton>
+            ))}
+        </ToggleButtonGroup>
+    </Box>
+));
+SegmentedRow.displayName = "SegmentedRow";
+
+// Колонки: подпись тянется, значения — фиксированной ширины (подпись и число рядом, столбцы ровные)
+const tableTemplate = (n, valueWidth) => `minmax(0, 1fr) repeat(${n}, ${valueWidth}) 4.6rem`;
+
+// Шапка таблицы: название группы цветом акцента, подписи колонок значений справа и одна сплошная
+// линия под всей шапкой
+const TableHead = ({ title, columns }) => (
+    <>
+        <Typography noWrap sx={{ fontSize: "0.74rem", fontWeight: 700, color: "primary.main", alignSelf: "end" }}>
+            {title}
+        </Typography>
+        {columns.map((c) => (
+            <Typography key={c.key} noWrap sx={{ fontSize: "0.68rem", fontWeight: 600, color: "text.secondary", textAlign: "right", pr: c.inputPad ? 1 : 0, alignSelf: "end" }}>
+                {c.label}
+            </Typography>
+        ))}
+        <Box />
+        <Box sx={{ gridColumn: "1 / -1", borderBottom: "1px solid", borderColor: "text.disabled", mt: 0.35, mb: 0.15 }} />
+    </>
+);
+
+// Таблица свойств «только чтение»: подпись | значение(я) | единица, строки через тонкую линию.
+// inherited[колонка] — значение унаследовано (серым)
+export const PropertyTable = memo(({ title, rows, columns }) => {
+    const cols = columns || [{ key: "value", label: "" }];
+    return (
+        <Box sx={{ display: "grid", gridTemplateColumns: tableTemplate(cols.length, "4.5rem"), minWidth: 0 }}>
+            {title && <TableHead title={title} columns={cols} />}
+            {rows.map((r, i) => {
+                const cell = { py: 0.3, borderBottom: i === rows.length - 1 ? "none" : "1px solid", borderColor: "divider" };
+                return (
+                    <React.Fragment key={r.key}>
+                        <Box sx={{ ...cell, minWidth: 0 }}><Label hint={r.hint}>{r.label}</Label></Box>
+                        {cols.map((c) => {
+                            const v = columns ? r.values?.[c.key] : r.value;
+                            const inherited = columns && r.inherited?.[c.key];
+                            return (
+                                <Typography
+                                    key={c.key}
+                                    noWrap
+                                    title={inherited ? "Same as top heater" : undefined}
+                                    sx={{ ...cell, ...NUMERIC_SX, pl: 1, fontSize: "0.78rem", fontWeight: inherited ? 400 : 600, color: inherited ? "text.disabled" : "text.primary", textAlign: "right" }}
+                                >
+                                    {v === undefined || v === null || v === "" ? "—" : v}
+                                </Typography>
+                            );
+                        })}
+                        <Typography noWrap sx={{ ...cell, fontSize: "0.72rem", color: "text.secondary", pl: 0.75 }}>{r.unit || ""}</Typography>
+                    </React.Fragment>
+                );
+            })}
+        </Box>
+    );
+});
+PropertyTable.displayName = "PropertyTable";
+
+// Таблица свойств с полями ввода (одна или несколько колонок значений)
+export const PropertyEditTable = memo(({ title, rows, columns, onChange }) => {
+    const cols = (columns || [{ key: "value", label: "" }]).map((c) => ({ ...c, inputPad: true }));
+    return (
+        <Box sx={{ display: "grid", gridTemplateColumns: tableTemplate(cols.length, "5.25rem"), columnGap: 0.75, rowGap: 0.4, alignItems: "center", minWidth: 0 }}>
+            {title && <TableHead title={title} columns={cols} />}
+            {rows.map((r) => (
+                <React.Fragment key={r.key}>
+                    <Label hint={r.hint}>{r.label}</Label>
+                    {cols.map((c) => (
+                        <NumberInput
+                            key={c.key}
+                            value={columns ? r.values?.[c.key] : r.value}
+                            placeholder={r.placeholders?.[c.key] != null ? Number(r.placeholders[c.key]).toLocaleString() : undefined}
+                            onChange={(v) => onChange?.(r.key, c.key, v)}
+                            step={r.step}
+                            min={r.min}
+                            max={r.max}
+                            ariaLabel={`${r.label} ${c.label}`}
+                        />
+                    ))}
+                    <Unit>{r.unit}</Unit>
+                </React.Fragment>
+            ))}
+        </Box>
+    );
+});
+PropertyEditTable.displayName = "PropertyEditTable";
+
+// Окно справочника: список слева, свойства выбранного справа
+export const LibraryLayout = ({ title, items, isSelected, onSelect, getKey, getLabel, children, empty }) => (
+    <Box sx={{ display: "flex", flexDirection: { xs: "column", md: "row" }, minHeight: { md: 360 } }}>
+        <Box
+            sx={{
+                flex: { md: "0 0 240px" },
+                borderRight: { md: "1px solid" },
+                borderBottom: { xs: "1px solid", md: "none" },
+                borderColor: "divider",
+                p: 1.25,
+                maxHeight: { md: 520 },
+                overflowY: "auto"
+            }}
+        >
+            <Typography sx={{ fontSize: "0.7rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "text.secondary", px: 0.75, mb: 0.75 }}>
+                {title}
+                <Box component="span" sx={{ fontWeight: 400, ml: 0.75 }}>{items.length}</Box>
+            </Typography>
+            <List disablePadding dense>
+                {items.map((item) => {
+                    const selected = isSelected(item);
+                    return (
+                        <ListItemButton
+                            key={getKey(item)}
+                            id={`library-item-${getKey(item)}`}
+                            selected={selected}
+                            onClick={() => onSelect(item)}
+                            sx={{
+                                borderRadius: 0,
+                                py: 0.5,
+                                px: 1,
+                                borderLeft: "2px solid",
+                                borderLeftColor: selected ? "primary.main" : "divider",
+                                "&.Mui-selected, &.Mui-selected:hover": { bgcolor: "transparent" },
+                                "&:hover": { bgcolor: "transparent", borderLeftColor: selected ? "primary.main" : "text.secondary" }
+                            }}
+                        >
+                            <Typography noWrap sx={{ fontSize: "0.82rem", fontWeight: selected ? 600 : 400, color: selected ? "primary.main" : "text.primary" }}>{getLabel(item)}</Typography>
+                        </ListItemButton>
+                    );
+                })}
+            </List>
+        </Box>
+        <Box sx={{ flex: 1, minWidth: 0, p: 2 }}>
+            {children || (
+                <Box sx={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", py: 4 }}>
+                    <Typography sx={{ fontSize: "0.82rem", color: "text.secondary" }}>{empty}</Typography>
+                </Box>
+            )}
+        </Box>
+    </Box>
+);
+
+// Стрелки вверх/вниз — выбор соседнего элемента справочника (если не открыт другой диалог)
+export const useListKeyboardNav = (items, selectedIndex, onSelect, getKey, blocked) => {
+    React.useEffect(() => {
+        const onKey = (event) => {
+            if (blocked || !items.length) return;
+            if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+            const tag = event.target?.tagName;
+            if (tag === "INPUT" || tag === "TEXTAREA") return;
+            event.preventDefault();
+            const next = event.key === "ArrowDown"
+                ? (selectedIndex < items.length - 1 ? selectedIndex + 1 : 0)
+                : (selectedIndex > 0 ? selectedIndex - 1 : items.length - 1);
+            const item = items[next];
+            if (!item) return;
+            onSelect(item);
+            document.getElementById(`library-item-${getKey(item)}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [items, selectedIndex, onSelect, getKey, blocked]);
+};

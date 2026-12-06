@@ -1,3 +1,42 @@
+# Elsic — инженерные расчёты гибки
+
+React (Create React App) + MUI. Запуск: `npm start`, сборка: `npm run build`.
+
+## Структура `src`
+
+```
+index.js, index.css          точка входа, глобальные стили (в т.ч. печать)
+setupProxy.js                dev-сервер: запись optimizer-diag.jsonl
+app/                         оболочка приложения
+  App.js                     маршруты и общий макет
+  store/                     Redux store, dialogSlice
+  dialogs/                   DialogManager, MyDialog
+pages/                       страницы маршрутов (Home, Contacts, Datenschutz, …)
+shared/                      общее для всех страниц
+  layout/                    навигация, Footer, ScrollToTop
+  auth/                      Clerk: доступ, организация
+  theme/                     светлая/тёмная тема
+  charts/                    SvgLineChart и его математика
+features/bending/            расчёт гибки ПВХ-листа
+  Biegeberechnung.js         страница расчёта
+  bendingSlice.js            состояние профиля
+  editor/                    таблица профиля (полки, гибы)
+  preview/                   чертёж, размеры, панель вида, печать, результаты
+  geometry/                  геометрия профиля, длина заготовки, настройка станка
+  settings/                  окна настроек: станок, материал, симуляция
+  data/                      справочники станков и материалов, кривые нагревателей
+  simulation/                2D-модель нагрева, воркер, изотермы, метрики
+  optimizer/                 калибровка модели (байесовский оптимизатор)
+  charts/                    построение графиков нагрева
+  docs/                      страницы методики (EN/DE)
+  ui/                        общие элементы интерфейса раздела, форматирование
+```
+
+Правило зависимостей: `pages` и `features` могут использовать `shared` и `app/store`;
+`shared` не зависит от `features` и `pages`.
+
+---
+
 # Getting Started with Create React App
 
 This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).

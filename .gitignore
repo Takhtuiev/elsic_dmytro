@@ -27,3 +27,6 @@ yarn-error.log*
 
 # Mac system files
 *.DS_Store
+
+# optimizer diagnostics (written by setupProxy.js)
+optimizer-diag.jsonl

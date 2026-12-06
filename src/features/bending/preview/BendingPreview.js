@@ -1,0 +1,715 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Box, IconButton, LinearProgress, Typography, useTheme } from "@mui/material";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import { alpha } from "@mui/material/styles";
+import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
+import WarningAmberIcon from "@mui/icons-material/WarningAmber";
+
+import BendProfileRender from "./BendProfileRender";
+import { prepareSvgLayers } from "./prepareSvgLayers";
+import SvgLineChart from "../../../shared/charts/SvgLineChart";
+import { validateProfile } from "../geometry/profileValidation";
+import { formatTime } from "../ui/formatters";
+import { calculateMass, calculatePlasticZoneWidth, calculateRequiredZoneWidth, findGoverningBend } from "../simulation/bendingMetrics";
+import { useHeatingSimulation } from "../simulation/useHeatingSimulation";
+import { ChartCard, NUMERIC_SX, SectionHeader } from "../ui/uiKit";
+import {
+    extractThemeColors,
+    getLayerColors,
+    createTemperatureYAxis,
+    buildTimeDynamicsChart,
+    buildHeaterDynamicsChart,
+    buildSpatialCharts,
+    processTemperatureAxis,
+    withBendZoneOverlay
+} from "../charts/chartBuilders";
+
+const CHART_HEIGHT = 160;
+
+const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+const fixed = (v, digits) => (isNum(v) ? v.toFixed(digits) : null);
+
+
+// --- Шапка: деталь, материал, толщина и состояние расчёта ---------------------
+
+const StatusBadge = ({ isCalculating, progress, status }) => {
+    const tone = isCalculating ? "info" : status?.type === "error" ? "error" : status?.type === "warn" ? "warning" : "success";
+    const text = isCalculating ? `Calculating ${progress}%` : status?.type === "error" ? "Error" : status?.type === "warn" ? "Warning" : status ? "Ready" : "—";
+    return (
+        <Box
+            sx={(theme) => ({
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 0.75,
+                px: 1,
+                py: 0.25,
+                borderRadius: 10,
+                fontSize: "0.72rem",
+                fontWeight: 600,
+                ...NUMERIC_SX,
+                color: theme.palette[tone].main,
+                bgcolor: alpha(theme.palette[tone].main, 0.1)
+            })}
+        >
+            <Box sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: `${tone}.main` }} />
+            {text}
+        </Box>
+    );
+};
+
+const HeaderItem = ({ label, value }) => (
+    <Typography noWrap sx={{ fontSize: "0.8rem", color: "text.secondary" }}>
+        {label}{" "}
+        <Box component="span" sx={{ color: "text.primary", fontWeight: 600 }}>{value}</Box>
+    </Typography>
+);
+
+const PartHeader = React.memo(({ partName, materialName, thickness, width, isCalculating, progress, status }) => (
+    <Box
+        className="bend-preview-header"
+        sx={{
+            px: 1.5,
+            py: 0.75,
+            display: "flex",
+            flexWrap: "wrap",
+            columnGap: 2,
+            rowGap: 0.5,
+            alignItems: "center",
+            borderBottom: "1px solid",
+            borderColor: "divider",
+            flexShrink: 0
+        }}
+    >
+        <Typography noWrap sx={{ fontSize: "0.95rem", fontWeight: 700, mr: 0.5 }}>{partName || "Untitled part"}</Typography>
+        <HeaderItem label="Material" value={materialName || "—"} />
+        <HeaderItem label="t =" value={isNum(thickness) && thickness > 0 ? `${thickness} mm` : "—"} />
+        <HeaderItem label="b =" value={isNum(width) && width > 0 ? `${width} mm` : "—"} />
+        <Box sx={{ ml: "auto" }}>
+            <StatusBadge isCalculating={isCalculating} progress={progress} status={status} />
+        </Box>
+    </Box>
+));
+PartHeader.displayName = "PartHeader";
+
+// --- Сообщение о проблеме -----------------------------------------------------
+
+const Notice = ({ type, children }) => {
+    const tone = type === "error" ? "error" : "warning";
+    const Icon = type === "error" ? ErrorOutlineIcon : WarningAmberIcon;
+    return (
+        <Box
+            role="status"
+            sx={(theme) => ({
+                mx: 1.5,
+                mt: 1,
+                px: 1.25,
+                py: 0.75,
+                display: "flex",
+                alignItems: "center",
+                gap: 1,
+                borderRadius: 1,
+                border: "1px solid",
+                borderColor: alpha(theme.palette[tone].main, 0.5),
+                bgcolor: alpha(theme.palette[tone].main, 0.07),
+                color: `${tone}.main`,
+                fontSize: "0.8rem",
+                fontWeight: 500
+            })}
+        >
+            <Icon fontSize="small" />
+            <Box sx={{ color: "text.primary" }}>{children}</Box>
+        </Box>
+    );
+};
+
+// --- Решение: точность и параметры расчёта -------------------------------------
+
+// Части оценки ошибки
+const ERROR_PARTS = [
+    { key: "timeC", label: "Time" },
+    { key: "thicknessC", label: "Thickness" },
+    { key: "widthC", label: "Width" },
+    { key: "picardC", label: "Iterations" }
+];
+
+// Целое с разделением разрядов узким пробелом: 20 368 581
+const formatGrouped = (v) => (isNum(v) ? Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, "\u202F") : null);
+
+const PanelTitle = ({ children, aside }) => (
+    <Box sx={{ display: "flex", alignItems: "baseline", gap: 1, mb: 0.5 }}>
+        <Typography
+            sx={{
+                fontSize: "0.66rem",
+                fontWeight: 700,
+                letterSpacing: "0.06em",
+                textTransform: "uppercase",
+                color: "text.secondary"
+            }}
+        >
+            {children}
+        </Typography>
+        {aside && <Box sx={{ ml: "auto" }}>{aside}</Box>}
+    </Box>
+);
+
+const Chip = ({ tone, children }) => (
+    <Box
+        component="span"
+        sx={(theme) => ({
+            ...NUMERIC_SX,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 0.5,
+            px: 0.75,
+            py: 0.1,
+            borderRadius: 0.75,
+            fontSize: "0.68rem",
+            fontWeight: 600,
+            whiteSpace: "nowrap",
+            color: tone ? `${tone}.main` : "text.secondary",
+            bgcolor: tone ? alpha(theme.palette[tone].main, 0.1) : "action.hover"
+        })}
+    >
+        {children}
+    </Box>
+);
+
+// Где наибольшая ошибка: точка и момент
+const describeWorstPoint = (b, thickness) => {
+    if (!b) return null;
+    const moment = b.moment === "heatingEnd" ? "end of heating" : "bending";
+    if (b.point === "zone") return `bend-zone edge at ${moment}`;
+    const d = b.depthMm;
+    if (!isNum(d)) return `centre at ${moment}`;
+    const tol = isNum(thickness) ? thickness * 1e-3 : 1e-6;
+    const where = d <= tol ? "top surface" : isNum(thickness) && d >= thickness - tol ? "bottom surface" : `depth ${d.toFixed(1)} mm`;
+    return `${where} at ${moment}`;
+};
+
+// Точность: оценка против цели и из чего она складывается в самой нагруженной точке (сумма частей
+// там равна оценке; доля — от оценки)
+const AccuracyPanel = ({ accuracy, thickness }) => {
+    const bound = accuracy?.errorBoundC;
+    if (!isNum(bound)) return null;
+    const target = isNum(accuracy.errorTargetK) ? accuracy.errorTargetK : null;
+    const b = accuracy.errorBoundBreakdown;
+    const parts = ERROR_PARTS.map((p) => ({ ...p, value: b && isNum(b[p.key]) ? Math.abs(b[p.key]) : null }));
+    const within = target == null ? null : bound <= target;
+    const where = describeWorstPoint(b, thickness);
+
+    return (
+        <Box sx={{ minWidth: 0 }}>
+            <PanelTitle>Accuracy</PanelTitle>
+            <Box sx={{ display: "flex", alignItems: "baseline", gap: 0.75, flexWrap: "wrap" }}>
+                <Typography sx={{ ...NUMERIC_SX, fontSize: "1.25rem", fontWeight: 700, lineHeight: 1.15 }}>
+                    ±{bound.toFixed(3)}
+                    <Box component="span" sx={{ fontSize: "0.78rem", fontWeight: 400, color: "text.secondary", ml: 0.5 }}>K</Box>
+                </Typography>
+                {target != null && (
+                    <Chip tone={within ? "success" : "warning"}>
+                        {within ? "✓" : "▲"} {Math.round((100 * bound) / target)}% of {target} K
+                    </Chip>
+                )}
+            </Box>
+            {where && (
+                <Typography sx={{ fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.35, mt: 0.25 }}>
+                    Worst point: {where}
+                </Typography>
+            )}
+
+            {b && (
+                <Box sx={{ mt: 0.5, display: "flex", flexWrap: "wrap", columnGap: 1.5, rowGap: 0.25, alignItems: "baseline" }}>
+                    {parts.filter((p) => p.value != null).map((p) => (
+                        <Box key={p.key} component="span" sx={{ display: "inline-flex", alignItems: "baseline", gap: 0.5, whiteSpace: "nowrap" }}>
+                            <Box component="span" sx={{ fontSize: "0.72rem", color: "text.secondary" }}>{p.label}</Box>
+                            <Box component="span" sx={{ ...NUMERIC_SX, fontSize: "0.72rem", fontWeight: 600 }}>{p.value.toFixed(3)}</Box>
+                            <Box component="span" sx={{ ...NUMERIC_SX, fontSize: "0.68rem", color: "text.secondary" }}>
+                                ({Math.round((100 * p.value) / bound)}%)
+                            </Box>
+                        </Box>
+                    ))}
+                </Box>
+            )}
+        </Box>
+    );
+};
+
+// Показатель: подпись сверху (обычным шрифтом — прописные только у заголовков), значение
+// моноширинным, единица и пояснение в скобках — мельче и серым, sub — вторая строка пояснения
+// hero — главная величина (как итоговая ошибка в Accuracy)
+const Stat = ({ label, value, unit, note, sub, tone, emphasis, hero, span }) => (
+    <Box sx={{ minWidth: 0, gridColumn: span ? `span ${span}` : undefined }}>
+        <Typography noWrap sx={{ fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.4 }}>
+            {label}
+        </Typography>
+        <Typography
+            noWrap
+            sx={{
+                ...NUMERIC_SX,
+                fontSize: hero ? "1.25rem" : emphasis ? "0.95rem" : "0.85rem",
+                fontWeight: hero || emphasis ? 700 : 600,
+                color: tone ? `${tone}.main` : "text.primary",
+                lineHeight: hero ? 1.15 : 1.35
+            }}
+        >
+            {value ?? "—"}
+            {unit && value != null && (
+                <Box component="span" sx={{ fontWeight: 400, fontSize: "0.72rem", color: "text.secondary" }}>{` ${unit}`}</Box>
+            )}
+            {note && (
+                <Box component="span" sx={{ fontWeight: 400, fontSize: "0.7rem", color: "text.secondary" }}>{` (${note})`}</Box>
+            )}
+        </Typography>
+        {sub && (
+            <Typography sx={{ ...NUMERIC_SX, fontSize: "0.68rem", color: "text.secondary", lineHeight: 1.35, overflowWrap: "anywhere" }}>
+                {sub}
+            </Typography>
+        )}
+    </Box>
+);
+
+// Рамка секции с сеткой показателей
+// accent — контекстная панель (настройка станка для выбранного гиба): рамка цветом акцента
+const StatPanel = ({ children, accent, columns = "repeat(auto-fill, minmax(8.5rem, 1fr))" }) => (
+    <Box
+        sx={(theme) => ({
+            mx: 1.5,
+            px: 1.25,
+            py: 1,
+            borderRadius: 1,
+            border: "1px solid",
+            borderColor: accent ? theme.palette.primary.main : theme.palette.divider,
+            bgcolor: accent ? alpha(theme.palette.primary.main, 0.04) : "transparent",
+            display: "grid",
+            gridTemplateColumns: columns,
+            columnGap: 2,
+            rowGap: 1
+        })}
+    >
+        {children}
+    </Box>
+);
+
+const SolverPanel = ({ metrics }) => {
+    const { calculationTimeMs, iterations, cpuWorkloadUnits, grid } = metrics;
+    const steps = iterations?.totalTimeSteps;
+    const rejected = iterations?.rejectedTimeSteps;
+    const picard = iterations?.totalPicardIterations;
+    const split = grid && grid.nodesXHeating !== grid.nodesXPause;
+    const meshValue = grid
+        ? (split ? `${grid.nodesXHeating}→${grid.nodesXPause} × ${grid.nodesY}` : `${grid.nodesXHeating} × ${grid.nodesY}`)
+        : null;
+
+    return (
+        <Box sx={{ minWidth: 0 }}>
+            <PanelTitle>Solver</PanelTitle>
+            <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", columnGap: 1.5, rowGap: 0.75 }}>
+                <Stat label={split ? "Mesh (heat→pause)" : "Mesh"} value={meshValue} />
+                <Stat label="Time steps" value={isNum(steps) ? String(steps) : null} note={rejected > 0 ? `${rejected} rejected` : undefined} />
+                <Stat
+                    label="Iterations"
+                    value={isNum(picard) ? String(picard) : null}
+                    note={isNum(picard) && steps > 0 ? `${(picard / steps).toFixed(1)}/step` : undefined}
+                />
+                <Stat label="Workload" value={formatGrouped(cpuWorkloadUnits)} unit="ops" emphasis span={2} />
+                <Stat label="Wall time" value={isNum(calculationTimeMs) ? calculationTimeMs.toFixed(0) : null} unit="ms" />
+            </Box>
+        </Box>
+    );
+};
+
+// Секция «Solution»: точность слева, параметры решателя справа
+// Свёрнутость секции «Solution» запоминается в браузере (может быть недоступно — тогда по умолчанию)
+const SOLUTION_OPEN_KEY = "bending.solution.open";
+const readSolutionOpen = () => {
+    try { return window.localStorage.getItem(SOLUTION_OPEN_KEY) !== "0"; } catch { return true; }
+};
+
+const SolutionSection = React.memo(({ metrics, thickness }) => {
+    const [open, setOpen] = useState(readSolutionOpen);
+    const toggle = () => setOpen((v) => {
+        try { window.localStorage.setItem(SOLUTION_OPEN_KEY, v ? "0" : "1"); } catch { /* недоступно */ }
+        return !v;
+    });
+    if (!metrics) return null;
+    const accuracy = metrics.accuracy;
+    const summary = [
+        isNum(accuracy?.errorBoundC) && `±${accuracy.errorBoundC.toFixed(3)} K`,
+        isNum(metrics.calculationTimeMs) && `${metrics.calculationTimeMs.toFixed(0)} ms`
+    ].filter(Boolean).join(" · ");
+    const mode = accuracy?.accuracyMode && typeof accuracy.accuracyMode === "string"
+        ? accuracy.accuracyMode.charAt(0).toUpperCase() + accuracy.accuracyMode.slice(1)
+        : null;
+    return (
+        <Box className="no-print">
+            <SectionHeader
+                title="Solution"
+                action={(
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+                        {!open && summary && (
+                            <Typography sx={{ ...NUMERIC_SX, fontSize: "0.72rem", color: "text.secondary" }}>{summary}</Typography>
+                        )}
+                        {mode && (
+                            <Box
+                                component="span"
+                                sx={(theme) => ({
+                                    px: 0.75,
+                                    py: 0.1,
+                                    borderRadius: 0.75,
+                                    fontSize: "0.68rem",
+                                    fontWeight: 600,
+                                    bgcolor: alpha(theme.palette.primary.main, 0.1),
+                                    color: "primary.main"
+                                })}
+                            >
+                                {mode}
+                            </Box>
+                        )}
+                        <IconButton className="no-print" size="small" onClick={toggle} aria-label={open ? "Collapse solution details" : "Expand solution details"} aria-expanded={open} sx={{ p: 0.25 }}>
+                            <ExpandMoreIcon fontSize="small" sx={{ transform: open ? "rotate(180deg)" : "none", transition: "transform 0.15s" }} />
+                        </IconButton>
+                    </Box>
+                )}
+            />
+            {open && <Box
+                sx={{
+                    mx: 1.5,
+                    px: 1.25,
+                    py: 1,
+                    borderRadius: 1,
+                    border: "1px solid",
+                    borderColor: "divider",
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 16rem), 1fr))",
+                    columnGap: 2.5,
+                    rowGap: 1.25
+                }}
+            >
+                <AccuracyPanel accuracy={accuracy} thickness={thickness} />
+                <SolverPanel metrics={metrics} />
+            </Box>}
+        </Box>
+    );
+});
+SolutionSection.displayName = "SolutionSection";
+
+// --- Чертёж -------------------------------------------------------------------
+
+const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulation, rotationPreview }) => {
+    const theme = useTheme();
+    const containerRef = useRef(null);
+    const [containerSize, setContainerSize] = useState({ width: 800, height: 420 });
+
+    const simulationUi = simulation?.ui ?? profile?.simulation?.ui ?? {};
+    const hasWidthField = simulation?.oneDimensional !== true;
+    const showVerticalSlice = simulationUi.showVerticalSlice ?? true;
+    const showHorizontalWidth = Boolean(simulationUi.showHorizontalWidth) && hasWidthField;
+    const showTimeDynamics = Boolean(simulationUi.showTimeDynamics);
+    const showContours2D = Boolean(simulationUi.showContours2D) && hasWidthField;
+    const showHeaterDynamics = simulationUi.showHeaterDynamics ?? true;
+
+    const validationError = useMemo(() => validateProfile(profile), [profile]);
+    const view = profile?.view;
+
+    const matKFactor = profile?.material?.kFactor ?? 0;
+    const profileWidth = Number(profile?.width);
+    const profileThickness = Number(profile?.thickness);
+
+    useEffect(() => {
+        const node = containerRef.current;
+        if (!node) return undefined;
+        let frame = 0;
+        const observer = new ResizeObserver((entries) => {
+            const rect = entries?.[0]?.contentRect;
+            if (!rect) return;
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(() => {
+                if (rect.width && rect.height) {
+                    setContainerSize((prev) => (
+                        Math.abs(prev.width - rect.width) < 1 && Math.abs(prev.height - rect.height) < 1
+                            ? prev
+                            : { width: rect.width, height: rect.height }
+                    ));
+                }
+            });
+        });
+        observer.observe(node);
+        return () => {
+            observer.disconnect();
+            cancelAnimationFrame(frame);
+        };
+    }, []);
+
+    // Для теплового расчёта нужны только толщина, материал, станок и параметры симуляции:
+    // правка полок и углов не перезапускает симуляцию
+    const physicsProfile = useMemo(() => {
+        if (!(Number(profile?.thickness) > 0) || !profile?.material || !profile?.machine || !profile?.simulation) {
+            return null;
+        }
+        return {
+            thickness: Number(profile.thickness),
+            material: profile.material,
+            machine: profile.machine,
+            simulation: profile.simulation
+        };
+    }, [profile?.thickness, profile?.material, profile?.machine, profile?.simulation]);
+
+    const thicknessError = Number(profile?.thickness) > 0 ? null : "Thickness must be greater than 0 mm";
+    const { result2D, isCalculating, progress } = useHeatingSimulation(physicsProfile, thicknessError);
+
+    const themeColors = useMemo(() => extractThemeColors(theme.palette), [theme.palette]);
+    const layerColors = useMemo(() => getLayerColors(themeColors), [themeColors]);
+
+    const colors = useMemo(() => ({
+        active: { line: themeColors.textPrimary, fill: alpha(themeColors.textPrimary, 0.1), annotation: alpha(themeColors.textPrimary, 0.75) },
+        ghost: { line: themeColors.textDisabled, fill: alpha(themeColors.textDisabled, 0.02), annotation: alpha(themeColors.textDisabled, 0.4) },
+        blue: { line: themeColors.primaryMain, fill: alpha(themeColors.primaryMain, 0.08), annotation: themeColors.primaryMain }
+    }), [themeColors]);
+
+    const svgData = useMemo(() => {
+        if (!profile || validationError) return null;
+        return prepareSvgLayers(profile, view, containerSize, geometry);
+    }, [profile, validationError, view, containerSize, geometry]);
+
+    const committedRotation = Number(view?.rotation ?? 0);
+    const visualRotation = Number(rotationPreview ?? committedRotation) - committedRotation;
+    const rotationCenter = useMemo(() => {
+        const v = svgData?.viewBox?.split(/\s+/).map(Number);
+        return v?.length === 4 ? { x: v[0] + v[2] / 2, y: v[1] + v[3] / 2 } : { x: 0, y: 0 };
+    }, [svgData?.viewBox]);
+
+    // --- Графики ---
+    const rawData = result2D?.geometryData;
+    const heatTimeSec = Number(result2D?.heatingTimeSeconds || 0);
+
+    const baseYAxis = useMemo(() => createTemperatureYAxis(profile?.material, themeColors), [profile?.material, themeColors]);
+
+    // Общая шкала температур «по времени» и «по ширине»
+    const processYAxis = useMemo(() => processTemperatureAxis(rawData, baseYAxis), [rawData, baseYAxis]);
+
+    const timeDynamicsChart = useMemo(
+        () => (showTimeDynamics ? buildTimeDynamicsChart(rawData, heatTimeSec, processYAxis, themeColors, layerColors) : null),
+        [showTimeDynamics, rawData, heatTimeSec, processYAxis, themeColors, layerColors]
+    );
+
+    const heaterDynamicsChart = useMemo(
+        () => (showHeaterDynamics
+            ? buildHeaterDynamicsChart(rawData, themeColors, layerColors, profile?.machine?.name, profile?.machine?.pidPhaseOffsetSeconds)
+            : null),
+        [showHeaterDynamics, rawData, themeColors, layerColors, profile?.machine?.name, profile?.machine?.pidPhaseOffsetSeconds]
+    );
+
+    const spatialCharts = useMemo(
+        () => buildSpatialCharts(rawData, baseYAxis, processYAxis, matKFactor, themeColors, layerColors),
+        [rawData, baseYAxis, processYAxis, matKFactor, themeColors, layerColors]
+    );
+
+    // --- Показатели ---
+    const mass = useMemo(
+        () => calculateMass(blankLength, profileWidth, profileThickness, Number(profile?.material?.density)),
+        [blankLength, profileWidth, profileThickness, profile?.material?.density]
+    );
+    // Гибочная зона: вся толщина ≥ нижней температуры формования (после паузы)
+    const plasticZoneWidth = useMemo(() => calculatePlasticZoneWidth(spatialCharts?.bendZoneHalfWidth), [spatialCharts?.bendZoneHalfWidth]);
+    // Требуемая ширина для выбранного гиба (или самого крутого гиба профиля),
+    // радиус — радиус инструмента машины
+    const governingBend = useMemo(
+        () => findGoverningBend(profile?.bends, view?.bendIndex ?? -1),
+        [profile?.bends, view?.bendIndex]
+    );
+    const toolRadius = Number(profile?.machine?.rTool ?? profile?.rTool);
+    const requiredZoneWidth = useMemo(
+        () => (governingBend ? calculateRequiredZoneWidth(governingBend.angle, toolRadius, profileThickness, matKFactor) : null),
+        [governingBend, toolRadius, profileThickness, matKFactor]
+    );
+    const zoneTone = rawData && Number.isFinite(requiredZoneWidth)
+        ? (Number.isFinite(plasticZoneWidth) && plasticZoneWidth >= requiredZoneWidth ? "success" : "error")
+        : undefined;
+
+    // График по ширине: фактическая гибочная зона против требуемой
+    const widthChart = useMemo(
+        () => spatialCharts?.horizontalWidth && withBendZoneOverlay(spatialCharts.horizontalWidth, {
+            halfWidth: spatialCharts.bendZoneHalfWidth,
+            requiredWidth: requiredZoneWidth,
+            colors: themeColors
+        }),
+        [spatialCharts, requiredZoneWidth, themeColors]
+    );
+
+    const status = result2D?.status;
+    const heatingDeltaT = rawData?.heatingDeltaT;
+    const pauseDeltaT = rawData?.pauseDeltaT;
+    const coolingSeconds = Number(result2D?.coolingTimeSeconds);
+    const bendNumber = (view?.bendIndex ?? -1) + 1;
+    // Неопределённость результатов (из оценки ошибки расчёта) — рядом со значениями
+    const accuracy = result2D?.technicalMetrics?.accuracy;
+    const heatingTimePm = isNum(accuracy?.heatingTimeErrorS) ? Math.abs(accuracy.heatingTimeErrorS) : null;
+    const zonePm = isNum(accuracy?.bendingZoneBoundaryErrorMm) && accuracy.bendingZoneBoundaryErrorMm > 0
+        ? 2 * accuracy.bendingZoneBoundaryErrorMm   // ширина зоны — две границы
+        : null;
+    const zoneMargin = Number.isFinite(plasticZoneWidth) && Number.isFinite(requiredZoneWidth) ? plasticZoneWidth - requiredZoneWidth : null;
+
+    const charts = [
+        showVerticalSlice && spatialCharts?.verticalSlice && { key: "slice", title: "Temperature through thickness", chart: spatialCharts.verticalSlice },
+        showContours2D && spatialCharts?.contours2D && { key: "contours", title: "Cross-section isotherms", chart: spatialCharts.contours2D },
+        showHeaterDynamics && heaterDynamicsChart && { key: "heaters", title: "Heater temperatures", chart: heaterDynamicsChart },
+        showTimeDynamics && timeDynamicsChart && { key: "time", title: "Temperature vs. time", chart: timeDynamicsChart },
+        showHorizontalWidth && widthChart && { key: "width", title: "Temperature across width", chart: widthChart }
+    ].filter(Boolean);
+
+    return (
+        <Box className="bend-preview" sx={{ width: "100%", display: "flex", flexDirection: "column", minHeight: 0, pb: 1.5 }}>
+            <PartHeader
+                partName={profile?.name}
+                materialName={profile?.material?.name}
+                thickness={profileThickness}
+                width={profileWidth}
+                isCalculating={isCalculating}
+                progress={progress}
+                status={status}
+            />
+
+            {/* Чертёж на фоне инженерной сетки */}
+            <Box
+                ref={containerRef}
+                className="bend-preview-drawing"
+                sx={{
+                    height: "clamp(220px, 42vw, 440px)",
+                    width: "100%",
+                    minWidth: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    overflow: "hidden",
+                    backgroundImage: `radial-gradient(${alpha(theme.palette.text.primary, 0.12)} 1px, transparent 1px)`,
+                    backgroundSize: "16px 16px",
+                    backgroundPosition: "8px 8px"
+                }}
+            >
+                {validationError ? (
+                    <Box sx={{ maxWidth: 420, px: 2 }}>
+                        <Notice type="warn">{validationError}</Notice>
+                    </Box>
+                ) : (
+                    svgData && (
+                        <svg className="bend-preview-svg" viewBox={svgData.viewBox} width="100%" height="100%" preserveAspectRatio="xMidYMid meet">
+                            <g transform={visualRotation ? `rotate(${visualRotation},${rotationCenter.x},${rotationCenter.y})` : undefined}>
+                                <BendProfileRender data={svgData.activeData} strokeColor={colors.active.line} fillColor={colors.active.fill} annotationColor={colors.active.annotation} haloColor={theme.palette.background.paper} />
+                                <BendProfileRender data={svgData.ghostData} strokeColor={colors.ghost.line} fillColor={colors.ghost.fill} annotationColor={colors.ghost.annotation} haloColor={theme.palette.background.paper} isGhost />
+                                <BendProfileRender data={svgData.blueData} strokeColor={colors.blue.line} fillColor={colors.blue.fill} annotationColor={colors.blue.annotation} haloColor={theme.palette.background.paper} />
+                            </g>
+                        </svg>
+                    )
+                )}
+            </Box>
+
+            <Box className="bend-preview-bottom" sx={{ display: "flex", flexDirection: "column", width: "100%", borderTop: "1px solid", borderColor: "divider" }}>
+                {/* Порядок: настройка станка для выбранного гиба (контекст) → нагрев (главный результат и
+                    предупреждения) → заготовка → графики → детали решения */}
+                {machineParams && (
+                    <Box className="print-block">
+                        <SectionHeader title={`Bend ${bendNumber} · machine setup`} />
+                        <StatPanel accent>
+                            <Stat label="Stop position" value={fixed(machineParams.stopPosition, 2)} unit="mm" hero />
+                            <Stat label="Bar lowering" value={fixed(machineParams.barLowering, 2)} unit="mm" />
+                            <Stat label="Bend angle" value={fixed(machineParams.bendAngle, 1)} unit="°" />
+                        </StatPanel>
+                    </Box>
+                )}
+
+                <Box className="print-block">
+                    <SectionHeader title="Heating" />
+                    <StatPanel>
+                        <Stat
+                            label="Heating time"
+                            value={isNum(result2D?.heatingTimeSeconds) ? formatTime(result2D.heatingTimeSeconds) : null}
+                            note={heatingTimePm != null ? `± ${heatingTimePm.toFixed(1)} s` : undefined}
+                            sub={isNum(heatingDeltaT) ? `ΔT through thickness ${heatingDeltaT.toFixed(1)} °C` : undefined}
+                            tone={status?.type === "error" ? "error" : undefined}
+                            hero
+                        />
+                        <Stat
+                            label="Pause"
+                            value={isNum(coolingSeconds) ? String(coolingSeconds) : null}
+                            unit="s"
+                            sub={isNum(pauseDeltaT) ? `ΔT through thickness ${pauseDeltaT.toFixed(1)} °C` : undefined}
+                        />
+                        <Stat
+                            label="Bending zone"
+                            value={rawData ? (Number.isFinite(plasticZoneWidth) ? fixed(plasticZoneWidth, 1) : "0.0") : null}
+                            unit="mm"
+                            note={zonePm != null ? `± ${zonePm.toFixed(2)}` : undefined}
+                            tone={zoneTone}
+                            emphasis
+                            sub={[
+                                rawData && Number.isFinite(requiredZoneWidth) && `required ${fixed(requiredZoneWidth, 1)} mm${zoneMargin != null ? `, margin ${zoneMargin >= 0 ? "+" : "−"}${Math.abs(zoneMargin).toFixed(1)}` : ""}`,
+                                Number.isFinite(spatialCharts?.bendZoneLevel) && `full thickness ≥ ${Math.round(spatialCharts.bendZoneLevel)} °C`,
+                                governingBend && Number.isFinite(requiredZoneWidth) && `bend ${governingBend.index + 1}: ${Math.round(180 - governingBend.angle)}°, r ${toolRadius} mm`
+                            ].filter(Boolean).join(" · ") || undefined}
+                            span={Number.isFinite(requiredZoneWidth) ? 2 : undefined}
+                        />
+                    </StatPanel>
+
+                    {status?.type && status.type !== "ok" && status.message && (
+                        <Notice type={status.type}>{status.message}</Notice>
+                    )}
+                    {(result2D?.warnings || []).map((w) => <Notice key={w} type="warn">{w}</Notice>)}
+                </Box>
+
+                <Box className="print-block">
+                    <SectionHeader title="Blank" />
+                    <StatPanel>
+                        <Stat label="Blank length" value={fixed(blankLength, 2)} unit="mm" hero />
+                        <Stat label="Width" value={isNum(profileWidth) && profileWidth > 0 ? String(profileWidth) : null} unit="mm" />
+                        <Stat label="Mass" value={fixed(mass, 3)} unit="kg" />
+                    </StatPanel>
+                </Box>
+
+                {charts.length > 0 && (
+                    <>
+                        <SectionHeader title="Thermal analysis" />
+                        <Box sx={{ position: "relative", px: 1.5 }}>
+                            {isCalculating && (
+                                <LinearProgress
+                                    className="no-print"
+                                    variant="determinate"
+                                    value={progress}
+                                    aria-label="Simulation progress"
+                                    sx={{ position: "absolute", top: -6, left: 12, right: 12, height: 2, borderRadius: 1 }}
+                                />
+                            )}
+                            <Box
+                                sx={{
+                                    display: "grid",
+                                    gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 20rem), 1fr))",
+                                    gap: 1.25,
+                                    opacity: isCalculating && rawData ? 0.55 : 1,
+                                    transition: "opacity 0.2s ease"
+                                }}
+                            >
+                                {charts.map(({ key, title, note, chart }) => (
+                                    <ChartCard key={key} title={title} note={note}>
+                                        <SvgLineChart chart={chart} maxHeight={CHART_HEIGHT} framed={false} />
+                                    </ChartCard>
+                                ))}
+                            </Box>
+                        </Box>
+                    </>
+                )}
+
+                <SolutionSection metrics={result2D?.technicalMetrics} thickness={profileThickness} />
+
+                {charts.length === 0 && isCalculating && (
+                    <Box sx={{ px: 1.5, pt: 1.5 }}>
+                        <Typography sx={{ fontSize: "0.8rem", color: "text.secondary", mb: 0.75 }}>
+                            2D simulation in progress…
+                        </Typography>
+                        <LinearProgress variant="determinate" value={progress} aria-label="Simulation progress" sx={{ height: 3, borderRadius: 1 }} />
+                    </Box>
+                )}
+            </Box>
+        </Box>
+    );
+};
+
+export default BendingPreview;
