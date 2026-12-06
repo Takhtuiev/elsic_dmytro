@@ -15,6 +15,7 @@ import MenuIcon from '@mui/icons-material/Menu';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 
 import { TOP_MENU } from './topMenu';
+import { useAuth } from '../../auth/AuthProvider';
 import UserBar from './UserBar';
 import ThemeSwitch from './ThemeSwitch';
 
@@ -24,12 +25,17 @@ export default function NavigationMenu() {
     const [drawerOpen, setDrawerOpen] = useState(false);
 
     const currentPath = location.pathname;
+    const { hasPermission } = useAuth();
+    const menu = useMemo(
+        () => TOP_MENU.filter((item) => !item.permission || hasPermission(item.permission)),
+        [hasPermission]
+    );
 
     // Определяем "активный" путь по URL
     const routePath = useMemo(() => {
-        return TOP_MENU.find((item) => currentPath.startsWith(item.href))?.href ||
+        return menu.find((item) => currentPath.startsWith(item.href))?.href ||
             (currentPath === '/' ? '/' : '');
-    }, [currentPath]);
+    }, [currentPath, menu]);
 
     // Проверка: активен ли элемент меню
     const isActive = useCallback(
@@ -98,8 +104,8 @@ export default function NavigationMenu() {
 
     // Мемоизируем рендер пунктов меню (зависит от routePath, т.к. влияет на isActive)
     const menuItems = useMemo(() =>
-            TOP_MENU.map(({ name, href }) => renderNavLink(name, href)),
-        [renderNavLink]
+            menu.map(({ name, href }) => renderNavLink(name, href)),
+        [menu, renderNavLink]
     );
 
     return (
@@ -198,7 +204,7 @@ export default function NavigationMenu() {
                     {/* Список пунктов */}
                     <Box sx={{ flexGrow: 1, overflowY: 'auto' }}>
                         <List disablePadding>
-                            {TOP_MENU.map(({ name, href }) => (
+                            {menu.map(({ name, href }) => (
                                 <ListItemButton
                                     key={href}
                                     component={Link}

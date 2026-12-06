@@ -11,18 +11,19 @@ import "@fontsource/roboto/500.css";
 import "@fontsource/roboto/700.css";
 
 import {Box} from "@mui/system";
-import {Protect} from "@clerk/clerk-react";
 
 import {ColorModeContextProvider} from "../shared/theme/ColorModeProvider";
 import NavigationTabs from "../shared/layout/navigation/NavigationTabs";
 import Footer from "../shared/layout/Footer";
 import ScrollToTop from "../shared/layout/ScrollToTop";
+import Protect from "../shared/auth/Protect";
 
 import Biegeberechnung from "../features/bending/Biegeberechnung";
 
 import MyAccount from "../pages/MyAccount";
 import AccessDenied from "../shared/auth/AccessDenied";
-import OrganizationAdmin from "../pages/OrganizationAdmin";
+import Administration from "../pages/Administration";
+import SignIn from "../pages/SignIn";
 import Datenschutz from "../pages/Datenschutz";
 import HeatingMethodologyPage from "../features/bending/docs/HeatingMethodologyPage";
 import HeatingMethodologyPageDe from "../features/bending/docs/HeatingMethodologyPageDe";
@@ -91,6 +92,11 @@ function AppLayout(){
                         />
 
                         <Route
+                            path="/sign-in"
+                            element={<SignIn/>}
+                        />
+
+                        <Route
                             path="/my_account/*"
                             element={<MyAccount/>}
                         />
@@ -99,7 +105,7 @@ function AppLayout(){
                             path="/biegeberechnung"
                             element={
                                 <Protect
-                                    permission="org:calculation:use"
+                                    permission="calculation:use"
                                     fallback={<AccessDenied/>}
                                 >
                                     <Biegeberechnung/>
@@ -107,12 +113,12 @@ function AppLayout(){
                             }
                         />
 
-                        {/* Роут для инженерных расчетов с проверкой прав доступа Clerk */}
+                        {/* Роут для инженерных расчетов с проверкой прав доступа */}
                         <Route
                             path="/ingenieur-berechnungen"
                             element={
                                 <Protect
-                                    permission="org:calculation:use"
+                                    permission="calculation:use"
                                     fallback={<AccessDenied />}
                                 >
                                     <IngenieurBerechnungen />
@@ -138,10 +144,10 @@ function AppLayout(){
                             path="/administration"
                             element={
                                 <Protect
-                                    role="org:admin"
+                                    permission="users:manage"
                                     fallback={<AccessDenied/>}
                                 >
-                                    <OrganizationAdmin/>
+                                    <Administration/>
                                 </Protect>
                             }
                         />

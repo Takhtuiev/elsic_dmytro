@@ -15,24 +15,18 @@ import {
 
 import {
     AccountCircleOutlined,
+    AdminPanelSettingsOutlined,
     LoginOutlined,
     LogoutOutlined,
 } from "@mui/icons-material";
 
-import {
-    useClerk,
-    useUser,
-} from "@clerk/clerk-react";
-
-import { dark } from "@clerk/ui/themes";
+import { useLocation, useNavigate } from "react-router-dom";
+import { useAuth } from "../../auth/AuthProvider";
 
 function UserBar() {
-    const { user, isLoaded } = useUser();
-    const {
-        openSignIn,
-        signOut,
-        openUserProfile,
-    } = useClerk();
+    const { user, loading, logout, hasPermission } = useAuth();
+    const navigate = useNavigate();
+    const location = useLocation();
 
     const theme = useTheme();
     const isDark = theme.palette.mode === "dark";
@@ -40,11 +34,7 @@ function UserBar() {
     const [anchorEl, setAnchorEl] = useState(null);
     const open = Boolean(anchorEl);
 
-    if (!isLoaded) return null;
-
-    const clerkAppearance = isDark
-        ? { theme: dark }
-        : {};
+    if (loading) return null;
 
     // =========================================================
     // NOT AUTHENTICATED
@@ -56,9 +46,9 @@ function UserBar() {
                 variant="text"
                 startIcon={<LoginOutlined fontSize="small" />}
                 onClick={() =>
-                    openSignIn({
-                        appearance: clerkAppearance,
-                    })
+                    navigate(
+                        `/sign-in?returnTo=${encodeURIComponent(location.pathname + location.search)}`
+                    )
                 }
                 sx={{
                     height: 38,
@@ -94,14 +84,8 @@ function UserBar() {
     // USER
     // =========================================================
 
-    const name =
-        user.fullName ||
-        user.firstName ||
-        user.username ||
-        "User";
-
-    const email =
-        user.primaryEmailAddress?.emailAddress || "";
+    const name = user.name || user.email || "User";
+    const email = user.email || "";
 
     const handleOpen = (event) => {
         setAnchorEl(event.currentTarget);
@@ -114,14 +98,18 @@ function UserBar() {
     const handleProfile = () => {
         handleClose();
 
-        openUserProfile({
-            appearance: clerkAppearance,
-        });
+        navigate("/my_account");
+    };
+
+    const handleAdmin = () => {
+        handleClose();
+        navigate("/administration");
     };
 
     const handleSignOut = async () => {
         handleClose();
-        await signOut();
+        await logout();
+        navigate("/");
     };
 
     return (
@@ -149,7 +137,7 @@ function UserBar() {
                 }}
             >
                 <Avatar
-                    src={user.imageUrl}
+                    src={user.avatarUrl || undefined}
                     alt={name}
                     sx={{
                         width: 34,
@@ -208,7 +196,7 @@ function UserBar() {
                         }}
                     >
                         <Avatar
-                            src={user.imageUrl}
+                            src={user.avatarUrl || undefined}
                             alt={name}
                             sx={{
                                 width: 44,
@@ -254,6 +242,19 @@ function UserBar() {
                             secondary="Manage your account"
                         />
                     </MenuItem>
+
+                    {hasPermission("users:manage") && (
+                        <MenuItem onClick={handleAdmin}>
+                            <ListItemIcon>
+                                <AdminPanelSettingsOutlined fontSize="small" />
+                            </ListItemIcon>
+
+                            <ListItemText
+                                primary="Administration"
+                                secondary="Users, roles, permissions"
+                            />
+                        </MenuItem>
+                    )}
 
                     <MenuItem
                         onClick={handleSignOut}
