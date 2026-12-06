@@ -3,14 +3,18 @@ import {
     Box,
     Button,
     ButtonBase,
+    IconButton,
     InputAdornment,
     Link,
+    Menu,
+    MenuItem,
     Paper,
     TextField,
     Typography
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import TuneIcon from "@mui/icons-material/Tune";
 import InsightsIcon from "@mui/icons-material/Insights";
 import MenuBookIcon from "@mui/icons-material/MenuBookOutlined";
@@ -166,21 +170,63 @@ const PickerButton = ({ value, detail, onClick, icon }) => (
     </ButtonBase>
 );
 
-// Числовое поле размера: цифры справа моноширинным, единица серым
-const SizeField = ({ value, onChange, error, step, ariaLabel }) => (
-    <TextField
-        size="small"
-        type="number"
-        value={value}
-        error={error}
-        onChange={(e) => onChange(e.target.value)}
-        sx={{ ...hideSpinnersSx, width: "6.5rem", flexShrink: 0 }}
-        slotProps={{
-            htmlInput: { step, min: 0, inputMode: "decimal", "aria-label": ariaLabel, style: { ...NUMERIC_SX, padding: "6px 8px", textAlign: "right" } },
-            input: { endAdornment: <InputAdornment position="end"><UnitText>mm</UnitText></InputAdornment> }
-        }}
-    />
-);
+// Числовое поле размера: цифры справа моноширинным, единица серым;
+// presets — стрелка с меню частых значений
+const SizeField = ({ value, onChange, error, step, ariaLabel, presets }) => {
+    const [menuAnchor, setMenuAnchor] = useState(null);
+    const current = Number(value);
+    return (
+        <>
+            <TextField
+                size="small"
+                type="number"
+                value={value}
+                error={error}
+                onChange={(e) => onChange(e.target.value)}
+                sx={{ ...hideSpinnersSx, width: "7.5rem", flexShrink: 0 }}
+                slotProps={{
+                    htmlInput: { step, min: 0, inputMode: "decimal", "aria-label": ariaLabel, style: { ...NUMERIC_SX, padding: "6px 8px", textAlign: "right" } },
+                    input: {
+                        sx: presets ? { pr: 0.25 } : undefined,
+                        endAdornment: (
+                            <InputAdornment position="end" sx={{ ml: 0.5 }}>
+                                <UnitText>mm</UnitText>
+                                {presets && (
+                                    <IconButton
+                                        size="small"
+                                        aria-label={`${ariaLabel} presets`}
+                                        onClick={(e) => setMenuAnchor(e.currentTarget)}
+                                        sx={{ p: 0.1, ml: 0.25, color: "text.secondary" }}
+                                    >
+                                        <KeyboardArrowDownIcon fontSize="small" />
+                                    </IconButton>
+                                )}
+                            </InputAdornment>
+                        )
+                    }
+                }}
+            />
+            {presets && (
+                <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
+                    {presets.map((preset) => (
+                        <MenuItem
+                            key={preset}
+                            dense
+                            selected={current === preset}
+                            onClick={() => {
+                                onChange(String(preset));
+                                setMenuAnchor(null);
+                            }}
+                            sx={{ ...NUMERIC_SX, justifyContent: "flex-end", minWidth: 96 }}
+                        >
+                            {preset} mm
+                        </MenuItem>
+                    ))}
+                </Menu>
+            )}
+        </>
+    );
+};
 
 // Краткое описание настроек симуляции для поля-селектора
 const describeSimulation = (simulation) => {
@@ -519,42 +565,14 @@ export default function Biegeberechnung() {
                         />
                     </SetupRow>
                     <SetupRow label="Thickness">
-                        <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, minWidth: 0 }}>
-                            <SizeField
-                                value={thickness}
-                                step="0.1"
-                                ariaLabel="Thickness"
-                                error={!(thicknessNumber > 0)}
-                                onChange={(value) => updateGeometry({ thickness: toNumberOrEmpty(value) })}
-                            />
-                            {/* частые толщины — одним нажатием */}
-                            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.25, minWidth: 0 }}>
-                                {THICKNESS_PRESETS.map((value) => {
-                                    const active = thicknessNumber === value;
-                                    return (
-                                        <ButtonBase
-                                            key={value}
-                                            onClick={() => updateGeometry({ thickness: value })}
-                                            aria-pressed={active}
-                                            sx={(theme) => ({
-                                                ...NUMERIC_SX,
-                                                minWidth: 24,
-                                                height: 22,
-                                                px: 0.5,
-                                                borderRadius: 0.75,
-                                                fontSize: "0.72rem",
-                                                fontWeight: active ? 700 : 400,
-                                                color: active ? theme.palette.primary.contrastText : theme.palette.text.secondary,
-                                                bgcolor: active ? theme.palette.primary.main : "transparent",
-                                                "&:hover": { bgcolor: active ? theme.palette.primary.dark : theme.palette.action.hover, color: active ? theme.palette.primary.contrastText : theme.palette.text.primary }
-                                            })}
-                                        >
-                                            {value}
-                                        </ButtonBase>
-                                    );
-                                })}
-                            </Box>
-                        </Box>
+                        <SizeField
+                            value={thickness}
+                            step="0.1"
+                            ariaLabel="Thickness"
+                            presets={THICKNESS_PRESETS}
+                            error={!(thicknessNumber > 0)}
+                            onChange={(value) => updateGeometry({ thickness: toNumberOrEmpty(value) })}
+                        />
                     </SetupRow>
                     <SetupRow label="Part width">
                         <SizeField
@@ -598,9 +616,6 @@ export default function Biegeberechnung() {
                         />
                     ))}
                 </Box>
-                <Typography sx={{ fontSize: "0.68rem", color: "text.disabled", px: 1.5, pt: 0.5 }}>
-                    L — leg length, B — bend angle. Bend view shows the machine setup.
-                </Typography>
 
                 <SectionHeader title="Tools" />
                 <Box sx={{ px: 1.5, display: "flex", flexDirection: "column", gap: 1 }}>
