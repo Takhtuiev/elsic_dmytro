@@ -24,7 +24,9 @@ export function AuthProvider({ children }) {
 
     useEffect(() => {
         refresh();
-        apiFetch("/auth/providers").then(setProviders).catch(() => {});
+        apiFetch("/auth/providers")
+            .then((data) => setProviders({ password: true, google: Boolean(data?.google) }))
+            .catch(() => {});
     }, [refresh]);
 
     const login = useCallback(async (email, password) => {

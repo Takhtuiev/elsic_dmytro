@@ -28,9 +28,12 @@ export async function apiFetch(path, { method = "GET", body } = {}) {
     }
 
     if (response.status === 204) return null;
-    const data = await response.json().catch(() => null);
+    const isJson = (response.headers.get("content-type") || "").includes("application/json");
+    const data = isJson ? await response.json().catch(() => null) : null;
     if (!response.ok) {
         throw new ApiError(response.status, data?.error || `Request failed (${response.status})`, data?.code);
     }
+    // Вместо API ответил сам сайт (HTML) — запросы /api не доходят до бекенда
+    if (!isJson) throw new ApiError(502, "API is not reachable: /api is not forwarded to the backend");
     return data;
 }
