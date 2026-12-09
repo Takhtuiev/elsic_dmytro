@@ -8,8 +8,8 @@ const AuthContext = createContext(null);
 
 // Права меняются на сервере (администратор выдал роль) — интерфейс узнаёт об этом:
 // при возврате на вкладку (не чаще FOCUS_REFRESH_MS) и, пока доступа нет, каждые ACCESS_POLL_MS
-const FOCUS_REFRESH_MS = 15_000;
-const ACCESS_POLL_MS = 10_000;
+const FOCUS_REFRESH_MS = 2_000;
+const ACCESS_POLL_MS = 5_000;
 
 const sameUser = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
