@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "./api";
 
 // Текущий пользователь, его роли и права. Источник истины — сервер (/api/auth/me);
@@ -6,21 +6,46 @@ import { apiFetch } from "./api";
 
 const AuthContext = createContext(null);
 
+// Права меняются на сервере (администратор выдал роль) — интерфейс узнаёт об этом:
+// при возврате на вкладку (не чаще FOCUS_REFRESH_MS) и, пока доступа нет, каждые ACCESS_POLL_MS
+const FOCUS_REFRESH_MS = 15_000;
+const ACCESS_POLL_MS = 10_000;
+
+const sameUser = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
 export function AuthProvider({ children }) {
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(true);
     const [providers, setProviders] = useState({ password: true, google: false });
 
+    const lastRefresh = useRef(0);
+
+    // Тот же объект, если ничего не изменилось: страница не перерисовывается зря
     const refresh = useCallback(async () => {
+        lastRefresh.current = Date.now();
         try {
             const data = await apiFetch("/auth/me");
-            setUser(data?.user ?? null);
-        } catch {
-            setUser(null);
+            const next = data?.user ?? null;
+            setUser((prev) => (sameUser(prev, next) ? prev : next));
+        } catch (e) {
+            // Нет связи — оставляем как есть; 401 и прочее — пользователь вышел
+            if (e.status !== 0) setUser(null);
         } finally {
             setLoading(false);
         }
     }, []);
+
+    useEffect(() => {
+        const onVisible = () => {
+            if (document.visibilityState === "visible" && Date.now() - lastRefresh.current > FOCUS_REFRESH_MS) refresh();
+        };
+        document.addEventListener("visibilitychange", onVisible);
+        window.addEventListener("focus", onVisible);
+        return () => {
+            document.removeEventListener("visibilitychange", onVisible);
+            window.removeEventListener("focus", onVisible);
+        };
+    }, [refresh]);
 
     useEffect(() => {
         refresh();
@@ -79,6 +104,19 @@ export function AuthProvider({ children }) {
     }), [user, loading, providers, refresh, login, register, logout, loginWithGoogle, updateProfile, changePassword]);
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+// Пока active — периодически спрашивать сервер о правах (только когда вкладка видна).
+// Как только права пришли, компоненты, зависящие от useAuth, перерисуются сами.
+export function useAccessWatch(active) {
+    const { refresh } = useAuth();
+    useEffect(() => {
+        if (!active) return undefined;
+        const timer = setInterval(() => {
+            if (document.visibilityState === "visible") refresh();
+        }, ACCESS_POLL_MS);
+        return () => clearInterval(timer);
+    }, [active, refresh]);
 }
 
 export function useAuth() {

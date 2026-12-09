@@ -1,11 +1,13 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
-import { Box, Button, Paper, Typography, useTheme } from "@mui/material";
+import { Box, Button, CircularProgress, Paper, Typography, useTheme } from "@mui/material";
+import { useAuth } from "./AuthProvider";
 import ShieldAlertIcon from "@mui/icons-material/Security";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 
 function AccessDenied() {
     const navigate = useNavigate();
+    const { isSignedIn } = useAuth();
     const { palette } = useTheme();
     const isDark = palette.mode === "dark";
 
@@ -168,6 +170,23 @@ function AccessDenied() {
                         security clearance to access this resource. Please
                         verify your credentials or contact an administrator.
                     </Typography>
+
+                    {isSignedIn && (
+                        <Box
+                            sx={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                gap: 1,
+                                mb: 2.25,
+                                fontSize: ".8rem",
+                                color: "text.secondary",
+                            }}
+                        >
+                            <CircularProgress size={12} thickness={5} />
+                            This page opens automatically once access is granted.
+                        </Box>
+                    )}
 
                     <Box
                         sx={{
