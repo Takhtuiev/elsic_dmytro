@@ -2650,6 +2650,9 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
             dt = fitStepToIntervalEnd(dt, totalCoolingTime - coolingTimeElapsed);
         }
         if (dt < MIN_TIME_STEP_S) {
+            // Цель-время достигнута, когда нагрев дошёл до заданного времени (шаг подогнан к нему)
+            if (currentPhase === "heating" && targetType === "time" && time >= targetValue - 1e-4) reachedTarget = true;
+            // Пауза — всегда после достижения цели нагрева, если она задана
             if (currentPhase === "heating" && totalCoolingTime > 0 && reachedTarget && step > 1) {
                 switchToCoolingPhase();
                 continue;
