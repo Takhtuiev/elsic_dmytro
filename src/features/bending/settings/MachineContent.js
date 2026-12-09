@@ -1,10 +1,11 @@
-// Справочник станков: список слева, параметры выбранного справа
-import React, { useCallback, useEffect, useMemo } from "react";
-import { Box, Button, Typography } from "@mui/material";
-import EditIcon from "@mui/icons-material/Edit";
-import { useDispatch, useSelector } from "react-redux";
-import { openDialog, selectCurrentDialog, selectLastReturnedData, clearDialogDataReturned } from "../../../app/store/dialogSlice";
+// Справочник станков (из базы): список слева, параметры выбранного справа
+import React, { useCallback, useMemo } from "react";
+import { Box, Typography } from "@mui/material";
+import { useSelector } from "react-redux";
+import { selectCurrentDialog } from "../../../app/store/dialogSlice";
+import { sameCatalogItem } from "../data/catalog";
 import { LibraryLayout, PropertyTable, useListKeyboardNav } from "./settingsKit";
+import { LibraryItemHeader, useLibraryEditing } from "./libraryEditing";
 
 // Параметры нагревателя по группам; path — путь в объекте нагревателя. Нижний нагреватель наследует
 // у верхнего всё, что у него не задано (так же считает модель)
@@ -54,27 +55,15 @@ export const getPath = (obj, path) => path.reduce((o, k) => (o == null ? undefin
 export const pathKey = (path) => path.join(".");
 const isSet = (v) => v !== undefined && v !== null && v !== "";
 
-const sameMachine = (a, b) => a === b || (a?.name != null && a?.name === b?.name);
-
-export default function MachineContent({ value = {}, machines = {}, onChange }) {
-    const dispatch = useDispatch();
+export default function MachineContent({ value = {}, onChange }) {
     const currentDialog = useSelector(selectCurrentDialog);
-    const lastReturnedData = useSelector(selectLastReturnedData);
-    const entries = useMemo(() => Object.entries(machines).map(([key, item]) => ({ key, item })), [machines]);
-    const selectedIndex = useMemo(() => entries.findIndex((e) => sameMachine(e.item, value)), [entries, value]);
-
-    useEffect(() => {
-        if (lastReturnedData?.dialogType !== "machine-edit") return;
-        const updated = lastReturnedData?.data?.value;
-        if (updated) onChange?.(updated);
-        dispatch(clearDialogDataReturned());
-    }, [lastReturnedData, onChange, dispatch]);
+    const editing = useLibraryEditing("machine", value, onChange);
+    const { entries } = editing;
+    const selectedIndex = useMemo(() => entries.findIndex((e) => sameCatalogItem(e.item, value)), [entries, value]);
 
     const select = useCallback((e) => onChange?.(e.item), [onChange]);
     const getKey = useCallback((e) => e.key, []);
     useListKeyboardNav(entries, selectedIndex, select, getKey, Boolean(currentDialog));
-
-    const handleEdit = () => dispatch(openDialog({ id: "machine-edit", dialogType: "machine-edit", title: "Edit machine", data: { value } }));
 
     const top = value?.heaters?.[0];
     const bottom = value?.heaters?.[1];
@@ -99,7 +88,7 @@ export default function MachineContent({ value = {}, machines = {}, onChange }) 
         <LibraryLayout
             title="Machines"
             items={entries}
-            isSelected={(e) => sameMachine(e.item, value)}
+            isSelected={(e) => sameCatalogItem(e.item, value)}
             onSelect={select}
             getKey={getKey}
             getLabel={(e) => e.item?.name || e.key}
@@ -107,12 +96,7 @@ export default function MachineContent({ value = {}, machines = {}, onChange }) 
         >
             {value?.name && (
                 <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-                    <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
-                        <Typography noWrap sx={{ fontSize: "1rem", fontWeight: 700, flex: 1, minWidth: 0 }}>{value.name}</Typography>
-                        <Button size="small" variant="outlined" startIcon={<EditIcon fontSize="small" />} onClick={handleEdit} sx={{ textTransform: "none" }}>
-                            Edit
-                        </Button>
-                    </Box>
+                    <LibraryItemHeader name={value.name} editing={editing} />
 
                     <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, columnGap: 3, rowGap: 1.75, alignItems: "start" }}>
                         <PropertyTable title="General" rows={generalRows} />

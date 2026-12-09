@@ -19,8 +19,10 @@ import MachineEditContent from "../../features/bending/settings/MachineEditConte
 const dialogContent = {
     material: MaterialContent,
     "material-edit": MaterialEditContent,
+    "material-new": MaterialEditContent,
     machine: MachineContent,
     "machine-edit": MachineEditContent,
+    "machine-new": MachineEditContent,
     simulation: SimulationContent,
 };
 

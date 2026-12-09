@@ -3,6 +3,7 @@ import {
     Box,
     Button,
     ButtonBase,
+    CircularProgress,
     IconButton,
     InputAdornment,
     Link,
@@ -34,19 +35,19 @@ import buildProfileGeometry from "./geometry/BuildProfileGeometry";
 import { getShelfVector, getPreferredSide, calculateBendView } from "./geometry/profileViewMath";
 import { setProfile } from "./bendingSlice";
 import { openDialog, selectLastReturnedData, clearDialogDataReturned } from "../../app/store/dialogSlice";
-import { MATERIALS, MACHINES } from "./data/parameters";
+import { loadCatalog, useCatalog } from "./data/catalog";
 import { BayesianLogDialog } from "./optimizer/BayesianLogDialog";
 import { ACCURACY_MODES } from "./simulation/heating2DModel";
 
 const EDITOR_WIDTH = "23rem";
 const THICKNESS_PRESETS = [2, 3, 4, 5, 6, 8, 10];
-const DEFAULT_MATERIAL = MATERIALS.PVC_CAW_RED;
 
-const INITIAL_STATE = {
+// Новый расчёт: первый материал и первый станок справочника (порядок задаётся в базе)
+const createInitialState = (material, machine) => ({
     name: "Detail-4301",
 
-    material: DEFAULT_MATERIAL,
-    machine: MACHINES.MACHINE_LINE_1,
+    material,
+    machine,
 
     geometry: {
         thickness: 4,
@@ -66,7 +67,7 @@ const INITIAL_STATE = {
         // --- Физические параметры ---
         target: {
             type: "minTemperature",
-            value: (DEFAULT_MATERIAL?.minFormingTemp + DEFAULT_MATERIAL?.maxFormingTemp) / 2
+            value: (material?.minFormingTemp + material?.maxFormingTemp) / 2
         },
         oneDimensional: false, // true — расчёт только по толщине (1D); ширина области в 2D считается сама
         temperatures: { ambientC: 20, ambientRadiationC: 20, initialC: 20 },
@@ -93,7 +94,7 @@ const INITIAL_STATE = {
         bendIndex: -1,
         bendSide: "toEnd"
     }
-};
+});
 
 const setByPath = (object, path, value) => {
     const result = Array.isArray(object) ? [...object] : { ...object };
@@ -245,17 +246,60 @@ const describeSimulation = (simulation) => {
     };
 };
 
+// Страница расчёта: сначала справочники (материалы, станки) с сервера, затем рабочая область.
+// Уже открытый расчёт (profile в store) показывается сразу
 export default function Biegeberechnung() {
+    const profile = useSelector((state) => state.bending.profile);
+    const catalog = useCatalog();
+    const defaults = catalog.status === "ready" && catalog.materials[0] && catalog.machines[0];
+
+    if (profile) return <BendingWorkspace initialState={profile} />;
+    if (defaults) return <BendingWorkspace initialState={createInitialState(catalog.materials[0], catalog.machines[0])} />;
+
+    const failed = catalog.status === "error" || (catalog.status === "ready" && !defaults);
+    return (
+        <Box sx={{ minHeight: "50vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1.5, p: 3, textAlign: "center" }}>
+            {failed ? (
+                <>
+                    <Typography sx={{ fontWeight: 600 }}>Material and machine libraries are not available</Typography>
+                    <Typography sx={{ fontSize: "0.85rem", color: "text.secondary", maxWidth: 420 }}>
+                        {catalog.error?.message || "The library has no materials or machines yet."}
+                    </Typography>
+                    <Button variant="outlined" size="small" onClick={() => loadCatalog({ force: true }).catch(() => {})} sx={{ textTransform: "none" }}>
+                        Try again
+                    </Button>
+                </>
+            ) : (
+                <>
+                    <CircularProgress size={28} />
+                    <Typography sx={{ fontSize: "0.85rem", color: "text.secondary" }}>Loading materials and machines…</Typography>
+                </>
+            )}
+        </Box>
+    );
+}
+
+function BendingWorkspace({ initialState }) {
     const dispatch = useDispatch();
     const navigate = useNavigate();
 
     // Вид до выбора гиба — восстанавливается, когда вид гиба закрыт
     const savedView = useRef({ rotation: 0, mirrored: false });
 
-    const profile = useSelector((state) => state.bending.profile);
     const lastReturnedData = useSelector(selectLastReturnedData);
 
-    const [state, setState] = useState(profile ?? INITIAL_STATE);
+    const [state, setState] = useState(initialState);
+    const catalog = useCatalog({ autoload: false });
+
+    // Материал или станок расчёта сохранили в справочнике (здесь или в другом окне) — взять новую версию
+    useEffect(() => {
+        const fresh = (list, current) => list.find((item) => item.id && item.id === current?.id && item.version !== current?.version);
+        const material = fresh(catalog.materials, state.material);
+        const machine = fresh(catalog.machines, state.machine);
+        if (material || machine) {
+            setState((prev) => ({ ...prev, ...(material && { material }), ...(machine && { machine }) }));
+        }
+    }, [catalog.materials, catalog.machines, state.material, state.machine]);
     const [isLogOpen, setIsLogOpen] = useState(false);
     const [rotationPreview, setRotationPreview] = useState(null);
     const [verticalShelfIndex, setVerticalShelfIndex] = useState(null);
@@ -454,11 +498,11 @@ export default function Biegeberechnung() {
     const blankLength = useMemo(() => calculateBlankLength(geometryProfile), [geometryProfile]);
 
     const openMaterialDialog = useCallback(() => {
-        dispatch(openDialog({ id: "material", dialogType: "material", title: "Material", data: { value: material, materials: MATERIALS } }));
+        dispatch(openDialog({ id: "material", dialogType: "material", title: "Material", data: { value: material } }));
     }, [dispatch, material]);
 
     const openMachineDialog = useCallback(() => {
-        dispatch(openDialog({ id: "machine", dialogType: "machine", title: "Machine", data: { value: machine, machines: MACHINES } }));
+        dispatch(openDialog({ id: "machine", dialogType: "machine", title: "Machine", data: { value: machine } }));
     }, [dispatch, machine]);
 
     const openSimulationDialog = useCallback(() => {

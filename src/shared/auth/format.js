@@ -4,7 +4,8 @@
 export const PERMISSION_LABELS = {
     "calculation:use": { title: "Engineering calculations", hint: "Bending and heating calculations" },
     "users:manage": { title: "Manage users", hint: "Add users, assign roles, disable accounts" },
-    "roles:manage": { title: "Manage roles", hint: "Create roles and edit their permissions" }
+    "roles:manage": { title: "Manage roles", hint: "Create roles and edit their permissions" },
+    "catalog:manage": { title: "Manage libraries", hint: "Add, edit and delete materials and machines" }
 };
 
 export const permissionTitle = (key, fallback) => PERMISSION_LABELS[key]?.title || fallback || key;
