@@ -11,12 +11,12 @@ import { displayName, initials } from "../auth/format";
 export const NUMERIC_SX = { fontVariantNumeric: "tabular-nums" };
 
 export const PageHeader = ({ title, subtitle, action }) => (
-    <Box sx={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 2, flexWrap: "wrap", mb: 2.5 }}>
+    <Box sx={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 2, flexWrap: "wrap", mb: 1.5 }}>
         <Box sx={{ minWidth: 0 }}>
-            <Typography component="h1" sx={{ fontSize: { xs: "1.35rem", sm: "1.6rem" }, fontWeight: 700, letterSpacing: "-0.01em", lineHeight: 1.2 }}>
+            <Typography component="h1" sx={{ fontSize: { xs: "1.3rem", sm: "1.45rem" }, fontWeight: 700, letterSpacing: "-0.01em", lineHeight: 1.2 }}>
                 {title}
             </Typography>
-            {subtitle && <Typography sx={{ fontSize: "0.875rem", color: "text.secondary", mt: 0.5 }}>{subtitle}</Typography>}
+            {subtitle && <Typography sx={{ fontSize: "0.85rem", color: "text.secondary", mt: 0.25 }}>{subtitle}</Typography>}
         </Box>
         {action}
     </Box>
@@ -99,38 +99,6 @@ export const StatusBadge = ({ tone = "default", children }) => (
         }}
     >
         {children}
-    </Box>
-);
-
-// Плитка статистики: подпись и крупное число; active — выбранный фильтр
-export const StatTile = ({ label, value, tone, active, onClick, sx }) => (
-    <Box
-        component={onClick ? "button" : "div"}
-        type={onClick ? "button" : undefined}
-        onClick={onClick}
-        sx={(theme) => ({
-            textAlign: "left",
-            font: "inherit",
-            color: "inherit",
-            minWidth: 0,
-            px: 1.75,
-            py: 1.25,
-            borderRadius: 2,
-            border: "1px solid",
-            borderColor: active ? theme.palette.primary.main : theme.palette.divider,
-            bgcolor: active ? alpha(theme.palette.primary.main, 0.06) : theme.palette.background.paper,
-            cursor: onClick ? "pointer" : "default",
-            transition: "border-color 120ms",
-            "&:hover": onClick ? { borderColor: theme.palette.primary.main } : undefined,
-            ...sx
-        })}
-    >
-        <Typography noWrap sx={{ fontSize: "0.7rem", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "text.secondary" }}>
-            {label}
-        </Typography>
-        <Typography sx={{ fontSize: "1.5rem", fontWeight: 700, lineHeight: 1.25, color: tone ? `${tone}.main` : "text.primary", ...NUMERIC_SX }}>
-            {value}
-        </Typography>
     </Box>
 );
 

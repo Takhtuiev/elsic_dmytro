@@ -1,15 +1,66 @@
 import React, { useMemo, useState } from "react";
 import {
-    Box, Button, InputAdornment, MenuItem, Paper, Table, TableBody, TableCell, TableContainer, TableHead,
+    Box, InputAdornment, MenuItem, Paper, Table, TableBody, TableCell, TableContainer, TableHead,
     TableRow, TextField, Tooltip, Typography
 } from "@mui/material";
+import { alpha } from "@mui/material/styles";
 import SearchIcon from "@mui/icons-material/Search";
-import PersonAddIcon from "@mui/icons-material/PersonAddAlt1Outlined";
 import GoogleIcon from "@mui/icons-material/Google";
 import KeyIcon from "@mui/icons-material/KeyOutlined";
 import { displayName, relativeTime } from "../../shared/auth/format";
 import { UserAvatar } from "../../shared/ui/panels";
-import { UserStatusBadge } from "./adminShared";
+import { ADMIN_ROLE, UserStatusBadge } from "./adminShared";
+
+// Быстрые фильтры по статусу — со счётчиками, в одну строку
+const FILTERS = [
+    { key: "all", label: "All", test: () => true },
+    { key: "active", label: "Active", test: (u) => u.isActive },
+    { key: "admins", label: "Admins", test: (u) => u.roles.includes(ADMIN_ROLE) },
+    { key: "noAccess", label: "No access", test: (u) => u.isActive && u.permissions.length === 0, tone: "warning" },
+    { key: "disabled", label: "Disabled", test: (u) => !u.isActive }
+];
+
+const FilterChip = ({ label, count, active, tone, onClick }) => (
+    <Box
+        component="button"
+        type="button"
+        onClick={onClick}
+        aria-pressed={active}
+        sx={(theme) => {
+            const accent = theme.palette.primary.main;
+            return {
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 0.75,
+                height: 30,
+                px: 1.25,
+                font: "inherit",
+                fontSize: "0.8rem",
+                fontWeight: active ? 600 : 500,
+                color: active ? accent : theme.palette.text.primary,
+                bgcolor: active ? alpha(accent, 0.08) : "transparent",
+                border: "1px solid",
+                borderColor: active ? accent : theme.palette.divider,
+                borderRadius: 99,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+                "&:hover": { borderColor: accent }
+            };
+        }}
+    >
+        {label}
+        <Box
+            component="span"
+            sx={{
+                fontVariantNumeric: "tabular-nums",
+                fontWeight: 700,
+                color: tone && count > 0 ? `${tone}.main` : "text.secondary"
+            }}
+        >
+            {count}
+        </Box>
+    </Box>
+);
 
 const headSx = {
     fontSize: "0.7rem",
@@ -23,9 +74,11 @@ const headSx = {
 const hideOnMobile = { display: { xs: "none", md: "table-cell" } };
 const hideOnPhone = { display: { xs: "none", sm: "table-cell" } };
 
-export default function UsersPanel({ users, roles, meId, filter, onAdd, onOpen }) {
+export default function UsersPanel({ users, roles, meId, onOpen }) {
     const [search, setSearch] = useState("");
     const [role, setRole] = useState("");
+    const [status, setStatus] = useState("all");
+    const filter = FILTERS.find((f) => f.key === status).test;
 
     const roleName = (key) => roles.find((r) => r.key === key)?.name || key;
 
@@ -40,24 +93,33 @@ export default function UsersPanel({ users, roles, meId, filter, onAdd, onOpen }
 
     return (
         <>
-            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mb: 1.5 }}>
+            <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, mb: 1.25 }}>
                 <TextField
                     size="small"
                     placeholder="Search name or email"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    sx={{ flex: "1 1 240px", maxWidth: 360 }}
+                    sx={{ flex: "1 1 160px", maxWidth: 300, "& .MuiInputBase-root": { height: 34 } }}
                     slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
                 />
-                <TextField select size="small" value={role} onChange={(e) => setRole(e.target.value)} sx={{ minWidth: 170 }}
+                <TextField select size="small" value={role} onChange={(e) => setRole(e.target.value)}
+                    sx={{ minWidth: 124, "& .MuiInputBase-root": { height: 34, fontSize: "0.875rem" } }}
                     slotProps={{ select: { displayEmpty: true } }}>
                     <MenuItem value="">All roles</MenuItem>
                     {roles.map((r) => <MenuItem key={r.key} value={r.key}>{r.name}</MenuItem>)}
                 </TextField>
-                <Box sx={{ flex: 1 }} />
-                <Button variant="contained" startIcon={<PersonAddIcon />} onClick={onAdd} sx={{ textTransform: "none" }}>
-                    Add user
-                </Button>
+                <Box sx={{ display: "flex", gap: 0.5, alignItems: "center", maxWidth: "100%", overflowX: "auto", scrollbarWidth: "none" }}>
+                    {FILTERS.map((f) => (
+                        <FilterChip
+                            key={f.key}
+                            label={f.label}
+                            count={users.filter(f.test).length}
+                            tone={f.tone}
+                            active={status === f.key}
+                            onClick={() => setStatus(f.key)}
+                        />
+                    ))}
+                </Box>
             </Box>
 
             <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: 2 }}>

@@ -270,7 +270,7 @@ export default function MyAccount() {
     if (!user) return <Navigate to="/sign-in?returnTo=%2Fmy_account" replace />;
 
     return (
-        <Box sx={{ maxWidth: 1040, mx: "auto", px: 2, py: { xs: 3, sm: 4 } }}>
+        <Box sx={{ maxWidth: 1040, mx: "auto", px: 2, py: { xs: 2, sm: 3 } }}>
             <PageHeader
                 title="Account"
                 subtitle="Your profile, sign-in methods and devices"

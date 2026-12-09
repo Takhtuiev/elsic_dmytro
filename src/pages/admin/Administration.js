@@ -2,21 +2,12 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Box, CircularProgress, Snackbar, Tab, Tabs } from "@mui/material";
 import { apiFetch } from "../../shared/auth/api";
 import { useAuth } from "../../shared/auth/AuthProvider";
-import { PageHeader, StatTile } from "../../shared/ui/panels";
-import { ADMIN_ROLE } from "./adminShared";
+import { PageHeader } from "../../shared/ui/panels";
 import UsersPanel from "./UsersPanel";
 import UserDrawer from "./UserDrawer";
-import AddUserDialog from "./AddUserDialog";
 import RolesPanel from "./RolesPanel";
 
-// Плитки статистики — они же быстрые фильтры таблицы пользователей
-const FILTERS = {
-    all: { label: "Users", test: () => true },
-    active: { label: "Active", test: (u) => u.isActive },
-    admins: { label: "Administrators", test: (u) => u.roles.includes(ADMIN_ROLE) },
-    noAccess: { label: "Without access", test: (u) => u.isActive && u.permissions.length === 0, tone: "warning" },
-    disabled: { label: "Disabled", test: (u) => !u.isActive }
-};
+const tabSx = { textTransform: "none", minHeight: 36, py: 0.75, px: 1.5, minWidth: 0 };
 
 export default function Administration() {
     const { user: me, hasPermission, refresh } = useAuth();
@@ -24,12 +15,10 @@ export default function Administration() {
     const canManageRoles = hasPermission("roles:manage");
 
     const [tab, setTab] = useState("users");
-    const [filter, setFilter] = useState("all");
     const [users, setUsers] = useState(null);
     const [roles, setRoles] = useState([]);
     const [permissions, setPermissions] = useState([]);
     const [openUserId, setOpenUserId] = useState(null);
-    const [adding, setAdding] = useState(false);
     const [message, setMessage] = useState(null);
 
     const notify = useCallback((text, severity = "success") => setMessage({ text, severity }), []);
@@ -85,15 +74,6 @@ export default function Administration() {
             setUsers((list) => list.filter((u) => u.id !== user.id));
             await loadRoles();
         }, `${user.email} deleted`),
-        create: async (form) => {
-            const { user } = await apiFetch("/admin/users", {
-                method: "POST",
-                body: { email: form.email, name: form.name, password: form.password || undefined, roles: form.roles }
-            });
-            setUsers((list) => [...list, user]);
-            await loadRoles();
-            notify(`${user.email} added`);
-        },
         createRole: async (form) => {
             await apiFetch("/admin/roles", {
                 method: "POST",
@@ -120,41 +100,18 @@ export default function Administration() {
     const openUser = users?.find((u) => u.id === openUserId) || null;
 
     return (
-        <Box sx={{ px: 2, py: { xs: 3, sm: 4 } }}>
-            <PageHeader title="Administration" subtitle="Users, roles and permissions" />
+        <Box sx={{ px: 2, py: { xs: 2, sm: 3 } }}>
+            <PageHeader title="Administration" />
 
-            {canManageUsers && users && (
-                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(2, 1fr)", sm: "repeat(3, 1fr)", md: "repeat(5, 1fr)" }, gap: 1.25, mb: 2.5 }}>
-                    {Object.entries(FILTERS).map(([key, f], index) => (
-                        <StatTile
-                            key={key}
-                            sx={index === 0 ? { gridColumn: { xs: "span 2", sm: "auto" } } : undefined}
-                            label={f.label}
-                            value={users.filter(f.test).length}
-                            tone={f.tone && users.some(f.test) ? f.tone : undefined}
-                            active={activeTab === "users" && filter === key}
-                            onClick={() => { setTab("users"); setFilter(key); }}
-                        />
-                    ))}
-                </Box>
-            )}
-
-            <Tabs value={activeTab} onChange={(e, value) => setTab(value)} sx={{ mb: 2, borderBottom: 1, borderColor: "divider", minHeight: 40 }}>
-                {canManageUsers && <Tab value="users" label="Users" sx={{ textTransform: "none", minHeight: 40 }} />}
-                <Tab value="roles" label="Roles & permissions" sx={{ textTransform: "none", minHeight: 40 }} />
+            <Tabs value={activeTab} onChange={(e, value) => setTab(value)} sx={{ mb: 1.5, borderBottom: 1, borderColor: "divider", minHeight: 36 }}>
+                {canManageUsers && <Tab value="users" label={`Users${users ? ` · ${users.length}` : ""}`} sx={tabSx} />}
+                <Tab value="roles" label={`Roles${roles.length ? ` · ${roles.length}` : ""}`} sx={tabSx} />
             </Tabs>
 
             {!users ? (
                 <Box sx={{ display: "flex", justifyContent: "center", py: 6 }}><CircularProgress size={26} /></Box>
             ) : activeTab === "users" ? (
-                <UsersPanel
-                    users={users}
-                    roles={roles}
-                    meId={me?.id}
-                    filter={FILTERS[filter].test}
-                    onAdd={() => setAdding(true)}
-                    onOpen={setOpenUserId}
-                />
+                <UsersPanel users={users} roles={roles} meId={me?.id} onOpen={setOpenUserId} />
             ) : (
                 <RolesPanel roles={roles} permissions={permissions} users={users} canManage={canManageRoles} actions={actions} />
             )}
@@ -168,7 +125,6 @@ export default function Administration() {
                     onClose={() => setOpenUserId(null)}
                 />
             )}
-            {adding && <AddUserDialog roles={roles} onClose={() => setAdding(false)} onCreate={actions.create} />}
 
             <Snackbar open={Boolean(message)} autoHideDuration={4000} onClose={() => setMessage(null)} anchorOrigin={{ vertical: "bottom", horizontal: "center" }}>
                 <Alert severity={message?.severity || "success"} onClose={() => setMessage(null)} variant="filled">{message?.text}</Alert>
