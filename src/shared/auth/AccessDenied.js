@@ -1,291 +1,149 @@
-import React from "react";
+import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Box, Button, CircularProgress, Paper, Typography, useTheme } from "@mui/material";
-import { useAuth } from "./AuthProvider";
-import ShieldAlertIcon from "@mui/icons-material/Security";
+import { Box, Button, Chip, Paper, Tooltip, Typography } from "@mui/material";
+import { alpha, keyframes } from "@mui/material/styles";
+import LockIcon from "@mui/icons-material/LockOutlined";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import ContentCopyIcon from "@mui/icons-material/ContentCopyOutlined";
+import { useAuth } from "./AuthProvider";
+import { permissionTitle } from "./format";
 
-function AccessDenied() {
+const pulse = keyframes`
+    0% { transform: scale(1); opacity: 0.6; }
+    70% { transform: scale(2.6); opacity: 0; }
+    100% { transform: scale(2.6); opacity: 0; }
+`;
+
+// Индикатор «ждём»: точка с расходящимся кругом
+const LiveDot = () => (
+    <Box component="span" sx={{ position: "relative", display: "inline-flex", width: 8, height: 8, flexShrink: 0 }}>
+        <Box component="span" sx={{ position: "absolute", inset: 0, borderRadius: "50%", bgcolor: "primary.main", animation: `${pulse} 1.8s ease-out infinite` }} />
+        <Box component="span" sx={{ position: "relative", width: 8, height: 8, borderRadius: "50%", bgcolor: "primary.main" }} />
+    </Box>
+);
+
+const InfoRow = ({ label, children }) => (
+    <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 2, py: 1, borderTop: "1px solid", borderColor: "divider", "&:first-of-type": { borderTop: 0 } }}>
+        <Typography sx={{ fontSize: "0.8rem", color: "text.secondary", flexShrink: 0 }}>{label}</Typography>
+        <Box sx={{ minWidth: 0, display: "flex", justifyContent: "flex-end", flexWrap: "wrap", gap: 0.5 }}>{children}</Box>
+    </Box>
+);
+
+// Нет прав на страницу. Protect передаёт permission/role; пока страница открыта,
+// права перепроверяются, и выданный доступ откроет её без перезагрузки
+export default function AccessDenied({ permission, role }) {
     const navigate = useNavigate();
-    const { isSignedIn } = useAuth();
-    const { palette } = useTheme();
-    const isDark = palette.mode === "dark";
+    const { user } = useAuth();
+    const [copied, setCopied] = useState(false);
 
-    const accentColor = isDark ? "#00f0ff" : "#0066cc";
-    const errorGlow = isDark
-        ? "rgba(255, 46, 99, 0.12)"
-        : "rgba(255, 46, 99, 0.03)";
+    const needed = permission ? permissionTitle(permission) : role ? `Role “${role}”` : "Access to this page";
+
+    const copyEmail = async () => {
+        try {
+            await navigator.clipboard.writeText(user.email);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+        } catch {
+            setCopied(false);
+        }
+    };
 
     return (
-        <Box
-            sx={{
-                minHeight: "40vh",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                px: 2,
-                py: 1,
-                position: "relative",
-                overflow: "visible",
-                bgcolor: isDark ? "#0a0d14" : "transparent",
-            }}
-        >
-            <Box
-                sx={{
-                    position: "absolute",
-                    inset: 0,
-                    opacity: isDark ? 0.04 : 0.02,
-                    backgroundImage:
-                        "linear-gradient(to right, #808080 1px, transparent 1px), linear-gradient(to bottom, #808080 1px, transparent 1px)",
-                    backgroundSize: "24px 24px",
-                    zIndex: 0,
-                    pointerEvents: "none",
-                }}
-            />
-
-            <Box
-                sx={{
-                    position: "absolute",
-                    width: 400,
-                    height: 400,
-                    background: isDark
-                        ? `radial-gradient(circle, rgba(0, 240, 255, 0.05) 0%, ${errorGlow} 40%, transparent 70%)`
-                        : "radial-gradient(circle, rgba(0, 102, 204, 0.03) 0%, rgba(255, 0, 0, 0.01) 50%, transparent 70%)",
-                    top: "50%",
-                    left: "50%",
-                    transform: "translate(-50%, -50%)",
-                    filter: "blur(25px)",
-                    zIndex: 0,
-                    pointerEvents: "none",
-                }}
-            />
-
-            <Paper
-                elevation={0}
-                sx={{
-                    width: "100%",
-                    maxWidth: 520,
-                    position: "relative",
-                    zIndex: 1,
-                    backdropFilter: "blur(12px)",
-                    bgcolor: isDark
-                        ? "rgba(18, 22, 33, 0.8)"
-                        : "rgba(255, 255, 255, 0.92)",
-                    border: "1px solid",
-                    borderColor: isDark
-                        ? "rgba(255, 255, 255, 0.07)"
-                        : "rgba(0, 0, 0, 0.08)",
-                    borderRadius: 2.5,
-                    overflow: "visible",
-                    boxShadow: isDark
-                        ? "0 25px 55px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.08)"
-                        : "0 18px 40px rgba(20,30,50,.06)",
-                }}
-            >
-                <Box
-                    sx={{
-                        position: "absolute",
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        height: 2,
-                        borderRadius: "10px 10px 0 0",
-                        background: `linear-gradient(90deg, transparent, ${
-                            isDark ? "#ff2e63" : palette.error.main
-                        }, transparent)`,
-                        boxShadow: isDark
-                            ? "0 0 14px rgba(255,46,99,.7)"
-                            : `0 0 12px ${palette.error.main}55`,
-                    }}
-                />
-
-                <Box sx={{ p: { xs: 2.75, sm: 3.5 }, textAlign: "center" }}>
+        <Box sx={{ display: "flex", justifyContent: "center", px: 2, py: { xs: 4, sm: 8 } }}>
+            <Paper variant="outlined" sx={{ width: "100%", maxWidth: 460, borderRadius: 3, overflow: "hidden" }}>
+                <Box sx={{ px: { xs: 2.5, sm: 3.5 }, pt: { xs: 3, sm: 4 }, pb: 2.5, textAlign: "center" }}>
                     <Box
-                        sx={{
-                            width: 68,
-                            height: 68,
+                        sx={(theme) => ({
+                            width: 56,
+                            height: 56,
                             mx: "auto",
-                            mb: 1.75,
+                            mb: 2,
+                            borderRadius: "50%",
                             display: "flex",
                             alignItems: "center",
                             justifyContent: "center",
-                            borderRadius: "20px",
-                            bgcolor: isDark
-                                ? "rgba(255,46,99,.06)"
-                                : "rgba(244,67,54,.04)",
-                            border: "1px solid",
-                            borderColor: isDark
-                                ? "rgba(255,46,99,.22)"
-                                : "rgba(244,67,54,.18)",
-                            boxShadow: isDark
-                                ? "0 6px 20px rgba(255,46,99,.12), inset 0 0 12px rgba(255,46,99,.08)"
-                                : "0 6px 18px rgba(244,67,54,.08)",
-                            color: isDark ? "#ff2e63" : "error.main",
-                            transform: "rotate(-4deg)",
-                        }}
+                            color: theme.palette.warning.main,
+                            bgcolor: alpha(theme.palette.warning.main, theme.palette.mode === "dark" ? 0.16 : 0.1),
+                            boxShadow: `0 0 0 8px ${alpha(theme.palette.warning.main, theme.palette.mode === "dark" ? 0.06 : 0.05)}`
+                        })}
                     >
-                        <ShieldAlertIcon sx={{ fontSize: 36 }} />
+                        <LockIcon />
                     </Box>
-
-                    <Typography
-                        component="div"
-                        sx={{
-                            fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
-                            fontSize: 10,
-                            fontWeight: 700,
-                            color: isDark ? accentColor : "primary.main",
-                            textTransform: "uppercase",
-                            letterSpacing: 1.8,
-                            mb: 1,
-                        }}
-                    >
-                        [ system_security_alert ]
+                    <Typography component="h1" sx={{ fontSize: "1.35rem", fontWeight: 700, letterSpacing: "-0.01em", mb: 0.75 }}>
+                        {user ? "You don’t have access yet" : "Access denied"}
                     </Typography>
-
-                    <Typography
-                        component="h1"
-                        sx={{
-                            fontSize: { xs: "1.55rem", sm: "1.85rem" },
-                            fontWeight: 800,
-                            letterSpacing: "-.025em",
-                            lineHeight: 1.2,
-                            mb: 1,
-                        }}
-                    >
-                        Access Denied
+                    <Typography sx={{ fontSize: "0.9rem", color: "text.secondary", lineHeight: 1.55, maxWidth: 360, mx: "auto" }}>
+                        This page requires <Box component="strong" sx={{ color: "text.primary", fontWeight: 600 }}>{needed}</Box>.
+                        {" "}Ask an administrator to assign you a role that includes it.
                     </Typography>
+                </Box>
 
-                    <Typography
-                        variant="body2"
-                        color="text.secondary"
-                        sx={{
-                            maxWidth: 420,
-                            mx: "auto",
-                            lineHeight: 1.5,
-                            mb: 2.25,
-                            fontSize: ".875rem",
-                        }}
-                    >
-                        Your current session does not possess the required
-                        security clearance to access this resource. Please
-                        verify your credentials or contact an administrator.
-                    </Typography>
-
-                    {isSignedIn && (
-                        <Box
-                            sx={{
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                gap: 1,
-                                mb: 2.25,
-                                fontSize: ".8rem",
-                                color: "text.secondary",
-                            }}
-                        >
-                            <CircularProgress size={12} thickness={5} />
-                            This page opens automatically once access is granted.
+                {user && (
+                    <Box sx={{ px: { xs: 2.5, sm: 3.5 }, pb: 2.5 }}>
+                        <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2, px: 1.75, py: 0.5 }}>
+                            <InfoRow label="Signed in as">
+                                <Typography noWrap sx={{ fontSize: "0.85rem", fontWeight: 500 }}>{user.email}</Typography>
+                                <Tooltip title={copied ? "Copied" : "Copy email for the administrator"}>
+                                    <Box
+                                        component="button"
+                                        type="button"
+                                        onClick={copyEmail}
+                                        aria-label="Copy email"
+                                        sx={{
+                                            display: "inline-flex", p: 0.25, border: 0, bgcolor: "transparent", cursor: "pointer",
+                                            color: copied ? "success.main" : "text.secondary", "&:hover": { color: "primary.main" }
+                                        }}
+                                    >
+                                        <ContentCopyIcon sx={{ fontSize: 16 }} />
+                                    </Box>
+                                </Tooltip>
+                            </InfoRow>
+                            <InfoRow label="Your roles">
+                                {user.roles.length
+                                    ? user.roles.map((r) => <Chip key={r} label={r} size="small" variant="outlined" sx={{ height: 22 }} />)
+                                    : <Typography sx={{ fontSize: "0.85rem", color: "text.secondary" }}>none</Typography>}
+                            </InfoRow>
                         </Box>
-                    )}
+                    </Box>
+                )}
 
+                {user && (
                     <Box
-                        sx={{
-                            bgcolor: isDark
-                                ? "rgba(0,0,0,.25)"
-                                : "rgba(0,0,0,.02)",
-                            border: "1px solid",
-                            borderColor: isDark
-                                ? "rgba(255,255,255,.04)"
-                                : "rgba(0,0,0,.05)",
-                            borderRadius: 1.5,
-                            p: 1.25,
-                            mb: 2.5,
-                            textAlign: "left",
-                            fontFamily: "monospace",
-                            fontSize: 11,
-                            color: "text.secondary",
-                        }}
+                        role="status"
+                        sx={(theme) => ({
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 1.25,
+                            px: { xs: 2.5, sm: 3.5 },
+                            py: 1.25,
+                            bgcolor: alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.1 : 0.05),
+                            borderTop: "1px solid",
+                            borderBottom: "1px solid",
+                            borderColor: "divider"
+                        })}
                     >
-                        <Box
-                            sx={{
-                                display: "flex",
-                                justifyContent: "space-between",
-                                gap: 2,
-                                mb: 0.5,
-                            }}
-                        >
-                            <span
-                                style={{
-                                    color: isDark ? "#ff9f43" : "#d35400",
-                                }}
-                            >
-                                Exception:
-                            </span>
-                            <span>HTTP_403_FORBIDDEN</span>
-                        </Box>
-
-                        <Box
-                            sx={{
-                                display: "flex",
-                                justifyContent: "space-between",
-                                gap: 2,
-                            }}
-                        >
-                            <span>Endpoint:</span>
-                            <span
-                                style={{
-                                    opacity: 0.7,
-                                    overflow: "hidden",
-                                    textOverflow: "ellipsis",
-                                    maxWidth: 240,
-                                    whiteSpace: "nowrap",
-                                }}
-                            >
-                                {window.location.pathname}
-                            </span>
-                        </Box>
+                        <LiveDot />
+                        <Typography sx={{ fontSize: "0.82rem", color: "text.secondary" }}>
+                            Waiting for access — the page opens automatically.
+                        </Typography>
                     </Box>
+                )}
 
+                <Box sx={{ display: "flex", gap: 1, justifyContent: "center", flexWrap: "wrap", px: { xs: 2.5, sm: 3.5 }, py: 2 }}>
                     <Button
-                        variant="contained"
-                        startIcon={<ArrowBackIcon sx={{ fontSize: 18 }} />}
-                        onClick={() => navigate(-1)}
-                        sx={{
-                            textTransform: "none",
-                            fontWeight: 700,
-                            fontSize: ".9rem",
-                            px: 3,
-                            py: 0.9,
-                            borderRadius: 1.5,
-                            bgcolor: isDark
-                                ? "rgba(255,255,255,.08)"
-                                : "text.primary",
-                            color: isDark ? "#fff" : "background.paper",
-                            border: isDark
-                                ? "1px solid rgba(255,255,255,.1)"
-                                : "none",
-                            boxShadow: isDark
-                                ? "0 7px 20px rgba(0,0,0,.3)"
-                                : "0 7px 18px rgba(0,0,0,.12)",
-                            transition: "all .2s ease-in-out",
-                            "&:hover": {
-                                bgcolor: isDark
-                                    ? "rgba(255,255,255,.15)"
-                                    : "rgba(0,0,0,.8)",
-                                boxShadow: "none",
-                                transform: "translateY(-1px)",
-                            },
-                            "&:active": {
-                                transform: "translateY(1px)",
-                            },
-                        }}
+                        startIcon={<ArrowBackIcon />}
+                        onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/"))}
+                        sx={{ textTransform: "none" }}
                     >
-                        Go Back
+                        Go back
                     </Button>
+                    {user && (
+                        <Button variant="outlined" onClick={() => navigate("/my_account")} sx={{ textTransform: "none" }}>
+                            My account
+                        </Button>
+                    )}
                 </Box>
             </Paper>
         </Box>
     );
 }
-
-export default AccessDenied;

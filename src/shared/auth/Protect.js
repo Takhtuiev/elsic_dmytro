@@ -1,4 +1,4 @@
-import React from "react";
+import React, { cloneElement, isValidElement } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { Box, CircularProgress } from "@mui/material";
 import { useAccessWatch, useAuth } from "./AuthProvider";
@@ -23,6 +23,11 @@ export default function Protect({ permission, role, fallback = null, children })
         const returnTo = `${location.pathname}${location.search}`;
         return <Navigate to={`/sign-in?returnTo=${encodeURIComponent(returnTo)}`} replace />;
     }
-    if (denied) return fallback;
+    // fallback узнаёт, какого права не хватает (если не задано явно)
+    if (denied) {
+        return isValidElement(fallback) && typeof fallback.type !== "string"
+            ? cloneElement(fallback, { permission: fallback.props.permission ?? permission, role: fallback.props.role ?? role })
+            : fallback;
+    }
     return children;
 }
