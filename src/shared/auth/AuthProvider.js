@@ -7,9 +7,16 @@ import { apiFetch } from "./api";
 const AuthContext = createContext(null);
 
 // Права меняются на сервере (администратор выдал роль) — интерфейс узнаёт об этом:
-// при возврате на вкладку (не чаще FOCUS_REFRESH_MS) и, пока доступа нет, каждые ACCESS_POLL_MS
+// при возврате на вкладку (не чаще FOCUS_REFRESH_MS) и, пока доступа нет, по расписанию
+// ACCESS_POLL_STEPS: сразу после отказа администратор обычно и выдаёт доступ — проверки частые,
+// дальше всё реже. Вкладка в фоне не опрашивает, возврат на неё проверяет сразу.
 const FOCUS_REFRESH_MS = 2_000;
-const ACCESS_POLL_MS = 5_000;
+const ACCESS_POLL_STEPS = [
+    { untilMs: 2 * 60_000, everyMs: 3_000 },
+    { untilMs: 10 * 60_000, everyMs: 10_000 },
+    { untilMs: Infinity, everyMs: 30_000 }
+];
+const pollInterval = (elapsedMs) => ACCESS_POLL_STEPS.find((step) => elapsedMs < step.untilMs).everyMs;
 
 const sameUser = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -112,10 +119,16 @@ export function useAccessWatch(active) {
     const { refresh } = useAuth();
     useEffect(() => {
         if (!active) return undefined;
-        const timer = setInterval(() => {
-            if (document.visibilityState === "visible") refresh();
-        }, ACCESS_POLL_MS);
-        return () => clearInterval(timer);
+        const startedAt = Date.now();
+        let timer;
+        const schedule = () => {
+            timer = setTimeout(() => {
+                if (document.visibilityState === "visible") refresh();
+                schedule();
+            }, pollInterval(Date.now() - startedAt));
+        };
+        schedule();
+        return () => clearTimeout(timer);
     }, [active, refresh]);
 }
 
