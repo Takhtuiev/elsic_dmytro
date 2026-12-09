@@ -21,7 +21,8 @@ import {
     buildHeaterDynamicsChart,
     buildSpatialCharts,
     processTemperatureAxis,
-    withBendZoneOverlay
+    withBendZoneOverlay,
+    withDeformationZoneOverlay
 } from "../charts/chartBuilders";
 
 const CHART_HEIGHT = 160;
@@ -536,6 +537,16 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
         [spatialCharts, requiredZoneWidth, themeColors]
     );
 
+    // Сечение: границы зоны деформации
+    const contoursChart = useMemo(
+        () => spatialCharts?.contours2D && withDeformationZoneOverlay(spatialCharts.contours2D, {
+            width: requiredZoneWidth,
+            label: governingBend && (profile?.bends?.length ?? 0) > 1 ? `Deformation zone B${governingBend.index + 1}` : "Deformation zone",
+            colors: themeColors
+        }),
+        [spatialCharts, requiredZoneWidth, governingBend, profile?.bends?.length, themeColors]
+    );
+
     const status = result2D?.status;
     const heatingDeltaT = rawData?.heatingDeltaT;
     const pauseDeltaT = rawData?.pauseDeltaT;
@@ -551,7 +562,7 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
 
     const charts = [
         showVerticalSlice && spatialCharts?.verticalSlice && { key: "slice", title: "Temperature through thickness", chart: spatialCharts.verticalSlice },
-        showContours2D && spatialCharts?.contours2D && { key: "contours", title: "Cross-section isotherms", chart: spatialCharts.contours2D },
+        showContours2D && contoursChart && { key: "contours", title: "Cross-section isotherms", chart: contoursChart },
         showHeaterDynamics && heaterDynamicsChart && { key: "heaters", title: "Heater temperatures", chart: heaterDynamicsChart },
         showTimeDynamics && timeDynamicsChart && { key: "time", title: "Temperature vs. time", chart: timeDynamicsChart },
         showHorizontalWidth && widthChart && { key: "width", title: "Temperature across width", chart: widthChart }

@@ -117,6 +117,51 @@ export const withBendZoneOverlay = (chart, { halfWidth, requiredWidth, colors })
     };
 };
 
+/**
+ * Зона деформации на «Cross-section isotherms»: материал, который уходит в гиб.
+ * В плоской заготовке это полоса ширины W = θ·(r + K·t) по нейтральному слою (плоские сечения
+ * остаются плоскими — границы вертикальные по всей толщине). Границы — пунктиром поверх изотерм
+ * со значением ±W/2 на оси, ширина — в легенде. Если зона шире видимой части сечения, ось
+ * расширяется, чтобы границы были видны.
+ */
+export const withDeformationZoneOverlay = (chart, { width, label = "Deformation zone", colors }) => {
+    if (!chart?.axes?.x || !(Number.isFinite(width) && width > 0)) return chart;
+    const half = width / 2;
+    const color = colors.textPrimary;
+    const DASH = "6 3";
+    const lines = [-half, half].map((value) => ({ value, color, lineWidth: 1.2, dashArray: DASH, opacity: 0.9, priority: 30 }));
+    const zoneLegend = { label: `${label} ${fmtMm(width)}mm`, color, opacity: 0, stroke: color, dashArray: DASH };
+    const MARGIN = 1.1;   // запас за границей зоны, если её не видно
+
+    const applyAxes = (axes) => {
+        if (!axes?.x) return axes;
+        const x = axes.x;
+        const needed = half * MARGIN;
+        return {
+            ...axes,
+            x: {
+                ...x,
+                min: Number.isFinite(x.min) ? Math.min(x.min, -needed) : x.min,
+                max: Number.isFinite(x.max) ? Math.max(x.max, needed) : x.max,
+                lines: [...(x.lines || []), ...lines]
+            }
+        };
+    };
+
+    return {
+        ...chart,
+        axes: applyAxes(chart.axes),
+        legend: [...(chart.legend || []), zoneLegend],
+        ...(Array.isArray(chart.views)
+            ? { views: chart.views.map((v) => ({
+                ...v,
+                ...(v.axes ? { axes: applyAxes(v.axes) } : {}),
+                ...(v.legend ? { legend: [...v.legend, zoneLegend] } : {})
+            })) }
+            : {})
+    };
+};
+
 const getContoursHalfWidth = (width, contourGraphsRaw) => {
     // Без промежуточных массивов и Math.max(...): на больших контурах это переполняет стек
     let maxAbsX = -Infinity;
