@@ -20,9 +20,9 @@ import Protect from "../shared/auth/Protect";
 
 import Biegeberechnung from "../features/bending/Biegeberechnung";
 
-import MyAccount from "../pages/MyAccount";
+import MyAccount from "../pages/account/MyAccount";
 import AccessDenied from "../shared/auth/AccessDenied";
-import Administration from "../pages/Administration";
+import Administration from "../pages/admin/Administration";
 import SignIn from "../pages/SignIn";
 import Datenschutz from "../pages/Datenschutz";
 import HeatingMethodologyPage from "../features/bending/docs/HeatingMethodologyPage";
