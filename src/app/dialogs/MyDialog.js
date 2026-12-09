@@ -20,7 +20,8 @@ export default function MyDialog({
     renderContent,
     onApply,
     onClose,
-    saveDisabled = false
+    saveDisabled = false,
+    applyLabel = "Save"
 }) {
     const theme = useTheme();
     const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
@@ -215,7 +216,7 @@ export default function MyDialog({
                         flex: isMobile ? 1 : "none"
                     }}
                 >
-                    Save
+                    {applyLabel}
                 </Button>
             </DialogActions>
         </Dialog>

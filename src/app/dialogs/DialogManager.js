@@ -15,6 +15,7 @@ import MaterialEditContent from "../../features/bending/settings/MaterialEditCon
 import MachineContent from "../../features/bending/settings/MachineContent";
 import SimulationContent from "../../features/bending/settings/SimulationContent";
 import MachineEditContent from "../../features/bending/settings/MachineEditContent";
+import PartsContent from "../../features/bending/settings/PartsContent";
 
 const dialogContent = {
     material: MaterialContent,
@@ -24,6 +25,16 @@ const dialogContent = {
     "machine-edit": MachineEditContent,
     "machine-new": MachineEditContent,
     simulation: SimulationContent,
+    parts: PartsContent,
+};
+
+// Подпись основной кнопки: справочник — выбор для расчёта, правка — запись в базу,
+// параметры симуляции — применение к расчёту, список деталей — открыть деталь
+const applyLabels = {
+    material: "Select",
+    machine: "Select",
+    simulation: "Apply",
+    parts: "Open"
 };
 
 export default function DialogManager() {
@@ -127,6 +138,7 @@ export default function DialogManager() {
             onChange={value => dispatch(updateDialogDraft(value))}
             onClose={() => dispatch(closeDialog())}
             onApply={value => dispatch(closeDialog({ value }))}
+            applyLabel={applyLabels[dialog.dialogType] ?? "Save"}
             renderContent={({ value, onChange }) => (
                 <Content
                     {...dialog.data}

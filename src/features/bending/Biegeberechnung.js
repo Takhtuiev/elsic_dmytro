@@ -36,6 +36,8 @@ import { getShelfVector, getPreferredSide, calculateBendView } from "./geometry/
 import { setProfile } from "./bendingSlice";
 import { openDialog, selectLastReturnedData, clearDialogDataReturned } from "../../app/store/dialogSlice";
 import { loadCatalog, useCatalog } from "./data/catalog";
+import PartBar from "./editor/PartBar";
+import { validateProfile } from "./geometry/profileValidation";
 import { BayesianLogDialog } from "./optimizer/BayesianLogDialog";
 import { ACCURACY_MODES } from "./simulation/heating2DModel";
 
@@ -45,6 +47,8 @@ const THICKNESS_PRESETS = [2, 3, 4, 5, 6, 8, 10];
 // Новый расчёт: первый материал и первый станок справочника (порядок задаётся в базе)
 const createInitialState = (material, machine) => ({
     name: "Detail-4301",
+    // Деталь из базы, из которой открыт расчёт: { id, version }; null — ещё не сохранена
+    part: null,
 
     material,
     machine,
@@ -317,8 +321,27 @@ function BendingWorkspace({ initialState }) {
         if (value !== undefined && ["material", "machine", "simulation"].includes(dialogType)) {
             setState((prev) => ({ ...prev, [dialogType]: value }));
         }
+        // Открыть сохранённую деталь: геометрия и материал (если он ещё есть в справочнике); вид — сначала
+        if (dialogType === "parts" && value?.id) {
+            const partMaterial = value.materialId ? catalog.materials.find((m) => m.id === value.materialId) : null;
+            savedView.current = { rotation: 0, mirrored: false };
+            setState((prev) => ({
+                ...prev,
+                name: value.name,
+                part: { id: value.id, version: value.version },
+                material: partMaterial || prev.material,
+                geometry: {
+                    thickness: value.thickness,
+                    width: value.width,
+                    shelves: value.shelves.map((s) => ({ ...s })),
+                    bends: value.bends.map((b) => ({ ...b }))
+                },
+                view: createInitialState().view
+            }));
+            setVerticalShelfIndex(null);
+        }
         dispatch(clearDialogDataReturned());
-    }, [lastReturnedData, dispatch]);
+    }, [lastReturnedData, dispatch, catalog.materials]);
 
     const { material, machine, geometry, simulation, view } = state;
     const { thickness, width, shelves, bends } = geometry;
@@ -497,6 +520,25 @@ function BendingWorkspace({ initialState }) {
 
     const blankLength = useMemo(() => calculateBlankLength(geometryProfile), [geometryProfile]);
 
+    // Детали: список сохранённых, новая, сохранение
+    const savedPart = state.part?.id ? catalog.parts.find((p) => p.id === state.part.id) ?? null : null;
+    const openPartsDialog = useCallback(() => {
+        dispatch(openDialog({ id: "parts", dialogType: "parts", title: "Parts", data: { value: savedPart } }));
+    }, [dispatch, savedPart]);
+    const startNewPart = useCallback(() => {
+        const fresh = createInitialState();
+        savedView.current = { rotation: 0, mirrored: false };
+        setState((prev) => ({ ...prev, name: "New part", part: null, geometry: fresh.geometry, view: fresh.view }));
+        setVerticalShelfIndex(null);
+    }, []);
+    const handlePartSaved = useCallback((item) => {
+        setState((prev) => ({ ...prev, name: item.name, part: { id: item.id, version: item.version } }));
+    }, []);
+    const partInvalidReason = useMemo(() => {
+        if (!(Number(geometry.width) > 0)) return "Part width must be greater than 0 mm";
+        return validateProfile(geometry);
+    }, [geometry]);
+
     const openMaterialDialog = useCallback(() => {
         dispatch(openDialog({ id: "material", dialogType: "material", title: "Material", data: { value: material } }));
     }, [dispatch, material]);
@@ -570,23 +612,18 @@ function BendingWorkspace({ initialState }) {
                     pb: 1.5
                 }}
             >
-                {/* Деталь: имя и краткая сводка */}
+                {/* Деталь: имя, открыть сохранённую, новая, сохранить в базу */}
                 <Box sx={{ px: 1.5, pt: 1.5 }}>
-                    <TextField
-                        label="Part name"
-                        size="small"
-                        fullWidth
-                        value={state.name ?? ""}
-                        onChange={(e) => {
-                            const name = e.target.value;
-                            setState((prev) => ({ ...prev, name }));
-                        }}
-                        slotProps={{ htmlInput: { style: { fontWeight: 600 } } }}
+                    <PartBar
+                        state={state}
+                        savedPart={savedPart}
+                        invalidReason={partInvalidReason}
+                        summary={`${shelves.length} legs · ${bends.length} bends${Number.isFinite(blankLength) ? ` · blank ${blankLength.toFixed(2)} mm` : ""}`}
+                        onNameChange={(name) => setState((prev) => ({ ...prev, name }))}
+                        onOpen={openPartsDialog}
+                        onNew={startNewPart}
+                        onSaved={handlePartSaved}
                     />
-                    <Typography sx={{ ...NUMERIC_SX, fontSize: "0.72rem", color: "text.secondary", mt: 0.5, px: 0.25 }}>
-                        {shelves.length} legs · {bends.length} bends
-                        {Number.isFinite(blankLength) ? ` · blank ${blankLength.toFixed(2)} mm` : ""}
-                    </Typography>
                 </Box>
 
                 {/* Станок, материал, лист — от них зависит всё остальное */}

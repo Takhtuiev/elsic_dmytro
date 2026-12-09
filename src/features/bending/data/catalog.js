@@ -1,11 +1,11 @@
-// Справочники материалов и станков с сервера (/api/catalog). Одно общее хранилище на приложение:
+// Справочники материалов и станков и общий список деталей с сервера (/api/catalog). Одно общее хранилище на приложение:
 // его читают страница расчёта и окна справочников (они рисуются вне страницы, в DialogManager).
 // Элемент для модели — плоский объект { id, version, name, ...параметры }: как раньше в parameters.js,
 // плюс id и version записи в базе.
 import { useEffect, useSyncExternalStore } from "react";
 import { apiFetch } from "../../../shared/auth/api";
 
-const EMPTY = { status: "idle", materials: [], machines: [], canManage: false, error: null };
+const EMPTY = { status: "idle", materials: [], machines: [], parts: [], canManage: false, error: null };
 let state = EMPTY;
 const listeners = new Set();
 let pending = null;
@@ -20,11 +20,17 @@ const subscribe = (listener) => {
 };
 const getSnapshot = () => state;
 
-const KIND_LIST = { material: "materials", machine: "machines" };
+const KIND_LIST = { material: "materials", machine: "machines", part: "parts" };
 
-// Запись базы → объект модели и обратно
-const toModel = (item) => ({ id: item.id, version: item.version, name: item.name, ...item.data });
-const toPayload = ({ id, version, name, ...data }) => ({ name, data, version });
+// Запись базы → объект модели и обратно. У детали ещё права и автор (только для показа)
+const toModel = (item) => ({
+    id: item.id,
+    version: item.version,
+    name: item.name,
+    ...item.data,
+    ...(item.kind === "part" && { canEdit: item.canEdit, isMine: item.isMine, createdBy: item.createdBy, updatedAt: item.updatedAt })
+});
+const toPayload = ({ id, version, name, canEdit, isMine, createdBy, updatedAt, ...data }) => ({ name, data, version });
 
 export function loadCatalog({ force = false } = {}) {
     if (pending) return pending;
@@ -37,6 +43,7 @@ export function loadCatalog({ force = false } = {}) {
                 error: null,
                 materials: r.materials.map(toModel),
                 machines: r.machines.map(toModel),
+                parts: (r.parts || []).map(toModel),
                 canManage: Boolean(r.canManage)
             });
             return state;
@@ -54,7 +61,10 @@ const replaceItem = (kind, item) => {
     const key = KIND_LIST[kind];
     const list = state[key];
     const exists = list.some((x) => x.id === item.id);
-    setState({ [key]: exists ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item] });
+    const next = exists ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item];
+    // Детали — по имени, как отдаёт сервер; справочники — в своём порядке
+    if (kind === "part") next.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+    setState({ [key]: next });
     return item;
 };
 
