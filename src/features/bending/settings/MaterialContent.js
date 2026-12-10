@@ -65,7 +65,7 @@ export default function MaterialContent({ value, onChange }) {
             onSelect={select}
             getKey={getKey}
             getLabel={(e) => e.item?.name || e.key}
-            empty="Select a material from the list"
+            empty="Choose a material in the list"
         >
             {value?.name && (
                 <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>

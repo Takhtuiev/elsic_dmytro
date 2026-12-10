@@ -8,6 +8,7 @@ import { selectCurrentDialog } from "../../../app/store/dialogSlice";
 import { deleteCatalogItem, loadCatalog, useCatalog } from "../data/catalog";
 import { LibraryLayout, PropertyTable, useListKeyboardNav } from "./settingsKit";
 import { relativeTime } from "../../../shared/auth/format";
+import PartSketch from "./PartSketch";
 
 const CONFIRM_MS = 4000;
 const SIDE = { left: "L", right: "R" };
@@ -81,7 +82,7 @@ export default function PartsContent({ value, onChange }) {
                 onSelect={select}
                 getKey={getKey}
                 getLabel={(e) => e.item.name}
-                empty={catalog.parts.length ? "Select a part from the list" : "No saved parts yet. Use Save next to the part name."}
+                empty={catalog.parts.length ? "Choose a part in the list" : "No saved parts yet. Use Save next to the part name."}
             >
                 {selected && (
                     <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
@@ -102,6 +103,7 @@ export default function PartsContent({ value, onChange }) {
                             )}
                         </Box>
                         {error && <Alert severity="error" onClose={() => setError(null)} sx={{ py: 0 }}>{error}</Alert>}
+                        <PartSketch part={selected} />
                         <PropertyTable
                             title="Part"
                             rows={[

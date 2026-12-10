@@ -92,7 +92,7 @@ export default function MachineContent({ value = {}, onChange }) {
             onSelect={select}
             getKey={getKey}
             getLabel={(e) => e.item?.name || e.key}
-            empty="Select a machine from the list"
+            empty="Choose a machine in the list"
         >
             {value?.name && (
                 <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
