@@ -82,6 +82,7 @@ export default function PartsContent({ value, onChange }) {
                 onSelect={select}
                 getKey={getKey}
                 getLabel={(e) => e.item.name}
+                getIcon={(e) => <PartSketch part={e.item} compact width={36} height={22} />}
                 empty={catalog.parts.length ? "Choose a part in the list" : "No saved parts yet. Use Save next to the part name."}
             >
                 {selected && (
@@ -109,10 +110,14 @@ export default function PartsContent({ value, onChange }) {
                             rows={[
                                 { key: "thickness", label: "Thickness", unit: "mm", value: selected.thickness },
                                 { key: "width", label: "Part width", unit: "mm", value: selected.width },
-                                { key: "legs", label: "Legs / bends", value: `${selected.shelves.length} / ${selected.bends.length}` },
-                                { key: "material", label: "Material", value: material?.name ?? (selected.materialId ? "deleted" : "—") }
                             ]}
                         />
+                        <Box>
+                            <Typography sx={{ fontSize: "0.74rem", fontWeight: 700, color: "primary.main", mb: 0.25 }}>Material</Typography>
+                            <Typography sx={{ fontSize: "0.8rem", fontWeight: 600, overflowWrap: "anywhere" }}>
+                                {material?.name ?? (selected.materialId ? "deleted from the library" : "—")}
+                            </Typography>
+                        </Box>
                         <Box>
                             <Typography sx={{ fontSize: "0.74rem", fontWeight: 700, color: "primary.main", mb: 0.5 }}>Profile</Typography>
                             <Typography sx={{ fontFamily: "monospace", fontSize: "0.78rem", wordBreak: "break-word" }}>{profileText}</Typography>

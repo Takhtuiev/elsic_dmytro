@@ -324,7 +324,8 @@ function BendingWorkspace({ initialState }) {
         // Открыть сохранённую деталь: геометрия и материал (если он ещё есть в справочнике); вид — сначала
         if (dialogType === "parts" && value?.id) {
             const partMaterial = value.materialId ? catalog.materials.find((m) => m.id === value.materialId) : null;
-            savedView.current = { rotation: 0, mirrored: false };
+            const orientation = { rotation: Number(value.rotation) || 0, mirrored: Boolean(value.mirrored) };
+            savedView.current = orientation;
             setState((prev) => ({
                 ...prev,
                 name: value.name,
@@ -336,7 +337,7 @@ function BendingWorkspace({ initialState }) {
                     shelves: value.shelves.map((s) => ({ ...s })),
                     bends: value.bends.map((b) => ({ ...b }))
                 },
-                view: createInitialState().view
+                view: { ...createInitialState().view, ...orientation }
             }));
             setVerticalShelfIndex(null);
         }
@@ -532,6 +533,13 @@ function BendingWorkspace({ initialState }) {
     const handlePartSaved = useCallback((item) => {
         setState((prev) => ({ ...prev, name: item.name, part: { id: item.id, version: item.version } }));
     }, []);
+    // Ориентация детали — общего вида: при открытом виде гиба он временный, берётся вид до него
+    const partOrientation = useMemo(
+        () => (view.bendIndex >= 0
+            ? { rotation: savedView.current.rotation, mirrored: savedView.current.mirrored }
+            : { rotation: view.rotation, mirrored: view.mirrored }),
+        [view.bendIndex, view.rotation, view.mirrored]
+    );
     const partInvalidReason = useMemo(() => {
         if (!(Number(geometry.width) > 0)) return "Part width must be greater than 0 mm";
         return validateProfile(geometry);
@@ -614,6 +622,7 @@ function BendingWorkspace({ initialState }) {
                 <Box sx={{ px: 1.5, pt: 1.5 }}>
                     <PartBar
                         state={state}
+                        orientation={partOrientation}
                         savedPart={savedPart}
                         invalidReason={partInvalidReason}
                         onNameChange={(name) => setState((prev) => ({ ...prev, name }))}

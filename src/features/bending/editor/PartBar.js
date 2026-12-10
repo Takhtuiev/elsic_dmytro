@@ -9,14 +9,17 @@ import SaveIcon from "@mui/icons-material/SaveOutlined";
 import NoteAddIcon from "@mui/icons-material/NoteAddOutlined";
 import { createCatalogItem, saveCatalogItem, useCatalog } from "../data/catalog";
 
-// Содержимое детали для сохранения и сравнения: числа — числами, без служебных полей
-export const partContent = ({ name, geometry, material }) => ({
+// Содержимое детали для сохранения и сравнения: числа — числами, без служебных полей.
+// orientation — ориентация общего вида на экране { rotation (°), mirrored }
+export const partContent = ({ name, geometry, material, orientation }) => ({
     name: (name ?? "").trim(),
     thickness: Number(geometry.thickness),
     width: Number(geometry.width),
     shelves: geometry.shelves.map((s) => ({ length: Number(s.length), side: s.side })),
     bends: geometry.bends.map((b) => ({ angle: Number(b.angle), direction: b.direction })),
-    materialId: material?.id ?? null
+    materialId: material?.id ?? null,
+    rotation: Number(orientation?.rotation) || 0,
+    mirrored: Boolean(orientation?.mirrored)
 });
 
 const sameContent = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -31,17 +34,18 @@ const copyName = (name, taken) => {
     }
 };
 
-export default function PartBar({ state, savedPart, invalidReason, onNameChange, onOpen, onNewFromCurrent, onSaved }) {
+export default function PartBar({ state, orientation, savedPart, invalidReason, onNameChange, onOpen, onNewFromCurrent, onSaved }) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(null);
     const nameInput = useRef(null);
     const { parts } = useCatalog({ autoload: false });
 
-    const content = useMemo(() => partContent(state), [state]);
+    const content = useMemo(() => partContent({ ...state, orientation }), [state, orientation]);
     const savedContent = useMemo(() => savedPart && partContent({
         name: savedPart.name,
         geometry: savedPart,
-        material: savedPart.materialId ? { id: savedPart.materialId } : null
+        material: savedPart.materialId ? { id: savedPart.materialId } : null,
+        orientation: savedPart
     }), [savedPart]);
     const dirty = !savedPart || !sameContent(content, savedContent);
     const canOverwrite = Boolean(savedPart?.canEdit);
