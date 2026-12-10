@@ -127,10 +127,10 @@ const Notice = ({ type, children }) => {
 
 // Части оценки ошибки
 const ERROR_PARTS = [
-    { key: "timeC", label: "Time" },
-    { key: "thicknessC", label: "Thickness" },
-    { key: "widthC", label: "Width" },
-    { key: "picardC", label: "Iterations" }
+    { key: "timeC", label: "time" },
+    { key: "thicknessC", label: "thickness" },
+    { key: "widthC", label: "width" },
+    { key: "picardC", label: "iterations" }
 ];
 
 // Целое с разделением разрядов узким пробелом: 20 368 581
@@ -175,28 +175,16 @@ const Chip = ({ tone, children }) => (
     </Box>
 );
 
-// Где наибольшая ошибка: точка и момент
-const describeWorstPoint = (b, thickness) => {
-    if (!b) return null;
-    const moment = b.moment === "heatingEnd" ? "end of heating" : "bending";
-    if (b.point === "zone") return `bend-zone edge at ${moment}`;
-    const d = b.depthMm;
-    if (!isNum(d)) return `centre at ${moment}`;
-    const tol = isNum(thickness) ? thickness * 1e-3 : 1e-6;
-    const where = d <= tol ? "top surface" : isNum(thickness) && d >= thickness - tol ? "bottom surface" : `depth ${d.toFixed(1)} mm`;
-    return `${where} at ${moment}`;
-};
-
 // Точность: оценка против цели и из чего она складывается в самой нагруженной точке (сумма частей
-// там равна оценке; доля — от оценки)
-const AccuracyPanel = ({ accuracy, thickness }) => {
+// там равна оценке) — одной серой строкой в скобках
+const AccuracyPanel = ({ accuracy }) => {
     const bound = accuracy?.errorBoundC;
     if (!isNum(bound)) return null;
     const target = isNum(accuracy.errorTargetK) ? accuracy.errorTargetK : null;
     const b = accuracy.errorBoundBreakdown;
     const parts = ERROR_PARTS.map((p) => ({ ...p, value: b && isNum(b[p.key]) ? Math.abs(b[p.key]) : null }));
     const within = target == null ? null : bound <= target;
-    const where = describeWorstPoint(b, thickness);
+    const shown = parts.filter((p) => p.value != null);
 
     return (
         <Box sx={{ minWidth: 0 }}>
@@ -212,24 +200,15 @@ const AccuracyPanel = ({ accuracy, thickness }) => {
                     </Chip>
                 )}
             </Box>
-            {where && (
-                <Typography sx={{ fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.35, mt: 0.25 }}>
-                    Worst point: {where}
+            {shown.length > 0 && (
+                <Typography sx={{ ...NUMERIC_SX, fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.35, mt: 0.25 }}>
+                    ({shown.map((p, i) => (
+                        <React.Fragment key={p.key}>
+                            {i > 0 && ", "}
+                            <Box component="span" sx={{ whiteSpace: "nowrap" }}>{`${p.label} ${p.value.toFixed(3)}`}</Box>
+                        </React.Fragment>
+                    ))})
                 </Typography>
-            )}
-
-            {b && (
-                <Box sx={{ mt: 0.5, display: "flex", flexWrap: "wrap", columnGap: 1.5, rowGap: 0.25, alignItems: "baseline" }}>
-                    {parts.filter((p) => p.value != null).map((p) => (
-                        <Box key={p.key} component="span" sx={{ display: "inline-flex", alignItems: "baseline", gap: 0.5, whiteSpace: "nowrap" }}>
-                            <Box component="span" sx={{ fontSize: "0.72rem", color: "text.secondary" }}>{p.label}</Box>
-                            <Box component="span" sx={{ ...NUMERIC_SX, fontSize: "0.72rem", fontWeight: 600 }}>{p.value.toFixed(3)}</Box>
-                            <Box component="span" sx={{ ...NUMERIC_SX, fontSize: "0.68rem", color: "text.secondary" }}>
-                                ({Math.round((100 * p.value) / bound)}%)
-                            </Box>
-                        </Box>
-                    ))}
-                </Box>
             )}
         </Box>
     );
@@ -238,7 +217,7 @@ const AccuracyPanel = ({ accuracy, thickness }) => {
 // Показатель: подпись сверху (обычным шрифтом — прописные только у заголовков), значение
 // моноширинным, единица и пояснение в скобках — мельче и серым, sub — вторая строка пояснения
 // hero — главная величина (как итоговая ошибка в Accuracy)
-const Stat = ({ label, value, unit, note, sub, tone, emphasis, hero, span }) => (
+const Stat = ({ label, value, unit, note, sub, subTitle, tone, emphasis, hero, span }) => (
     <Box sx={{ minWidth: 0, gridColumn: span ? `span ${span}` : undefined }}>
         <Typography noWrap sx={{ fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.4 }}>
             {label}
@@ -262,11 +241,16 @@ const Stat = ({ label, value, unit, note, sub, tone, emphasis, hero, span }) => 
             )}
         </Typography>
         {sub && (
-            <Typography sx={{ ...NUMERIC_SX, fontSize: "0.68rem", color: "text.secondary", lineHeight: 1.35, overflowWrap: "anywhere" }}>
+            <Typography title={subTitle} sx={{ ...NUMERIC_SX, fontSize: "0.68rem", color: "text.secondary", lineHeight: 1.35, overflowWrap: "anywhere" }}>
                 {sub}
             </Typography>
         )}
     </Box>
+);
+
+// Число в подписи под значением: тем же размером и серым, как вся строка, но жирнее
+const SubNum = ({ children }) => (
+    <Box component="span" sx={{ fontWeight: 600 }}>{children}</Box>
 );
 
 // Рамка секции с сеткой показателей
@@ -306,7 +290,7 @@ const SolverPanel = ({ metrics }) => {
             <PanelTitle>Solver</PanelTitle>
             <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", columnGap: 1.5, rowGap: 0.75 }}>
                 <Stat label={split ? "Mesh (heat→pause)" : "Mesh"} value={meshValue} />
-                <Stat label="Time steps" value={isNum(steps) ? String(steps) : null} note={rejected > 0 ? `${rejected} rejected` : undefined} />
+                <Stat label="Time steps" value={isNum(steps) ? String(steps) : null} note={rejected > 0 ? `${rejected} rej.` : undefined} />
                 <Stat
                     label="Iterations"
                     value={isNum(picard) ? String(picard) : null}
@@ -386,7 +370,7 @@ const SolutionSection = React.memo(({ metrics, thickness }) => {
                     rowGap: 1.25
                 }}
             >
-                <AccuracyPanel accuracy={accuracy} thickness={thickness} />
+                <AccuracyPanel accuracy={accuracy} />
                 <SolverPanel metrics={metrics} />
             </Box>}
         </Box>
@@ -552,12 +536,6 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
     const pauseDeltaT = rawData?.pauseDeltaT;
     const coolingSeconds = Number(result2D?.coolingTimeSeconds);
     const bendNumber = (view?.bendIndex ?? -1) + 1;
-    // Неопределённость результатов (из оценки ошибки расчёта) — рядом со значениями
-    const accuracy = result2D?.technicalMetrics?.accuracy;
-    const heatingTimePm = isNum(accuracy?.heatingTimeErrorS) ? Math.abs(accuracy.heatingTimeErrorS) : null;
-    const zonePm = isNum(accuracy?.bendingZoneBoundaryErrorMm) && accuracy.bendingZoneBoundaryErrorMm > 0
-        ? 2 * accuracy.bendingZoneBoundaryErrorMm   // ширина зоны — две границы
-        : null;
     const zoneMargin = Number.isFinite(plasticZoneWidth) && Number.isFinite(requiredZoneWidth) ? plasticZoneWidth - requiredZoneWidth : null;
 
     const charts = [
@@ -630,12 +608,13 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
 
                 <Box className="print-block">
                     <SectionHeader title="Heating" />
+                    {/* Зона: «need» — нужная ширина по самому требовательному гибу (при нескольких — его номер)
+                        и запас; полностью — в подсказке */}
                     <StatPanel>
                         <Stat
                             label="Heating time"
                             value={isNum(result2D?.heatingTimeSeconds) ? formatTime(result2D.heatingTimeSeconds) : null}
-                            note={heatingTimePm != null ? `± ${heatingTimePm.toFixed(1)} s` : undefined}
-                            sub={isNum(heatingDeltaT) ? `ΔT through thickness ${heatingDeltaT.toFixed(1)} °C` : undefined}
+                            sub={isNum(heatingDeltaT) ? <>ΔT = <SubNum>{heatingDeltaT.toFixed(1)} °C</SubNum></> : undefined}
                             tone={status?.type === "error" ? "error" : undefined}
                             hero
                         />
@@ -643,21 +622,27 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
                             label="Pause"
                             value={isNum(coolingSeconds) ? String(coolingSeconds) : null}
                             unit="s"
-                            sub={isNum(pauseDeltaT) ? `ΔT through thickness ${pauseDeltaT.toFixed(1)} °C` : undefined}
+                            sub={isNum(pauseDeltaT) ? <>ΔT = <SubNum>{pauseDeltaT.toFixed(1)} °C</SubNum></> : undefined}
                         />
                         <Stat
                             label="Bending zone"
                             value={rawData ? (Number.isFinite(plasticZoneWidth) ? fixed(plasticZoneWidth, 1) : "0.0") : null}
                             unit="mm"
-                            note={zonePm != null ? `± ${zonePm.toFixed(2)}` : undefined}
                             tone={zoneTone}
                             emphasis
-                            sub={[
-                                rawData && Number.isFinite(requiredZoneWidth) && `required ${fixed(requiredZoneWidth, 1)} mm${zoneMargin != null ? `, margin ${zoneMargin >= 0 ? "+" : "−"}${Math.abs(zoneMargin).toFixed(1)}` : ""}`,
+                            sub={rawData && Number.isFinite(requiredZoneWidth) ? (
+                                <>
+                                    need <SubNum>{fixed(requiredZoneWidth, 1)}</SubNum>
+                                    {zoneMargin != null && <> (<SubNum>{`${zoneMargin >= 0 ? "+" : "−"}${Math.abs(zoneMargin).toFixed(1)}`}</SubNum>)</>}
+                                    {governingBend && (profile?.bends?.length ?? 0) > 1 && ` · B${governingBend.index + 1}`}
+                                </>
+                            ) : undefined}
+                            subTitle={[
+                                Number.isFinite(requiredZoneWidth) && `Required ${fixed(requiredZoneWidth, 1)} mm`,
+                                zoneMargin != null && `margin ${zoneMargin >= 0 ? "+" : "−"}${Math.abs(zoneMargin).toFixed(1)} mm`,
                                 Number.isFinite(spatialCharts?.bendZoneLevel) && `full thickness ≥ ${Math.round(spatialCharts.bendZoneLevel)} °C`,
-                                governingBend && Number.isFinite(requiredZoneWidth) && `bend ${governingBend.index + 1}: ${Math.round(180 - governingBend.angle)}°, r ${toolRadius} mm`
+                                governingBend && `bend ${governingBend.index + 1}: ${Math.round(180 - governingBend.angle)}°, r ${toolRadius} mm`
                             ].filter(Boolean).join(" · ") || undefined}
-                            span={Number.isFinite(requiredZoneWidth) ? 2 : undefined}
                         />
                     </StatPanel>
 
