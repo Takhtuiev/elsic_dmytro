@@ -520,16 +520,14 @@ function BendingWorkspace({ initialState }) {
 
     const blankLength = useMemo(() => calculateBlankLength(geometryProfile), [geometryProfile]);
 
-    // Детали: список сохранённых, новая, сохранение
+    // Детали: список сохранённых, новая из текущей, сохранение
     const savedPart = state.part?.id ? catalog.parts.find((p) => p.id === state.part.id) ?? null : null;
     const openPartsDialog = useCallback(() => {
         dispatch(openDialog({ id: "parts", dialogType: "parts", title: "Parts", data: { value: savedPart } }));
     }, [dispatch, savedPart]);
-    const startNewPart = useCallback(() => {
-        const fresh = createInitialState();
-        savedView.current = { rotation: 0, mirrored: false };
-        setState((prev) => ({ ...prev, name: "New part", part: null, geometry: fresh.geometry, view: fresh.view }));
-        setVerticalShelfIndex(null);
+    // Новая деталь из текущей: та же геометрия и материал, новое имя, ещё не сохранена
+    const startPartFromCurrent = useCallback((name) => {
+        setState((prev) => ({ ...prev, name, part: null }));
     }, []);
     const handlePartSaved = useCallback((item) => {
         setState((prev) => ({ ...prev, name: item.name, part: { id: item.id, version: item.version } }));
@@ -612,16 +610,15 @@ function BendingWorkspace({ initialState }) {
                     pb: 1.5
                 }}
             >
-                {/* Деталь: имя, открыть сохранённую, новая, сохранить в базу */}
+                {/* Деталь: имя, открыть сохранённую, сохранить в базу */}
                 <Box sx={{ px: 1.5, pt: 1.5 }}>
                     <PartBar
                         state={state}
                         savedPart={savedPart}
                         invalidReason={partInvalidReason}
-                        summary={`${shelves.length} legs · ${bends.length} bends${Number.isFinite(blankLength) ? ` · blank ${blankLength.toFixed(2)} mm` : ""}`}
                         onNameChange={(name) => setState((prev) => ({ ...prev, name }))}
                         onOpen={openPartsDialog}
-                        onNew={startNewPart}
+                        onNewFromCurrent={startPartFromCurrent}
                         onSaved={handlePartSaved}
                     />
                 </Box>
