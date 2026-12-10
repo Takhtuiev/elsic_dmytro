@@ -91,6 +91,9 @@ export default function PartBar({ state, orientation, savedPart, invalidReason, 
         : "";
     // Три действия одной группой: открыть, новая из текущей, сохранить
     const btnSx = { textTransform: "none", py: 0, px: 1, minHeight: 26, minWidth: 0, whiteSpace: "nowrap" };
+    // Open и New — нейтральные (серые): работа со списком деталей. Save — основное действие цветом акцента,
+    // отделено от них линией; залито, когда есть что сохранять
+    const neutralSx = { ...btnSx, color: "text.secondary", borderColor: "divider", "&:hover": { borderColor: "text.secondary", bgcolor: "action.hover" } };
 
     // Новая деталь из текущей: геометрия та же, имя новое и выделено — можно сразу ввести своё
     const newFromCurrent = () => {
@@ -116,15 +119,16 @@ export default function PartBar({ state, orientation, savedPart, invalidReason, 
                     {owner && <Box component="span" sx={{ color: "text.secondary" }}>{` · ${owner}`}</Box>}
                 </Typography>
                 <Tooltip title="Open a saved part">
-                    <Button size="small" variant="outlined" startIcon={<FolderOpenIcon fontSize="small" />} onClick={onOpen} sx={btnSx}>
+                    <Button size="small" variant="outlined" color="inherit" startIcon={<FolderOpenIcon fontSize="small" />} onClick={onOpen} sx={neutralSx}>
                         Open
                     </Button>
                 </Tooltip>
                 <Tooltip title="New part based on the current one: same geometry and material, new name, not saved yet">
-                    <Button size="small" variant="outlined" startIcon={<NoteAddIcon fontSize="small" />} onClick={newFromCurrent} sx={btnSx}>
+                    <Button size="small" variant="outlined" color="inherit" startIcon={<NoteAddIcon fontSize="small" />} onClick={newFromCurrent} sx={neutralSx}>
                         New
                     </Button>
                 </Tooltip>
+                <Box sx={{ alignSelf: "stretch", borderLeft: "1px solid", borderColor: "divider", mx: 0.25 }} />
                 <Tooltip title={blocked || (canOverwrite ? "Save changes to this part" : "Save to the part list")}>
                     <span>
                         <Button
