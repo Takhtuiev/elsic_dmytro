@@ -7,7 +7,7 @@ import { Alert, Box, Button, TextField, Tooltip, Typography } from "@mui/materia
 import FolderOpenIcon from "@mui/icons-material/FolderOpenOutlined";
 import SaveIcon from "@mui/icons-material/SaveOutlined";
 import NoteAddIcon from "@mui/icons-material/NoteAddOutlined";
-import { createCatalogItem, saveCatalogItem, useCatalog } from "../data/catalog";
+import { createCatalogItem, loadCatalog, saveCatalogItem, useCatalog } from "../data/catalog";
 
 // Содержимое детали для сохранения и сравнения: числа — числами, без служебных полей.
 // orientation — ориентация общего вида на экране { rotation (°), mirrored }
@@ -37,6 +37,8 @@ const copyName = (name, taken) => {
 export default function PartBar({ state, orientation, savedPart, invalidReason, onNameChange, onOpen, onNewFromCurrent, onSaved }) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(null);
+    // Новая деталь с именем, которое уже занято: { existing } — предложить заменить её или сохранить копией
+    const [nameTaken, setNameTaken] = useState(null);
     const nameInput = useRef(null);
     const { parts } = useCatalog({ autoload: false });
 
@@ -51,19 +53,34 @@ export default function PartBar({ state, orientation, savedPart, invalidReason, 
     const canOverwrite = Boolean(savedPart?.canEdit);
     const blocked = invalidReason || (!content.name && "Enter a part name");
 
-    const save = async () => {
+    const run = async (action) => {
         setBusy(true);
         setError(null);
+        setNameTaken(null);
         try {
-            const item = canOverwrite
-                ? await saveCatalogItem("part", { ...content, id: savedPart.id, version: state.part.version })
-                : await createCatalogItem("part", content);
-            onSaved(item);
+            onSaved(await action());
         } catch (e) {
-            setError(e.message || "Request failed");
+            // Деталь с этим именем могли сохранить в другом окне — сначала свежий список
+            const list = e.code === "name_taken" ? (await loadCatalog({ force: true }).catch(() => null))?.parts ?? parts : [];
+            const existing = list.find((p) => p.name.toLowerCase() === content.name.toLowerCase() && p.id !== savedPart?.id);
+            if (existing) setNameTaken({ existing });
+            else setError(e.message || "Request failed");
         } finally {
             setBusy(false);
         }
+    };
+
+    const save = () => run(() => (canOverwrite
+        ? saveCatalogItem("part", { ...content, id: savedPart.id, version: state.part.version })
+        : createCatalogItem("part", content)));
+    // Заменить деталь с тем же именем текущей геометрией (если её можно менять)
+    const replaceExisting = () => {
+        const { existing } = nameTaken;
+        return run(() => saveCatalogItem("part", { ...content, name: existing.name, id: existing.id, version: existing.version }));
+    };
+    const saveAsCopy = () => {
+        const name = copyName(content.name, parts.map((p) => p.name));
+        return run(() => createCatalogItem("part", { ...content, name }));
     };
 
     const status = !savedPart
@@ -125,6 +142,28 @@ export default function PartBar({ state, orientation, savedPart, invalidReason, 
                 </Tooltip>
             </Box>
             {error && <Alert severity="error" onClose={() => setError(null)} sx={{ py: 0 }}>{error}</Alert>}
+            {nameTaken && (
+                <Alert
+                    severity="warning"
+                    onClose={() => setNameTaken(null)}
+                    sx={{ py: 0, "& .MuiAlert-message": { width: "100%" } }}
+                >
+                    <Box sx={{ fontSize: "0.78rem" }}>
+                        A part named “{nameTaken.existing.name}” already exists
+                        {nameTaken.existing.canEdit ? "." : " and you cannot change it."}
+                    </Box>
+                    <Box sx={{ display: "flex", gap: 1, mt: 0.5, flexWrap: "wrap" }}>
+                        {nameTaken.existing.canEdit && (
+                            <Button size="small" color="warning" variant="outlined" disabled={busy} onClick={replaceExisting} sx={{ textTransform: "none", py: 0 }}>
+                                Replace it
+                            </Button>
+                        )}
+                        <Button size="small" color="warning" variant="outlined" disabled={busy} onClick={saveAsCopy} sx={{ textTransform: "none", py: 0 }}>
+                            Save as “{copyName(content.name, parts.map((p) => p.name))}”
+                        </Button>
+                    </Box>
+                </Alert>
+            )}
         </Box>
     );
 }
