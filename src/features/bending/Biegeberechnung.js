@@ -177,7 +177,7 @@ const PickerButton = ({ value, detail, onClick, icon }) => (
 
 // Числовое поле размера: цифры справа моноширинным, единица серым;
 // presets — стрелка с меню частых значений
-const SizeField = ({ value, onChange, error, step, ariaLabel, presets }) => {
+const SizeField = ({ value, onChange, error, step, ariaLabel, presets, width = "7.5rem" }) => {
     const [menuAnchor, setMenuAnchor] = useState(null);
     const current = Number(value);
     return (
@@ -188,7 +188,7 @@ const SizeField = ({ value, onChange, error, step, ariaLabel, presets }) => {
                 value={value}
                 error={error}
                 onChange={(e) => onChange(e.target.value)}
-                sx={{ ...hideSpinnersSx, width: "7.5rem", flexShrink: 0 }}
+                sx={{ ...hideSpinnersSx, width, flexShrink: 0 }}
                 slotProps={{
                     htmlInput: { step, min: 0, inputMode: "decimal", "aria-label": ariaLabel, style: { ...NUMERIC_SX, padding: "6px 8px", textAlign: "right" } },
                     input: {
@@ -651,25 +651,32 @@ function BendingWorkspace({ initialState }) {
                             onClick={openMaterialDialog}
                         />
                     </SetupRow>
-                    <SetupRow label="Thickness">
-                        <SizeField
-                            value={thickness}
-                            step="0.1"
-                            ariaLabel="Thickness"
-                            presets={THICKNESS_PRESETS}
-                            error={!(thicknessNumber > 0)}
-                            onChange={(value) => updateGeometry({ thickness: toNumberOrEmpty(value) })}
-                        />
-                    </SetupRow>
-                    <SetupRow label="Part width">
-                        <SizeField
-                            value={width}
-                            step="1"
-                            ariaLabel="Part width"
-                            error={!(widthNumber > 0)}
-                            onChange={(value) => updateGeometry({ width: toNumberOrEmpty(value) })}
-                        />
-                    </SetupRow>
+                    {/* Толщина и ширина — одной строкой, если влезают; иначе ширина переносится вниз */}
+                    <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 1.5, rowGap: 0.75 }}>
+                        <Box sx={{ display: "grid", gridTemplateColumns: "5.25rem auto", alignItems: "center", columnGap: 1, minHeight: 34 }}>
+                            <Typography noWrap sx={{ fontSize: "0.8rem", color: "text.secondary" }}>Thickness</Typography>
+                            <SizeField
+                                value={thickness}
+                                step="0.1"
+                                ariaLabel="Thickness"
+                                presets={THICKNESS_PRESETS}
+                                width="6rem"
+                                error={!(thicknessNumber > 0)}
+                                onChange={(value) => updateGeometry({ thickness: toNumberOrEmpty(value) })}
+                            />
+                        </Box>
+                        <Box sx={{ display: "flex", alignItems: "center", gap: 1, minHeight: 34 }}>
+                            <Typography noWrap title="Part width along the bend line" sx={{ fontSize: "0.8rem", color: "text.secondary" }}>Width</Typography>
+                            <SizeField
+                                value={width}
+                                step="1"
+                                ariaLabel="Part width"
+                                width="6rem"
+                                error={!(widthNumber > 0)}
+                                onChange={(value) => updateGeometry({ width: toNumberOrEmpty(value) })}
+                            />
+                        </Box>
+                    </Box>
                     <SetupRow label="Simulation">
                         <PickerButton {...describeSimulation(simulation)} onClick={openSimulationDialog} icon={<TuneIcon fontSize="small" />} />
                     </SetupRow>
