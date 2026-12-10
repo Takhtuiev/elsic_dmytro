@@ -10,10 +10,10 @@ import { openDialog, selectLastReturnedData, clearDialogDataReturned } from "../
 import {
     createCatalogItem, deleteCatalogItem, loadCatalog, sameCatalogItem, saveCatalogItem, useCatalog
 } from "../data/catalog";
+import ConfirmDialog from "../../../shared/ui/ConfirmDialog";
 
 const LIST = { material: "materials", machine: "machines" };
 const TITLE = { material: "material", machine: "machine" };
-const CONFIRM_MS = 4000;
 
 export function useLibraryEditing(kind, value, onChange) {
     const dispatch = useDispatch();
@@ -21,7 +21,8 @@ export function useLibraryEditing(kind, value, onChange) {
     const lastReturnedData = useSelector(selectLastReturnedData);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(null);
-    const [confirmDelete, setConfirmDelete] = useState(false);
+    // Подтверждение удаления: открыто, идёт запрос, ошибка (показывается в окне подтверждения)
+    const [deleting, setDeleting] = useState({ open: false, busy: false, error: null });
 
     const items = catalog[LIST[kind]];
     const entries = useMemo(() => items.map((item) => ({ key: item.id, item })), [items]);
@@ -30,12 +31,6 @@ export function useLibraryEditing(kind, value, onChange) {
 
     // Окно справочника открыто — свежие данные (кто-то мог поменять справочник)
     useEffect(() => { loadCatalog({ force: true }).catch(() => {}); }, []);
-
-    useEffect(() => {
-        if (!confirmDelete) return undefined;
-        const timer = setTimeout(() => setConfirmDelete(false), CONFIRM_MS);
-        return () => clearTimeout(timer);
-    }, [confirmDelete]);
 
     const run = useCallback(async (action) => {
         setBusy(true);
@@ -78,16 +73,24 @@ export function useLibraryEditing(kind, value, onChange) {
         title: `New ${TITLE[kind]}`,
         data: { value: { ...(libraryItem || value), id: undefined, version: undefined, name: value?.name ? `${value.name} (copy)` : "" } }
     }));
-    const remove = () => {
-        if (!confirmDelete) return setConfirmDelete(true);
-        setConfirmDelete(false);
+    const remove = () => setDeleting({ open: true, busy: false, error: null });
+    const cancelRemove = () => setDeleting({ open: false, busy: false, error: null });
+    const confirmRemove = async () => {
         const id = libraryItem.id;
-        return run(() => deleteCatalogItem(kind, id)).then((ok) => {
-            if (ok === null) return;
+        setDeleting({ open: true, busy: true, error: null });
+        try {
+            await deleteCatalogItem(kind, id);
+            setDeleting({ open: false, busy: false, error: null });
             const next = items.find((item) => item.id !== id);
             if (next) onChange?.(next);
-        });
+        } catch (e) {
+            setDeleting({ open: true, busy: false, error: e.message || "Request failed" });
+        }
     };
+    // Последствия удаления: материал — у скольких сохранённых деталей он пропадёт
+    const usedByParts = kind === "material" && libraryItem
+        ? catalog.parts.filter((p) => p.materialId === libraryItem.id).length
+        : 0;
 
     return {
         entries,
@@ -96,14 +99,16 @@ export function useLibraryEditing(kind, value, onChange) {
         error,
         clearError: () => setError(null),
         libraryItem,
-        confirmDelete,
-        actions: { edit, createCopy, remove }
+        kind,
+        deleting,
+        usedByParts,
+        actions: { edit, createCopy, remove, cancelRemove, confirmRemove }
     };
 }
 
 // Заголовок карточки: имя и действия (только с правом правки), под ним — ошибка сохранения
 export function LibraryItemHeader({ name, editing }) {
-    const { canManage, busy, error, clearError, libraryItem, confirmDelete, actions } = editing;
+    const { canManage, busy, error, clearError, libraryItem, kind, deleting, usedByParts, actions } = editing;
     const btn = { textTransform: "none", whiteSpace: "nowrap" };
     return (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
@@ -122,18 +127,31 @@ export function LibraryItemHeader({ name, editing }) {
                 {canManage && libraryItem && (
                     <Button
                         size="small"
-                        variant={confirmDelete ? "contained" : "outlined"}
+                        variant="outlined"
                         color="error"
                         startIcon={<DeleteOutlineIcon fontSize="small" />}
                         onClick={actions.remove}
                         disabled={busy}
                         sx={btn}
                     >
-                        {confirmDelete ? "Delete from library?" : "Delete"}
+                        Delete
                     </Button>
                 )}
             </Box>
             {error && <Alert severity="error" onClose={clearError} sx={{ py: 0 }}>{error}</Alert>}
+            {libraryItem && (
+                <ConfirmDialog
+                    open={deleting.open}
+                    title={`Delete ${TITLE[kind]} “${libraryItem.name}”?`}
+                    busy={deleting.busy}
+                    error={deleting.error}
+                    onConfirm={actions.confirmRemove}
+                    onClose={actions.cancelRemove}
+                >
+                    It will be removed from the library for all users.
+                    {usedByParts > 0 && ` ${usedByParts} saved ${usedByParts === 1 ? "part uses" : "parts use"} it — they will have no material.`}
+                </ConfirmDialog>
+            )}
         </Box>
     );
 }

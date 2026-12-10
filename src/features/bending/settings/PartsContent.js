@@ -1,6 +1,6 @@
 // Список сохранённых деталей: поиск и список слева, геометрия выбранной справа. «Open» загружает деталь в расчёт
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Box, Button, InputAdornment, TextField, Typography } from "@mui/material";
+import { Box, Button, InputAdornment, TextField, Typography } from "@mui/material";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import SearchIcon from "@mui/icons-material/Search";
 import { useSelector } from "react-redux";
@@ -9,24 +9,18 @@ import { deleteCatalogItem, loadCatalog, useCatalog } from "../data/catalog";
 import { LibraryLayout, PropertyTable, useListKeyboardNav } from "./settingsKit";
 import { relativeTime } from "../../../shared/auth/format";
 import PartSketch from "./PartSketch";
+import ConfirmDialog from "../../../shared/ui/ConfirmDialog";
 
-const CONFIRM_MS = 4000;
 const SIDE = { left: "L", right: "R" };
 
 export default function PartsContent({ value, onChange }) {
     const currentDialog = useSelector(selectCurrentDialog);
     const catalog = useCatalog();
     const [query, setQuery] = useState("");
-    const [confirmDelete, setConfirmDelete] = useState(false);
-    const [error, setError] = useState(null);
-    const [busy, setBusy] = useState(false);
+    // Подтверждение удаления: открыто, идёт запрос, ошибка (в окне подтверждения)
+    const [deleting, setDeleting] = useState({ open: false, busy: false, error: null });
 
     useEffect(() => { loadCatalog({ force: true }).catch(() => {}); }, []);
-    useEffect(() => {
-        if (!confirmDelete) return undefined;
-        const timer = setTimeout(() => setConfirmDelete(false), CONFIRM_MS);
-        return () => clearTimeout(timer);
-    }, [confirmDelete]);
 
     const entries = useMemo(() => {
         const q = query.trim().toLowerCase();
@@ -37,24 +31,19 @@ export default function PartsContent({ value, onChange }) {
     const selected = value?.id ? catalog.parts.find((p) => p.id === value.id) : null;
     const selectedIndex = entries.findIndex((e) => e.item.id === selected?.id);
 
-    const select = useCallback((e) => { setConfirmDelete(false); onChange?.(e.item); }, [onChange]);
+    const select = useCallback((e) => onChange?.(e.item), [onChange]);
     const getKey = useCallback((e) => e.key, []);
     useListKeyboardNav(entries, selectedIndex, select, getKey, Boolean(currentDialog?.dialogType !== "parts"));
 
-    const remove = async () => {
-        if (!confirmDelete) return setConfirmDelete(true);
-        setConfirmDelete(false);
-        setBusy(true);
-        setError(null);
+    const confirmRemove = async () => {
+        setDeleting({ open: true, busy: true, error: null });
         try {
             await deleteCatalogItem("part", selected.id);
+            setDeleting({ open: false, busy: false, error: null });
             onChange?.(null);
         } catch (e) {
-            setError(e.message || "Request failed");
-        } finally {
-            setBusy(false);
+            setDeleting({ open: true, busy: false, error: e.message || "Request failed" });
         }
-        return undefined;
     };
 
     const material = selected?.materialId ? catalog.materials.find((m) => m.id === selected.materialId) : null;
@@ -92,18 +81,16 @@ export default function PartsContent({ value, onChange }) {
                             {selected.canEdit && (
                                 <Button
                                     size="small"
-                                    variant={confirmDelete ? "contained" : "outlined"}
+                                    variant="outlined"
                                     color="error"
                                     startIcon={<DeleteOutlineIcon fontSize="small" />}
-                                    onClick={remove}
-                                    disabled={busy}
+                                    onClick={() => setDeleting({ open: true, busy: false, error: null })}
                                     sx={{ textTransform: "none", whiteSpace: "nowrap" }}
                                 >
-                                    {confirmDelete ? "Delete part?" : "Delete"}
+                                    Delete
                                 </Button>
                             )}
                         </Box>
-                        {error && <Alert severity="error" onClose={() => setError(null)} sx={{ py: 0 }}>{error}</Alert>}
                         <PartSketch part={selected} />
                         <PropertyTable
                             title="Part"
@@ -128,6 +115,18 @@ export default function PartsContent({ value, onChange }) {
                     </Box>
                 )}
             </LibraryLayout>
+            {selected && (
+                <ConfirmDialog
+                    open={deleting.open}
+                    title={`Delete part “${selected.name}”?`}
+                    busy={deleting.busy}
+                    error={deleting.error}
+                    onConfirm={confirmRemove}
+                    onClose={() => setDeleting({ open: false, busy: false, error: null })}
+                >
+                    It will be removed from the part list for all users.
+                </ConfirmDialog>
+            )}
         </Box>
     );
 }
