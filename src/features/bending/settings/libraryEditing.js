@@ -113,7 +113,7 @@ export function LibraryItemHeader({ name, editing }) {
     return (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
             <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
-                <Typography noWrap sx={{ fontSize: "1rem", fontWeight: 700, flex: 1, minWidth: 120 }}>{name}</Typography>
+                <Typography sx={{ fontSize: "1rem", lineHeight: 1.3, fontWeight: 700, flex: 1, minWidth: 120, overflowWrap: "anywhere" }}>{name}</Typography>
                 {canManage && libraryItem && (
                     <Button size="small" variant="outlined" startIcon={<EditIcon fontSize="small" />} onClick={actions.edit} disabled={busy} sx={btn}>
                         Edit

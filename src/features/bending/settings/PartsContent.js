@@ -77,7 +77,7 @@ export default function PartsContent({ value, onChange }) {
                 {selected && (
                     <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
                         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                            <Typography noWrap sx={{ fontSize: "1rem", fontWeight: 700, flex: 1, minWidth: 0 }}>{selected.name}</Typography>
+                            <Typography sx={{ fontSize: "1rem", lineHeight: 1.3, fontWeight: 700, flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{selected.name}</Typography>
                             {selected.canEdit && (
                                 <Button
                                     size="small"

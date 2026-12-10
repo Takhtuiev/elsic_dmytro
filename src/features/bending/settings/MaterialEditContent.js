@@ -1,7 +1,7 @@
 // Редактирование материала: имя и свойства по тем же группам, что в справочнике
 import React, { useCallback } from "react";
 import { Box, TextField } from "@mui/material";
-import { PropertyEditTable } from "./settingsKit";
+import { PropertyEditTable, TABLES_GRID_SX } from "./settingsKit";
 import { MATERIAL_SECTIONS } from "./MaterialContent";
 
 export default function MaterialEditContent({ value = {}, onChange }) {
@@ -19,7 +19,7 @@ export default function MaterialEditContent({ value = {}, onChange }) {
                 placeholder="e.g. Polycarbonate"
                 slotProps={{ htmlInput: { style: { fontWeight: 600 } } }}
             />
-            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, columnGap: 3, rowGap: 1.75, alignItems: "start" }}>
+            <Box sx={TABLES_GRID_SX}>
                 {MATERIAL_SECTIONS.map((section) => (
                     <PropertyEditTable
                         key={section.title}

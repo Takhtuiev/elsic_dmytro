@@ -4,7 +4,7 @@ import { Box } from "@mui/material";
 import { useSelector } from "react-redux";
 import { selectCurrentDialog } from "../../../app/store/dialogSlice";
 import { sameCatalogItem } from "../data/catalog";
-import { LibraryLayout, PropertyTable, useListKeyboardNav } from "./settingsKit";
+import { LibraryLayout, PropertyTable, useListKeyboardNav, TABLES_GRID_SX } from "./settingsKit";
 import { LibraryItemHeader, useLibraryEditing } from "./libraryEditing";
 
 export const MATERIAL_SECTIONS = [
@@ -70,7 +70,7 @@ export default function MaterialContent({ value, onChange }) {
             {value?.name && (
                 <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
                     <LibraryItemHeader name={value.name} editing={editing} />
-                    <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, columnGap: 3, rowGap: 1.75, alignItems: "start" }}>
+                    <Box sx={TABLES_GRID_SX}>
                         {MATERIAL_SECTIONS.map((section) => {
                             const rows = section.props
                                 .filter((p) => value?.[p.key] !== undefined && value?.[p.key] !== null)

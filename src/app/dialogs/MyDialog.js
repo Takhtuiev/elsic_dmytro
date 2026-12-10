@@ -121,9 +121,8 @@ export default function MyDialog({
                     sx={{
                         flexGrow: 1,
                         pr: 2,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap"
+                        minWidth: 0,
+                        overflowWrap: "anywhere"
                     }}
                 >
                     {title}

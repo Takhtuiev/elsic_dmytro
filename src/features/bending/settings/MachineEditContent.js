@@ -2,7 +2,7 @@
 // нагревателя — значение берётся у верхнего (подсказка в поле)
 import React, { useCallback } from "react";
 import { Box, TextField, Typography } from "@mui/material";
-import { PropertyEditTable } from "./settingsKit";
+import { PropertyEditTable, TABLES_GRID_SX } from "./settingsKit";
 import { HEATER_COLUMNS, HEATER_GROUPS, getPath, pathKey } from "./MachineContent";
 
 const PATHS = Object.fromEntries(HEATER_GROUPS.flatMap((g) => g.props.map((p) => [pathKey(p.path), p.path])));
@@ -59,7 +59,7 @@ export default function MachineEditContent({ value = {}, onChange }) {
                 fullWidth
                 slotProps={{ htmlInput: { style: { fontWeight: 600 } } }}
             />
-            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, columnGap: 3, rowGap: 1.75, alignItems: "start" }}>
+            <Box sx={TABLES_GRID_SX}>
                 <PropertyEditTable title="General" rows={generalRows} onChange={(key, _c, v) => setField(key, v)} />
                 {HEATER_GROUPS.map((g) => (
                     <PropertyEditTable key={g.title} title={g.title} rows={groupRows(g)} columns={HEATER_COLUMNS} onChange={setHeater} />

@@ -28,15 +28,17 @@ const ROW_SX = {
     minHeight: 30
 };
 
-// Подпись; пояснение — во всплывающей подсказке (подпись подчёркнута пунктиром)
+// Подпись; пояснение — во всплывающей подсказке (подпись подчёркнута пунктиром).
+// Длинная подпись переносится на вторую строку, а не обрезается многоточием
 const Label = ({ children, hint, disabled }) => (
     <Typography
-        noWrap
         title={hint}
         sx={{
             fontSize: "0.78rem",
+            lineHeight: 1.25,
             color: disabled ? "text.disabled" : "text.primary",
             minWidth: 0,
+            // перенос только между словами: «Heater temperature / factor», а не «temperat / ure»
             ...(hint && { textDecoration: "underline dotted", textDecorationColor: "rgba(127,127,127,0.6)", textUnderlineOffset: "3px", cursor: "help" })
         }}
     >
@@ -45,7 +47,7 @@ const Label = ({ children, hint, disabled }) => (
 );
 
 const Unit = ({ children }) => (
-    <Typography noWrap sx={{ fontSize: "0.75rem", color: "text.secondary" }}>{children || ""}</Typography>
+    <Typography sx={{ fontSize: "0.75rem", lineHeight: 1.25, color: "text.secondary", whiteSpace: "nowrap" }}>{children || ""}</Typography>
 );
 
 // Компактное числовое поле: цифры моноширинным, по правому краю
@@ -129,17 +131,27 @@ export const SegmentedRow = memo(({ label, value, options, onChange }) => (
 SegmentedRow.displayName = "SegmentedRow";
 
 // Колонки: подпись тянется, значения — фиксированной ширины (подпись и число рядом, столбцы ровные)
-const tableTemplate = (n, valueWidth) => `minmax(0, 1fr) repeat(${n}, ${valueWidth}) 4.6rem`;
+// Подписи — не уже 8.5rem: длинная занимает не больше двух строк и не рвётся посреди слова;
+// значения и единицы — узкие колонки по содержимому
+const tableTemplate = (n, valueWidth) => `minmax(8.5rem, 1fr) repeat(${n}, ${valueWidth}) 3.75rem`;
+// Ширина таблицы свойств: в окне её столько, сколько влезает в ряд (минимум — подписи и значения)
+export const TABLES_GRID_SX = {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 23rem), 1fr))",
+    columnGap: 3,
+    rowGap: 1.75,
+    alignItems: "start"
+};
 
 // Шапка таблицы: название группы цветом акцента, подписи колонок значений справа и одна сплошная
 // линия под всей шапкой
 const TableHead = ({ title, columns }) => (
     <>
-        <Typography noWrap sx={{ fontSize: "0.74rem", fontWeight: 700, color: "primary.main", alignSelf: "end" }}>
+        <Typography sx={{ fontSize: "0.74rem", lineHeight: 1.25, fontWeight: 700, color: "primary.main", alignSelf: "end" }}>
             {title}
         </Typography>
         {columns.map((c) => (
-            <Typography key={c.key} noWrap sx={{ fontSize: "0.68rem", fontWeight: 600, color: "text.secondary", textAlign: "right", pr: c.inputPad ? 1 : 0, alignSelf: "end" }}>
+            <Typography key={c.key} sx={{ fontSize: "0.68rem", lineHeight: 1.25, fontWeight: 600, color: "text.secondary", textAlign: "right", pr: c.inputPad ? 1 : 0, alignSelf: "end" }}>
                 {c.label}
             </Typography>
         ))}
@@ -153,7 +165,7 @@ const TableHead = ({ title, columns }) => (
 export const PropertyTable = memo(({ title, rows, columns }) => {
     const cols = columns || [{ key: "value", label: "" }];
     return (
-        <Box sx={{ display: "grid", gridTemplateColumns: tableTemplate(cols.length, "4.5rem"), minWidth: 0 }}>
+        <Box sx={{ display: "grid", gridTemplateColumns: tableTemplate(cols.length, "3.75rem"), minWidth: 0 }}>
             {title && <TableHead title={title} columns={cols} />}
             {rows.map((r, i) => {
                 const cell = { py: 0.3, borderBottom: i === rows.length - 1 ? "none" : "1px solid", borderColor: "divider" };
@@ -174,7 +186,7 @@ export const PropertyTable = memo(({ title, rows, columns }) => {
                                 </Typography>
                             );
                         })}
-                        <Typography noWrap sx={{ ...cell, fontSize: "0.72rem", color: "text.secondary", pl: 0.75 }}>{r.unit || ""}</Typography>
+                        <Typography sx={{ ...cell, fontSize: "0.72rem", lineHeight: 1.25, color: "text.secondary", pl: 0.75, whiteSpace: "nowrap" }}>{r.unit || ""}</Typography>
                     </React.Fragment>
                 );
             })}
@@ -218,7 +230,7 @@ export const LibraryLayout = ({ title, items, isSelected, onSelect, getKey, getL
     <Box sx={{ display: "flex", flexDirection: { xs: "column", md: "row" }, minHeight: { md: 360 } }}>
         <Box
             sx={{
-                flex: { md: "0 0 240px" },
+                flex: { md: "0 0 200px" },
                 borderRight: { md: "1px solid" },
                 borderBottom: { xs: "1px solid", md: "none" },
                 borderColor: "divider",
@@ -251,7 +263,7 @@ export const LibraryLayout = ({ title, items, isSelected, onSelect, getKey, getL
                             }}
                         >
                             {getIcon && <Box sx={{ mr: 1, display: "flex", alignItems: "center" }}>{getIcon(item)}</Box>}
-                            <Typography noWrap sx={{ fontSize: "0.82rem", fontWeight: selected ? 600 : 400, color: selected ? "primary.main" : "text.primary" }}>{getLabel(item)}</Typography>
+                            <Typography sx={{ fontSize: "0.82rem", lineHeight: 1.3, fontWeight: selected ? 600 : 400, color: selected ? "primary.main" : "text.primary", overflowWrap: "anywhere" }}>{getLabel(item)}</Typography>
                         </ListItemButton>
                     );
                 })}
