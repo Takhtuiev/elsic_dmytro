@@ -87,10 +87,8 @@ export function useLibraryEditing(kind, value, onChange) {
             setDeleting({ open: true, busy: false, error: e.message || "Request failed" });
         }
     };
-    // Последствия удаления: материал — у скольких сохранённых деталей он пропадёт
-    const usedByParts = kind === "material" && libraryItem
-        ? catalog.parts.filter((p) => p.materialId === libraryItem.id).length
-        : 0;
+    // Последствия удаления: материал — у скольких сохранённых деталей он пропадёт (считает сервер)
+    const usedByParts = kind === "material" ? (libraryItem?.partCount ?? 0) : 0;
 
     return {
         entries,

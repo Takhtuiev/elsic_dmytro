@@ -7,7 +7,7 @@ import { Alert, Box, Button, TextField, Tooltip, Typography } from "@mui/materia
 import FolderOpenIcon from "@mui/icons-material/FolderOpenOutlined";
 import SaveIcon from "@mui/icons-material/SaveOutlined";
 import NoteAddIcon from "@mui/icons-material/NoteAddOutlined";
-import { createCatalogItem, loadCatalog, saveCatalogItem, useCatalog } from "../data/catalog";
+import { createCatalogItem, findPartByName, saveCatalogItem, useCatalog } from "../data/catalog";
 
 // Содержимое детали для сохранения и сравнения: числа — числами, без служебных полей.
 // orientation — ориентация общего вида на экране { rotation (°), mirrored }
@@ -60,9 +60,9 @@ export default function PartBar({ state, orientation, savedPart, invalidReason, 
         try {
             onSaved(await action());
         } catch (e) {
-            // Деталь с этим именем могли сохранить в другом окне — сначала свежий список
-            const list = e.code === "name_taken" ? (await loadCatalog({ force: true }).catch(() => null))?.parts ?? parts : [];
-            const existing = list.find((p) => p.name.toLowerCase() === content.name.toLowerCase() && p.id !== savedPart?.id);
+            // Какая деталь заняла имя — спросить сервер (в этой вкладке загружены не все детали)
+            const found = e.code === "name_taken" ? await findPartByName(content.name).catch(() => null) : null;
+            const existing = found && found.id !== savedPart?.id ? found : null;
             if (existing) setNameTaken({ existing });
             else setError(e.message || "Request failed");
         } finally {

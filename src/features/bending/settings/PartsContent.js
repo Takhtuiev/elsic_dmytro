@@ -1,34 +1,57 @@
-// Список сохранённых деталей: поиск и список слева, геометрия выбранной справа. «Open» загружает деталь в расчёт
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Box, Button, InputAdornment, TextField, Typography } from "@mui/material";
+// Список сохранённых деталей: поиск и список слева, геометрия выбранной справа. «Open» загружает деталь в расчёт.
+// Детали приходят с сервера порциями (по PAGE) с поиском по имени на сервере; «Show more» — следующая порция
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Box, Button, CircularProgress, InputAdornment, TextField, Typography } from "@mui/material";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import SearchIcon from "@mui/icons-material/Search";
 import { useSelector } from "react-redux";
 import { selectCurrentDialog } from "../../../app/store/dialogSlice";
-import { deleteCatalogItem, loadCatalog, useCatalog } from "../data/catalog";
+import { deleteCatalogItem, fetchParts, useCatalog } from "../data/catalog";
 import { LibraryLayout, PropertyTable, useListKeyboardNav } from "./settingsKit";
 import { relativeTime } from "../../../shared/auth/format";
 import PartSketch from "./PartSketch";
 import ConfirmDialog from "../../../shared/ui/ConfirmDialog";
 
 const SIDE = { left: "L", right: "R" };
+const PAGE = 50;
+const SEARCH_DELAY_MS = 250;   // поиск — когда пользователь перестал печатать
 
 export default function PartsContent({ value, onChange }) {
     const currentDialog = useSelector(selectCurrentDialog);
-    const catalog = useCatalog();
+    const catalog = useCatalog({ autoload: false });
     const [query, setQuery] = useState("");
+    // Найденные детали (по порядку сервера), есть ли ещё, загрузка, ошибка
+    const [found, setFound] = useState({ parts: [], hasMore: false, loading: true, error: null });
+    const requestId = useRef(0);
     // Подтверждение удаления: открыто, идёт запрос, ошибка (в окне подтверждения)
     const [deleting, setDeleting] = useState({ open: false, busy: false, error: null });
 
-    useEffect(() => { loadCatalog({ force: true }).catch(() => {}); }, []);
+    // Порция деталей; append — добавить к уже показанным («Show more»). Ответ на устаревший запрос
+    // (пользователь уже ввёл другой текст) отбрасывается
+    const load = useCallback(async (q, offset, append) => {
+        const id = ++requestId.current;
+        setFound((prev) => ({ ...prev, loading: true, error: null }));
+        try {
+            const page = await fetchParts({ q, offset, limit: PAGE });
+            if (id !== requestId.current) return;
+            setFound((prev) => ({ parts: append ? [...prev.parts, ...page.parts] : page.parts, hasMore: page.hasMore, loading: false, error: null }));
+        } catch (e) {
+            if (id === requestId.current) setFound((prev) => ({ ...prev, loading: false, error: e.message || "Request failed" }));
+        }
+    }, []);
 
-    const entries = useMemo(() => {
-        const q = query.trim().toLowerCase();
-        return catalog.parts
-            .filter((p) => !q || p.name.toLowerCase().includes(q))
-            .map((item) => ({ key: item.id, item }));
-    }, [catalog.parts, query]);
-    const selected = value?.id ? catalog.parts.find((p) => p.id === value.id) : null;
+    useEffect(() => {
+        const timer = setTimeout(() => load(query.trim(), 0, false), query ? SEARCH_DELAY_MS : 0);
+        return () => clearTimeout(timer);
+    }, [query, load]);
+
+    // Показанные детали — актуальные из кэша (после сохранения или удаления в этой вкладке)
+    const cache = useMemo(() => new Map(catalog.parts.map((p) => [p.id, p])), [catalog.parts]);
+    const entries = useMemo(
+        () => found.parts.filter((p) => cache.has(p.id)).map((p) => ({ key: p.id, item: cache.get(p.id) })),
+        [found.parts, cache]
+    );
+    const selected = value?.id ? (cache.get(value.id) ?? null) : null;
     const selectedIndex = entries.findIndex((e) => e.item.id === selected?.id);
 
     const select = useCallback((e) => onChange?.(e.item), [onChange]);
@@ -72,7 +95,24 @@ export default function PartsContent({ value, onChange }) {
                 getKey={getKey}
                 getLabel={(e) => e.item.name}
                 getIcon={(e) => <PartSketch part={e.item} compact width={36} height={22} />}
-                empty={catalog.parts.length ? "Choose a part in the list" : "No saved parts yet. Use Save next to the part name."}
+                empty={found.loading || entries.length
+                    ? "Choose a part in the list"
+                    : query.trim() ? `No parts match “${query.trim()}”` : "No saved parts yet. Use Save next to the part name."}
+                footer={(
+                    <Box sx={{ px: 0.75, pt: 1, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 0.5 }}>
+                        {found.loading && <CircularProgress size={18} />}
+                        {found.error && <Typography sx={{ fontSize: "0.75rem", color: "error.main" }}>{found.error}</Typography>}
+                        {!found.loading && (found.hasMore || found.error) && (
+                            <Button
+                                size="small"
+                                onClick={() => load(query.trim(), found.error ? 0 : found.parts.length, !found.error)}
+                                sx={{ textTransform: "none", px: 0.5 }}
+                            >
+                                {found.error ? "Try again" : "Show more"}
+                            </Button>
+                        )}
+                    </Box>
+                )}
             >
                 {selected && (
                     <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>

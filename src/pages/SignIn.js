@@ -6,7 +6,7 @@ import {
 import GoogleIcon from "@mui/icons-material/Google";
 import VisibilityIcon from "@mui/icons-material/VisibilityOutlined";
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOffOutlined";
-import { useAuth } from "../shared/auth/AuthProvider";
+import { useAuth, useProviders } from "../shared/auth/AuthProvider";
 
 const PASSWORD_MIN_LENGTH = 8;
 
@@ -19,7 +19,8 @@ const QUERY_ERRORS = {
 const safeReturnTo = (value) => (value && value.startsWith("/") && !value.startsWith("//") ? value : "/");
 
 export default function SignIn() {
-    const { isSignedIn, loading, providers, login, register, loginWithGoogle } = useAuth();
+    const { isSignedIn, loading, login, register, loginWithGoogle } = useAuth();
+    const providers = useProviders();
     const [params] = useSearchParams();
     const navigate = useNavigate();
     const returnTo = safeReturnTo(params.get("returnTo"));

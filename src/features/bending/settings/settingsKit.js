@@ -225,8 +225,8 @@ export const PropertyEditTable = memo(({ title, rows, columns, onChange }) => {
 PropertyEditTable.displayName = "PropertyEditTable";
 
 // Окно справочника: список слева, свойства выбранного справа
-// getIcon — необязательный значок перед названием (например, схема детали)
-export const LibraryLayout = ({ title, items, isSelected, onSelect, getKey, getLabel, getIcon, children, empty }) => (
+// getIcon — необязательный значок перед названием (например, схема детали); footer — под списком (например, «Show more»)
+export const LibraryLayout = ({ title, items, isSelected, onSelect, getKey, getLabel, getIcon, footer, children, empty }) => (
     <Box sx={{ display: "flex", flexDirection: { xs: "column", md: "row" }, minHeight: { md: 360 } }}>
         <Box
             sx={{
@@ -268,6 +268,7 @@ export const LibraryLayout = ({ title, items, isSelected, onSelect, getKey, getL
                     );
                 })}
             </List>
+            {footer}
         </Box>
         <Box sx={{ flex: 1, minWidth: 0, p: 2 }}>
             {children || (

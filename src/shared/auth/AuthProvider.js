@@ -23,7 +23,6 @@ const sameUser = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export function AuthProvider({ children }) {
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(true);
-    const [providers, setProviders] = useState({ password: true, google: false });
 
     const lastRefresh = useRef(0);
 
@@ -56,9 +55,6 @@ export function AuthProvider({ children }) {
 
     useEffect(() => {
         refresh();
-        apiFetch("/auth/providers")
-            .then((data) => setProviders({ password: true, google: Boolean(data?.google) }))
-            .catch(() => {});
     }, [refresh]);
 
     const login = useCallback(async (email, password) => {
@@ -97,7 +93,6 @@ export function AuthProvider({ children }) {
     const value = useMemo(() => ({
         user,
         loading,
-        providers,
         isSignedIn: Boolean(user),
         hasPermission: (permission) => Boolean(user?.permissions?.includes(permission)),
         hasRole: (role) => Boolean(user?.roles?.includes(role)),
@@ -108,7 +103,7 @@ export function AuthProvider({ children }) {
         loginWithGoogle,
         updateProfile,
         changePassword
-    }), [user, loading, providers, refresh, login, register, logout, loginWithGoogle, updateProfile, changePassword]);
+    }), [user, loading, refresh, login, register, logout, loginWithGoogle, updateProfile, changePassword]);
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
@@ -130,6 +125,25 @@ export function useAccessWatch(active) {
         schedule();
         return () => clearTimeout(timer);
     }, [active, refresh]);
+}
+
+// Способы входа (есть ли Google). Нужны только странице входа и аккаунта, поэтому запрашиваются
+// там, при первом показе, и один раз за загрузку страницы
+let providersPromise = null;
+const DEFAULT_PROVIDERS = { password: true, google: false };
+export function useProviders() {
+    const [providers, setProviders] = useState(DEFAULT_PROVIDERS);
+    useEffect(() => {
+        let alive = true;
+        if (!providersPromise) {
+            providersPromise = apiFetch("/auth/providers")
+                .then((data) => ({ password: true, google: Boolean(data?.google) }))
+                .catch(() => { providersPromise = null; return DEFAULT_PROVIDERS; });
+        }
+        providersPromise.then((p) => { if (alive) setProviders(p); });
+        return () => { alive = false; };
+    }, []);
+    return providers;
 }
 
 export function useAuth() {

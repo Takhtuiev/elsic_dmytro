@@ -9,7 +9,7 @@ import PhoneIcon from "@mui/icons-material/PhoneIphoneOutlined";
 import CheckIcon from "@mui/icons-material/CheckCircleOutline";
 import LockIcon from "@mui/icons-material/LockOutlined";
 import { apiFetch } from "../../shared/auth/api";
-import { useAuth } from "../../shared/auth/AuthProvider";
+import { useAuth, useProviders } from "../../shared/auth/AuthProvider";
 import {
     describeUserAgent, displayName, formatDate, permissionHint, permissionTitle, relativeTime
 } from "../../shared/auth/format";
@@ -263,7 +263,8 @@ function DevicesPanel({ onChange }) {
 // --- Страница ----------------------------------------------------------------------
 
 export default function MyAccount() {
-    const { user, loading, providers, updateProfile, changePassword, logout, refresh } = useAuth();
+    const { user, loading, updateProfile, changePassword, logout, refresh } = useAuth();
+    const providers = useProviders();
     const navigate = useNavigate();
 
     if (loading) return <Box sx={{ display: "flex", justifyContent: "center", py: 8 }}><CircularProgress size={28} /></Box>;

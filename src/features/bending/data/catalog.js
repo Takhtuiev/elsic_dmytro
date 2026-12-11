@@ -1,5 +1,8 @@
-// Справочники материалов и станков и общий список деталей с сервера (/api/catalog). Одно общее хранилище на приложение:
+// Справочники материалов и станков с сервера (/api/catalog). Одно общее хранилище на приложение:
 // его читают страница расчёта и окна справочников (они рисуются вне страницы, в DialogManager).
+// Детали при загрузке не приходят (их может быть много): окно деталей запрашивает их порциями
+// (fetchParts), а в parts хранятся только детали, уже встреченные в этой вкладке — открытые,
+// сохранённые, показанные в списке.
 // Элемент для модели — плоский объект { id, version, name, ...параметры }: как раньше в parameters.js,
 // плюс id и version записи в базе.
 import { useEffect, useSyncExternalStore } from "react";
@@ -22,15 +25,17 @@ const getSnapshot = () => state;
 
 const KIND_LIST = { material: "materials", machine: "machines", part: "parts" };
 
-// Запись базы → объект модели и обратно. У детали ещё права и автор (только для показа)
+// Запись базы → объект модели и обратно. У детали ещё права и автор, у материала — сколько деталей
+// его используют (только для показа, на сервер не отправляются)
 const toModel = (item) => ({
     id: item.id,
     version: item.version,
     name: item.name,
     ...item.data,
+    ...(item.partCount !== undefined && { partCount: item.partCount }),
     ...(item.kind === "part" && { canEdit: item.canEdit, isMine: item.isMine, createdBy: item.createdBy, updatedAt: item.updatedAt })
 });
-const toPayload = ({ id, version, name, canEdit, isMine, createdBy, updatedAt, ...data }) => ({ name, data, version });
+const toPayload = ({ id, version, name, canEdit, isMine, createdBy, updatedAt, partCount, ...data }) => ({ name, data, version });
 
 export function loadCatalog({ force = false } = {}) {
     if (pending) return pending;
@@ -43,7 +48,6 @@ export function loadCatalog({ force = false } = {}) {
                 error: null,
                 materials: r.materials.map(toModel),
                 machines: r.machines.map(toModel),
-                parts: (r.parts || []).map(toModel),
                 canManage: Boolean(r.canManage)
             });
             return state;
@@ -62,8 +66,6 @@ const replaceItem = (kind, item) => {
     const list = state[key];
     const exists = list.some((x) => x.id === item.id);
     const next = exists ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item];
-    // Детали — по имени, как отдаёт сервер; справочники — в своём порядке
-    if (kind === "part") next.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
     setState({ [key]: next });
     return item;
 };
@@ -84,6 +86,29 @@ export async function deleteCatalogItem(kind, id) {
     await apiFetch(`/catalog/${kind}/${id}`, { method: "DELETE" });
     const key = KIND_LIST[kind];
     setState({ [key]: state[key].filter((x) => x.id !== id) });
+}
+
+// Детали порциями: q — часть имени; { parts, hasMore }. Полученные детали попадают в кэш parts
+export async function fetchParts({ q = "", offset = 0, limit = 50 } = {}) {
+    const params = new URLSearchParams({ q, offset: String(offset), limit: String(limit) });
+    const r = await apiFetch(`/catalog/parts?${params}`);
+    const parts = r.parts.map(toModel);
+    rememberParts(parts);
+    return { parts, hasMore: Boolean(r.hasMore) };
+}
+
+// Деталь с этим именем (без учёта регистра) или null — для вопроса «заменить или сохранить копией»
+export async function findPartByName(name) {
+    const target = name.trim().toLowerCase();
+    const { parts } = await fetchParts({ q: name.trim(), limit: 200 });
+    return parts.find((p) => p.name.toLowerCase() === target) || null;
+}
+
+function rememberParts(parts) {
+    if (!parts.length) return;
+    const byId = new Map(state.parts.map((p) => [p.id, p]));
+    for (const p of parts) byId.set(p.id, p);
+    setState({ parts: [...byId.values()] });
 }
 
 // Тот же элемент справочника: по id, у старых значений без id — по имени
