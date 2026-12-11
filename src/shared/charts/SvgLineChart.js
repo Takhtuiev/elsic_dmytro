@@ -26,6 +26,15 @@ import {
     VALUE_FONT
 } from "./chartLayout";
 
+// Подписи линий с одинаковым текстом почти в одном месте (две линии на «5 мм») — одна, самая важная
+const dedupeAxisMarks = (marks) => {
+    const kept = [];
+    for (const m of [...marks].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0))) {
+        if (!kept.some((k) => k.text === m.text && Math.abs(k.pos - m.pos) < Math.max(k.size, m.size))) kept.push(m);
+    }
+    return kept;
+};
+
 // ============================================================================
 // Оформление
 // ============================================================================
@@ -367,7 +376,7 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
 
     // --- Пределы и подписи осей ---
     const yLimitMarks = placeAxisMarks(
-        yLimits.map((l, i) => ({
+        dedupeAxisMarks(yLimits.map((l, i) => ({
             value: l.value,
             y: ys(l.value),
             pos: ys(l.value),
@@ -375,7 +384,7 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
             priority: l.priority ?? (yLimits.length - i),
             color: l.color || palette.text.secondary,
             text: fmtYExact(l.value)
-        })),
+        }))),
         // как и подписи делений, подпись предела на краю центрируется по рамке, а не вдавливается внутрь
         { lo: plot.t - (TICK_FONT + 2) / 2, hi: plot.b + (TICK_FONT + 2) / 2, gap: 2, maxShift: 16 }
     ).map((m) => ({ ...m, labelY: m.labelPos }));
@@ -426,7 +435,7 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
     const rightEdgeHalfW = textWidth(rightEdgeText, TICK_FONT) / 2;
 
     // Подписи всех значимых линий имеют приоритет над делениями шкалы
-    const rawXLimits = xLines
+    const rawXLimits = dedupeAxisMarks(xLines
         .filter(l => l.axisMark !== false)
         .map((l, i) => {
             const text = formatExact(l.value, xDecimals, xTickInfo.step) + (Math.abs(l.value - xd1) < 1e-9 ? xUnitText : "");
@@ -440,7 +449,7 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
                 bold: true,
                 text
             };
-        });
+        }));
     // Края шкалы показываются всегда и не сдвигаются: подписи линий рядом с ними отодвигаются сами.
     // Если на краю стоит линия, её подпись и есть подпись края.
     for (const [value, text] of [[xd0, leftEdgeText], [xd1, rightEdgeText]]) {
