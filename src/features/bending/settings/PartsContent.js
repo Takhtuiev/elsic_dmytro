@@ -73,7 +73,7 @@ export default function PartsContent({ value, onChange }) {
     const profileText = selected
         ? selected.shelves.map((s, i) => `${s.length}${SIDE[s.side] ?? ""}${selected.bends[i] ? ` ∠${selected.bends[i].angle}°${SIDE[selected.bends[i].direction] ?? ""}` : ""}`).join("  ")
         : "";
-    const author = selected?.createdBy ? (selected.createdBy.name || selected.createdBy.email) : "—";
+    const author = selected?.createdBy ? (selected.createdBy.name || "Another user") : "—";
 
     return (
         <Box sx={{ display: "flex", flexDirection: "column" }}>

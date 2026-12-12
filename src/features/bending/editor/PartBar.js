@@ -87,7 +87,7 @@ export default function PartBar({ state, orientation, savedPart, invalidReason, 
         ? (state.part ? "Deleted from the part list" : "Not saved yet")
         : dirty ? "Unsaved changes" : "Saved";
     const owner = savedPart && !savedPart.isMine && savedPart.createdBy
-        ? `by ${savedPart.createdBy.name || savedPart.createdBy.email}${canOverwrite ? "" : " · read-only"}`
+        ? `by ${savedPart.createdBy.name || "another user"}${canOverwrite ? "" : " · read-only"}`
         : "";
     // Три действия одной группой: открыть, новая из текущей, сохранить
     const btnSx = { textTransform: "none", py: 0, px: 1, minHeight: 26, minWidth: 0, whiteSpace: "nowrap" };
