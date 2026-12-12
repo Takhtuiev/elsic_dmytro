@@ -415,8 +415,11 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
         if (topLabel) topLabel.item.text += yUnitText;
     }
 
+    // Правило то же, что для оси Y: из линий с одинаковым значением показывается первая
+    // (и сама линия, и её подпись на оси) — важная линия ставится в списке раньше.
     const xLines = (xAxis.lines || [])
-        .filter(l => isNum(l?.value) && l.value >= xMinV - 1e-9 && l.value <= xMaxV + 1e-9)
+        .filter((l, i, a) => isNum(l?.value) && l.value >= xMinV - 1e-9 && l.value <= xMaxV + 1e-9
+            && a.findIndex(o => isNum(o?.value) && Math.abs(o.value - l.value) < 1e-9) === i)
         .map(l => ({ ...l, x: xs(l.value) }));
 
     const xTickValues = [...xTickInfo.ticks];

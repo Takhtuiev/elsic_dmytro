@@ -470,7 +470,11 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
     const baseYAxis = useMemo(() => createTemperatureYAxis(profile?.material, themeColors), [profile?.material, themeColors]);
 
     // Общая шкала температур «по времени» и «по ширине»
-    const processYAxis = useMemo(() => processTemperatureAxis(rawData, baseYAxis), [rawData, baseYAxis]);
+    const errorBoundC = result2D?.technicalMetrics?.accuracy?.errorBoundC;
+    const processYAxis = useMemo(
+        () => processTemperatureAxis(rawData, baseYAxis, errorBoundC),
+        [rawData, baseYAxis, errorBoundC]
+    );
 
     const timeDynamicsChart = useMemo(
         () => (showTimeDynamics ? buildTimeDynamicsChart(rawData, heatTimeSec, processYAxis, themeColors, layerColors) : null),

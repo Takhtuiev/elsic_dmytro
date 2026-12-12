@@ -21,14 +21,17 @@ export const HEATER_GROUPS = [
         title: "Radiation",
         props: [
             { path: ["heaterEmissivity"], label: "Heater emissivity", unit: "", step: 0.01, max: 1 },
-            { path: ["radiationGain"], label: "Radiation gain", unit: "", step: 0.01 }
+            { path: ["radiationGain"], label: "Radiation gain", unit: "", step: 0.01 },
+            { path: ["wallBrightness"], label: "Box wall brightness", unit: "", hint: "box walls relative to the heater: 0 — no exchange, 1 — like the heater", step: 0.05, max: 1 }
         ]
     },
     {
         title: "Box opening",
         props: [
             { path: ["boxOpeningWidthMm"], label: "Opening width", unit: "mm" },
-            { path: ["boxOpeningDistanceMm"], label: "Distance to sheet", unit: "mm" }
+            { path: ["boxOpeningDistanceMm"], label: "Distance to sheet", unit: "mm" },
+            { path: ["heaterTubeDiameterMm"], label: "Heater tube diameter", unit: "mm", hint: "empty — the slot radiates as a flat strip" },
+            { path: ["heaterRecessMm"], label: "Heater recess", unit: "mm", hint: "slot exit to heater surface" }
         ]
     },
     {

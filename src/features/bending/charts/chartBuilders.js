@@ -186,9 +186,11 @@ const createContoursAxes = (roundedXMax, lastXCoord, matKFactor, colors) => {
             unit: "mm",
             min: lastXCoord,
             max: 0,
+            // Нейтральная ось K·t — первой: из совпадающих по значению линий график показывает
+            // первую, и при K = 0.5 синяя линия K иначе скрывалась бы линией середины.
             lines: [
-                { value: lastXCoord / 2, color: alpha(colors.divider, 0.3) },
                 { value: lastXCoord * matKFactor, color: colors.infoMain },
+                { value: lastXCoord / 2, color: alpha(colors.divider, 0.3) },
             ],
             ranges: [],
         },
@@ -198,11 +200,14 @@ const createContoursAxes = (roundedXMax, lastXCoord, matKFactor, colors) => {
 // Общая шкала температур для графиков процесса («по времени» и «по ширине»): одни и те же
 // температуры должны читаться одинаково. Диапазон — все кривые обоих графиков и окно
 // формования; над максимумом — не меньше половины шага, края округлены до этого шага.
+// toleranceC — заявленная погрешность расчёта: отклонения данных за деление шкалы меньше неё
+// неотличимы от численного шума (напр. центр на первом шаге 19.99994 °C при начальных 20 °C)
+// и не должны добавлять пустое деление.
 const PROCESS_CURVE_KEYS = ["rawHorTopH", "rawHorMidH", "rawHorBotH", "rawHorTopP", "rawHorMidP", "rawHorBotP"];
 // Края шкалы округляются до шага ~1/10 диапазона: «красиво», но без пустых полос
 const PROCESS_AXIS_ROUNDING_DIVISIONS = 10;
 const PROCESS_AXIS_TOP_HEADROOM_STEPS = 0.5;   // над максимумом — не меньше половины шага
-export const processTemperatureAxis = (rawData, baseYAxis) => {
+export const processTemperatureAxis = (rawData, baseYAxis, toleranceC = 0) => {
     let lo = Infinity, hi = -Infinity;
     const take = (points) => {
         for (const p of points || []) {
@@ -224,7 +229,8 @@ export const processTemperatureAxis = (rawData, baseYAxis) => {
     if (!(hi > lo)) return baseYAxis;
     const step = niceStep(hi - lo, PROCESS_AXIS_ROUNDING_DIVISIONS);
     if (Number.isFinite(dataHi)) hi = Math.max(hi, dataHi + step * PROCESS_AXIS_TOP_HEADROOM_STEPS);
-    return { ...baseYAxis, min: Math.floor(lo / step + 1e-9) * step, max: Math.ceil(hi / step - 1e-9) * step };
+    const tol = Number.isFinite(toleranceC) && toleranceC > 0 ? toleranceC : 0;
+    return { ...baseYAxis, min: Math.floor((lo + tol) / step + 1e-9) * step, max: Math.ceil((hi - tol) / step - 1e-9) * step };
 };
 
 export const buildTimeDynamicsChart = (rawData, heatTimeSec, processYAxis, colors, layerColors) => {
@@ -397,7 +403,7 @@ export const buildSpatialCharts = (rawData, baseYAxis, processYAxis, matKFactor,
                 { name: "Cooling (Vertical Slice)", points: vertPointsPause || [], color: colors.textPrimary, opacity: 1, lineWidth: 1.6 },
             ],
             axes: {
-                x: { unit: "mm", lines: [{ value: thickness / 2, color: colors.textSecondary }, { value: thickness * matKFactor, color: colors.infoMain }], ranges: [] },
+                x: { unit: "mm", lines: [{ value: thickness * matKFactor, color: colors.infoMain }, { value: thickness / 2, color: colors.textSecondary }], ranges: [] },
                 y: baseYAxis,
             },
         },

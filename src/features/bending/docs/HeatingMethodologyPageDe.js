@@ -1,1071 +1,468 @@
+// Methodik der Wärmeberechnung (DE). Übersetzung von HeatingMethodologyPage.js — beide Seiten
+// beschreiben das Modell aus simulation/heating2DModel.js und werden gemeinsam aktualisiert.
+// Regel: jede übernommene Methode und Formel mit Literaturverweis [n]; eigene Lösungen als für diese
+// Aufgabe entwickelt gekennzeichnet; Abkürzungen bei der ersten Verwendung ausgeschrieben
 import React from "react";
-import {
-    Box,
-    Container,
-    Paper,
-    Stack,
-    Typography,
-    List,
-    ListItem,
-    Chip,
-    Grid
-} from "@mui/material";
-import { BlockMath } from "react-katex";
-import "katex/dist/katex.min.css";
+import { Bullets, Cite, CrossSectionFigure, Formula, Legend, M, MethodologyPage, Note, P, REFERENCES, Steps } from "./MethodologyLayout";
 
-const bodySx = {
-    color: "text.secondary",
-    lineHeight: 1.75
-};
+const OWN = "für diese Aufgabe entwickelt";
 
-function Formula({
-                     children,
-                     title,
-                     source
-                 }: {
-    children: string;
-    title: string;
-    source: React.ReactNode;
-}) {
-    return (
-        <Paper
-            variant="outlined"
-            sx={{
-                my: 2.5,
-                px: { xs: 1, sm: 3 },
-                py: { xs: 2, sm: 2.5 },
-                overflowX: "auto",
-                borderRadius: 2,
-                bgcolor: "grey.50",
-                borderColor: "grey.200",
-                boxShadow: "inset 0 1px 2px rgba(0,0,0,0.02)"
-            }}
-        >
-            <Typography
-                variant="subtitle2"
-                sx={{
-                    color: "text.primary",
-                    fontWeight: 700,
-                    mb: 1
-                }}
-            >
-                {title}
-            </Typography>
-
-            <Box
-                sx={{
-                    "& .katex": {
-                        fontSize: {
-                            xs: "1.05rem",
-                            sm: "1.25rem"
-                        }
-                    }
-                }}
-            >
-                <BlockMath math={children} />
-            </Box>
-
-            <Typography
-                variant="caption"
-                sx={{
-                    display: "block",
-                    mt: 1.5,
-                    color: "text.secondary",
-                    lineHeight: 1.5
-                }}
-            >
-                <b>Quelle:</b> {source}
-            </Typography>
-        </Paper>
-    );
-}
-
-function FlowBox({ children }: { children: React.ReactNode }) {
-    return (
-        <Paper
-            variant="outlined"
-            sx={{
-                p: 2,
-                textAlign: "center",
-                height: "100%",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                borderRadius: 2,
-                bgcolor: "background.paper"
-            }}
-        >
-            <Typography
-                variant="body2"
-                fontWeight={600}
-            >
-                {children}
-            </Typography>
-        </Paper>
-    );
-}
-
-function StyledListItem({ children }: { children: React.ReactNode }) {
-    return (
-        <ListItem
-            sx={{
-                display: "flex",
-                alignItems: "flex-start",
-                gap: 1.25,
-                py: 1,
-                px: 0,
-                borderBottom: "1px solid",
-                borderColor: "divider",
-                "&:last-child": {
-                    borderBottom: "none"
-                }
-            }}
-        >
-            <Box
-                sx={{
-                    width: 6,
-                    height: 6,
-                    minWidth: 6,
-                    borderRadius: "50%",
-                    bgcolor: "primary.main",
-                    mt: "0.65em"
-                }}
-            />
-
-            <Typography
-                variant="body1"
-                sx={{
-                    ...bodySx,
-                    flex: 1
-                }}
-            >
-                {children}
-            </Typography>
-        </ListItem>
-    );
-}
+const PARTS = [
+    "Teil A · Aufgabe und wissenschaftliche Grundlage",
+    "Teil B · Physikalisches Modell",
+    "Teil C · Ergebnisgrößen",
+    "Teil D · Numerische Lösung und Genauigkeit",
+    "Teil E · Annahmen und Validierung"
+];
 
 const sections = [
     {
-        number: "1",
-        title: "Auswahl der Berechnungsmethode",
+        part: PARTS[0],
+        title: "Was berechnet wird",
         content: (
             <>
-                <Typography sx={bodySx}>
-                    Für die Abschätzung der Aufheizzeit thermoplastischer
-                    Werkstücke können unterschiedliche mathematische Ansätze
-                    verwendet werden – von einfachen empirischen Beziehungen
-                    bis hin zur instationären numerischen Berechnung des
-                    Temperaturfeldes über die Werkstückdicke.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    <b>1. Empirischer Ansatz – Potenzabhängigkeit</b><br />
-                    Eine einfache Möglichkeit besteht darin, die Aufheizzeit
-                    über einen empirischen Zusammenhang mit der Materialdicke
-                    zu beschreiben:
-                </Typography>
-
+                <P first>
+                    Die Platte wird in der Maschine beidseitig erwärmt: über und unter ihr liegen Heizkästen mit
+                    Rohrheizkörpern, die Wärme tritt durch einen schmalen Schlitz des Kastens aus. Erwärmt wird der
+                    Streifen unter dem Schlitz — an ihm wird die Platte anschließend gebogen. Die Berechnung verfolgt die
+                    Temperatur im Querschnitt „Dicke × Breite“ während der Erwärmung und während der Pause zwischen
+                    Erwärmung und Biegen.
+                </P>
+                <P>Ergebnisse der Berechnung:</P>
+                <Bullets
+                    items={[
+                        "Heizzeit bis zum vorgegebenen Ziel (oder das Temperaturfeld nach einer vorgegebenen Zeit);",
+                        "Temperaturverteilung über Dicke und Breite am Ende der Erwärmung und im Moment des Biegens;",
+                        "Breite der Biegezone — des Streifens, in dem die gesamte Dicke ausreichend zum Umformen erwärmt ist;",
+                        "Temperaturdifferenz im Querschnitt, Temperatur der Heizkörper über der Zeit;",
+                        "Abschätzung des numerischen Rechenfehlers in Kelvin."
+                    ]}
+                />
+                <P>
+                    Eingangsdaten: Werkstoff (thermophysikalische Eigenschaften und Kenntemperaturen), Maschine
+                    (Geometrie der Heizkästen, Parameter der Heizkörper und des Reglers, Wärmeübergang), Plattendicke
+                    und Berechnungsparameter (Heizziel, Pausendauer, Hallentemperaturen, Genauigkeit).
+                </P>
+            </>
+        )
+    },
+    {
+        part: PARTS[0],
+        title: "Wissenschaftliche Grundlage und Anpassung an Heizkästen",
+        content: (
+            <>
+                <P first>
+                    Grundlage der Methodik sind die Arbeiten von Buffel et al. (KU Leuven) zur experimentellen und numerischen Untersuchung der Erwärmung thermoplastischer
+                    Platten beim Thermoformen: Buffel et al. (2015) <Cite k="buffel2015" /> und Buffel et al. (2017){" "}
+                    <Cite k="buffel2017" />. Dort wird die Temperatur über die Plattendicke mit einem
+                    Finite-Differenzen-Modell berechnet; der Strahler wirkt als Randbedingung an der Oberfläche, ins
+                    Innere gelangt die Wärme durch Wärmeleitung. Die Rechnung ist mit Messungen verglichen.
+                </P>
+                <P>
+                    In diesen Arbeiten bestrahlen die Strahler die Platte flächig gleichmäßig, ein eindimensionales (1D)
+                    Modell über die Dicke genügt. In der Biegemaschine ist es anders: Der Schlitz des Kastens ist schmal
+                    (in der Maschinenbibliothek 10 mm) und nah an der Platte, Einstrahlung und Heißluft ändern sich über
+                    die Breite stark, und die Wärme fließt aus dem erwärmten Streifen seitlich ab. Deshalb ist das Modell
+                    zweidimensional (2D). Von Buffel et al. <Cite k={["buffel2015", "buffel2017"]} /> übernommen ist der
+                    physikalische Ansatz: Randbedingung an der Oberfläche, Wärmeleitung im Inneren, Prüfung durch
+                    Messungen. Zweidimensionaler Ansatz, Heizgeometrie, Randbedingungen und numerisches Verfahren sind{" "}
+                    {OWN}.
+                </P>
+                <Note title="Annahme zur Strahlungsabsorption">
+                    Die PVC-Platte gilt als undurchlässig: Die Strahlung des Heizkörpers wird an der Oberfläche
+                    absorbiert, ein Eindringen in die Tiefe wird nicht modelliert — wie im Finite-Differenzen-Modell von
+                    Buffel et al. (2015) <Cite k="buffel2015" />. Die Autoren vergleichen Halogen- und Keramikstrahler
+                    und führen die tiefere Wirkung der Halogenstrahler auf deren kurzwellige Strahlung zurück. Ein
+                    Rohrheizkörper strahlt wie ein Keramikstrahler langwellig, für ihn liegt die Annahme näher an der
+                    Realität. Es ist eine Modellannahme, keine Behauptung, dass in der Tiefe gar keine Absorption
+                    stattfindet.
+                </Note>
+            </>
+        )
+    },
+    {
+        part: PARTS[1],
+        title: "Rechengebiet",
+        content: (
+            <>
+                <CrossSectionFigure
+                    labels={{ axis: "Symmetrieachse, y = 0", slot: "Schlitz 2a", bendZone: "Biegezone 2b", heaterBox: ["Heizkasten (Alu-Profil)", "mit Rohrheizkörper"], sheet: "Platte", radiation: "Strahlung" }}
+                    caption="Querschnitt der Maschine, Blick entlang des Rohrheizkörpers (nicht maßstäblich): über und unter der Platte Heizkästen mit Rohrheizkörpern, Strahlung durch den Schlitz, erwärmter Streifen und Biegezone."
+                />
+                <P first>
+                    Berechnet wird der Querschnitt der Platte: <M>x</M> über die Dicke (ab der Oberseite),{" "}
+                    <M>y</M> über die Breite ab der Schlitzachse. Längs des Heizkörpers gilt die Platte als lang: Eine
+                    Temperaturänderung in dieser Richtung wird nicht berücksichtigt. Der Querschnitt ist symmetrisch zur
+                    Schlitzachse, berechnet wird die Hälfte; auf der Achse gilt die Symmetriebedingung{" "}
+                    <M>{String.raw`\partial T/\partial y = 0`}</M> (kein Wärmestrom durch die Symmetrieebene){" "}
+                    <Cite k="holman" />.
+                </P>
+                <P>
+                    Die Breite des Gebiets wird nicht vorgegeben, sondern wächst während der Rechnung ({OWN}). Die
+                    Heizzone reicht von der Achse bis zum Ende des Heißluftübergangs am Schlitz (siehe Abschnitt 6).
+                    Dahinter liegen Plattenspalten, die von Anfang an eindimensional, nur über die Dicke, gerechnet
+                    werden: ihre eigene Erwärmung durch die Kästen ohne seitliche Wärme. Weicht die äußerste Spalte des
+                    2D-Gebiets merklich von ihrem 1D-Zwilling ab (die seitliche Wärme hat den Rand erreicht), wird die
+                    nächste Spalte mit der Temperatur aus ihrer 1D-Historie hinzugefügt. Grenze des Gebiets: 150 mm ab
+                    der Achse.
+                </P>
+                <P>
+                    Es gibt auch einen eindimensionalen Modus: nur die Dicke auf der Schlitzachse, ohne seitlichen
+                    Wärmeabfluss. Er ist schneller, überschätzt aber die Erwärmung der Achse und liefert keine
+                    Biegezonenbreite.
+                </P>
+            </>
+        )
+    },
+    {
+        part: PARTS[1],
+        title: "Wärmeleitungsgleichung und Werkstoffeigenschaften",
+        content: (
+            <>
                 <Formula
-                    title="Empirische Potenzabhängigkeit der Aufheizzeit"
-                    source={
-                        <>
-                            Allgemeine Form eines empirischen Zusammenhangs
-                            zwischen Aufheizzeit und Materialdicke.
-                            In der zuvor betrachteten Näherung wurde der
-                            Exponent <b>n = 1,35</b> verwendet. Dieser Wert
-                            ist ein Parameter einer bestimmten empirischen
-                            Beziehung und keine universelle physikalische
-                            Konstante.
-                        </>
-                    }
+                    title="Instationäre Wärmeleitung im Querschnitt"
+                    tex={String.raw`\rho\,c_p(T)\,\frac{\partial T}{\partial t}=\frac{\partial}{\partial x}\!\left(\lambda\,\frac{\partial T}{\partial x}\right)+\frac{\partial}{\partial y}\!\left(\lambda\,\frac{\partial T}{\partial y}\right)`}
+                    source={<>Quelle: Wärmeleitungsgleichung (Fourier-Gesetz) im zweidimensionalen Fall ohne innere Wärmequellen <Cite k="holman" />.</>}
                 >
-                    {String.raw`t \sim s^{\,n}`}
+                    Dichte <M>\rho</M> und Wärmeleitfähigkeit <M>\lambda</M> sind Konstanten aus der
+                    Werkstoffbibliothek; die spezifische Wärmekapazität hängt von der Temperatur ab.
                 </Formula>
-
-                <Typography sx={{ ...bodySx, mt: 1 }}>
-                    <i>Einschränkung:</i> Dieser Ansatz liefert lediglich
-                    eine schnelle technische Abschätzung. Er beschreibt weder
-                    das Temperaturfeld im Inneren des Werkstücks noch die
-                    konkreten Wärmeübertragungsbedingungen der Heizzone.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    <b>
-                        2. Analytischer Ansatz – klassische Lösungen
-                        der Wärmeleitungsgleichung
-                    </b><br />
-                    Für einfache Geometrien können analytische Lösungen der
-                    instationären Wärmeleitungsgleichung, beispielsweise in
-                    Form von Fourier-Reihen, zur Berechnung der
-                    Temperaturverteilung verwendet werden.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 1 }}>
-                    <i>Einschränkung:</i> Solche Lösungen setzen stark
-                    vereinfachte Geometrien, Randbedingungen und
-                    thermophysikalische Eigenschaften voraus. Bei einer
-                    konkreten Heizzone mit beidseitiger Erwärmung,
-                    Strahlung, Konvektion, temperaturabhängigen
-                    Materialeigenschaften und anschließender Abkühlung
-                    wird die analytische Beschreibung deutlich komplexer.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    <b>
-                        3. Gewählter Ansatz – instationäre numerische
-                        Modellierung
-                    </b><br />
-                    Für die vorliegende Anwendung wird daher ein
-                    instationäres numerisches Modell des Temperaturfeldes
-                    verwendet. Dieser Ansatz ermöglicht die Berücksichtigung
-                    der konkreten Heizkonfiguration sowie der zeitlichen
-                    Entwicklung der Temperatur über die Werkstückdicke.
-                </Typography>
-
-                <List component="ul" sx={{ mt: 1.5, p: 0 }}>
-                    <StyledListItem>
-                        Beidseitige Erwärmung des Werkstücks durch die
-                        betrachtete Heizanlage mit Rohrheizelementen.
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        Strahlungs- und Konvektionswärmeübertragung
-                        an den Werkstückoberflächen.
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        Temperaturabhängige thermophysikalische
-                        Eigenschaften des Werkstoffs.
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        Zeitabhängige Temperaturverteilung über die
-                        gesamte Werkstückdicke.
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        Übergang von der Heizzone in die Transport- und
-                        Abkühlphase.
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        Überwachung des Formungstemperaturbereichs und
-                        der Temperatur des beginnenden thermischen Abbaus.
-                    </StyledListItem>
-                </List>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Der numerische Ansatz ermöglicht damit nicht nur die
-                    Bestimmung der Aufheizzeit, sondern auch die Berechnung
-                    des thermischen Zustands des Werkstücks und der
-                    Temperaturverteilung über seine Dicke.
-                </Typography>
-            </>
-        )
-    },
-
-    {
-        number: "2",
-        title: "Wissenschaftliche Grundlage und Anpassung an Rohrheizelemente",
-        content: (
-            <>
-                <Typography sx={bodySx}>
-                    Die wissenschaftliche Grundlage der vorliegenden
-                    Berechnung bilden Arbeiten von Buffel und seinen
-                    Mitautoren zur experimentellen und numerischen
-                    Untersuchung der Erwärmung thermoplastischer Platten
-                    beim Thermoformen.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Buffel et al. (2015) entwickelten ein
-                    Finite-Differenzen-Modell zur Berechnung der
-                    zeitabhängigen Temperaturverteilung über die Dicke
-                    einer thermoplastischen Platte. In der Untersuchung
-                    wurden unter anderem Halogen- und Keramikheizelemente
-                    betrachtet. Die Autoren zeigen dabei, dass sich die
-                    Temperaturverteilung über die Dicke während der
-                    Erwärmung deutlich verändern kann.
-                </Typography>
-
-                <Typography
-                    variant="body2"
-                    color="text.secondary"
-                    sx={{
-                        mt: 1.5,
-                        lineHeight: 1.6
-                    }}
-                >
-                    Buffel, B.; Amerijckx, M.; Hamblok, M.; Van Mieghem, B.;
-                    Desplentere, F.; Van Bael, A. (2015).{" "}
-                    <i>
-                        Experimental and Computational Analysis of the Heating
-                        Step during Thermoforming of Thermoplastics.
-                    </i>{" "}
-                    <i>Key Engineering Materials</i>, Volumes 651–653,
-                    1003–1008. Trans Tech Publications.
-                    DOI: 10.4028/www.scientific.net/KEM.651-653.1003
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Für die vorliegende Anwendung ist insbesondere die
-                    unterschiedliche spektrale Wirkung verschiedener
-                    Heizertypen relevant. Buffel et al. beschreiben
-                    Unterschiede zwischen Halogen- und Keramikheizungen
-                    und diskutieren den Einfluss der spektralen Eigenschaften
-                    der Wärmestrahlung auf die Temperaturverteilung über
-                    die Materialdicke.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Gleichzeitig ist zu beachten, dass die in der Arbeit
-                    von Buffel et al. (2015) beschriebene
-                    Finite-Differenzen-Berechnung selbst keine explizite
-                    Modellierung der Durchdringung der Strahlungsenergie
-                    in die Materialtiefe enthält. Die Wärmeübertragung
-                    wird über die Randbedingungen an den Oberflächen
-                    beschrieben.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Für die vorliegende Anwendung wird daher nicht das
-                    Wärmemodell eines bestimmten IR-Heizertyps unverändert
-                    übernommen. Stattdessen wird die grundlegende
-                    numerische Vorgehensweise an die tatsächlich
-                    verwendeten Rohrheizelemente und die konkrete
-                    Heizanlage angepasst.
-                </Typography>
-
-                <Paper
-                    variant="outlined"
-                    sx={{
-                        mt: 2.5,
-                        p: 2.5,
-                        borderRadius: 2,
-                        bgcolor: "grey.50"
-                    }}
-                >
-                    <Typography
-                        sx={{
-                            fontWeight: 700,
-                            color: "text.primary",
-                            mb: 1
-                        }}
-                    >
-                        Anpassung des Modells an die verwendeten
-                        Rohrheizelemente
-                    </Typography>
-
-                    <Typography
-                        sx={{
-                            ...bodySx,
-                            color: "text.secondary"
-                        }}
-                    >
-                        Die Rohrheizelemente werden in diesem Modell
-                        als thermische Strahlungsquellen betrachtet.
-                        Eine separate volumetrische Modellierung der
-                        Strahlungsabsorption innerhalb der Werkstückdicke
-                        wird nicht verwendet. Der Wärmeeintrag wird
-                        stattdessen über eine thermische Randbedingung
-                        an der Werkstückoberfläche beschrieben. Die
-                        anschließende Erwärmung des Werkstoffs über die
-                        Dicke wird durch die Wärmeleitungsgleichung
-                        berechnet.
-                    </Typography>
-                </Paper>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Diese Anpassung ist eine bewusste Modellierungsentscheidung
-                    für die betrachtete Heizkonfiguration. Die aus den
-                    Arbeiten von Buffel übernommene numerische Grundidee
-                    wird dabei mit einer an die Rohrheizelemente, deren
-                    Anordnung und die konkrete Geometrie der Heizzone
-                    angepassten Oberflächenrandbedingung verwendet.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Die Arbeit von Buffel et al. (2017) ergänzt diesen
-                    Ansatz durch eine kombinierte experimentelle und
-                    modellbasierte Methodik zur Charakterisierung von
-                    Heizanlagen und zur Bestimmung geeigneter
-                    Heizstrategien. Dabei werden Parameter der
-                    Heizanlage und der Umgebung berücksichtigt und
-                    mit experimentellen Untersuchungen kombiniert.
-                </Typography>
-
-                <Typography
-                    variant="body2"
-                    color="text.secondary"
-                    sx={{
-                        mt: 1.5,
-                        lineHeight: 1.6
-                    }}
-                >
-                    Buffel, B.; Van Mieghem, B.; Van Bael, A.;
-                    Desplentere, F. (2017).{" "}
-                    <i>
-                        A Combined Experimental and Modelling Approach
-                        towards an Optimized Heating Strategy in Thermoforming
-                        of Thermoplastics Sheets.
-                    </i>{" "}
-                    <i>International Polymer Processing</i>,
-                    32(3), 378–386. Hanser Publishers.
-                    DOI: 10.3139/217.3370
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Für die vorliegende Anwendung werden diese
-                    wissenschaftlichen Grundlagen nicht als fertiges
-                    Rechenmodell übernommen. Sie dienen als Ausgangspunkt
-                    für eine eigene technische Implementierung, die auf
-                    die verwendeten Rohrheizelemente, deren Geometrie,
-                    den Wärmeeintrag, die Abstände, die Konvektion, den
-                    beidseitigen Heizbetrieb sowie die anschließende
-                    Transport- und Abkühlphase zugeschnitten ist.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Die wissenschaftlichen Veröffentlichungen bilden somit
-                    die Grundlage des methodischen Ansatzes. Die konkrete
-                    Anpassung an die Rohrheizelemente, die Geometrie der
-                    Heizzone, die numerische Implementierung, die
-                    Berechnungsparameter, die Abfolge der Prozessphasen
-                    und die Abbruchkriterien sind Bestandteil des für
-                    diese Anwendung entwickelten Berechnungsmodells.
-                </Typography>
-            </>
-        )
-    },
-
-    {
-        number: "3",
-        title: "Aufgabenstellung",
-        content: (
-            <>
-                <Typography sx={bodySx}>
-                    Die Berechnung bestimmt die zeitliche Entwicklung
-                    der Werkstücktemperatur während der beidseitigen
-                    Erwärmung durch die betrachtete Heizanlage mit
-                    Rohrheizelementen und während der anschließenden
-                    Abkühlung beim Transport zur Biegestation.
-                </Typography>
-
-                <List component="ul" sx={{ mt: 1.5, p: 0 }}>
-                    <StyledListItem>
-                        Geometrie und thermische Wirksamkeit der Heizzone.
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        Temperatur und thermische Parameter der
-                        Rohrheizelemente.
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        Abstand zwischen Heizelementen und Werkstück.
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        Materialdicke und thermophysikalische Eigenschaften.
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        Strahlungswärmeübertragung von der Heizzone
-                        auf die Werkstückoberflächen.
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        Konvektive Wärmeübertragung an den
-                        Werkstückoberflächen.
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        Temperaturabhängige Materialeigenschaften.
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        Wärmeleitung innerhalb des Werkstücks.
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        Abkühlung nach dem Verlassen der Heizzone.
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        Transportzeit zur Biegestation.
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        Zielbereich der Formungstemperatur und
-                        Schutzgrenze gegen thermischen Abbau.
-                    </StyledListItem>
-                </List>
-            </>
-        )
-    },
-
-    {
-        number: "4",
-        title: "Physikalisches Modell von PVC bei Erwärmung mit Rohrheizelementen",
-        content: (
-            <>
-                <Typography sx={bodySx}>
-                    Das Werkstück wird als opake thermoplastische Platte
-                    betrachtet. Für die vorliegende Modellierung wird
-                    angenommen, dass die durch die Rohrheizelemente
-                    eingebrachte Strahlungsenergie nicht als separater
-                    volumetrischer Wärmeeintrag innerhalb der
-                    Werkstückdicke berücksichtigt werden muss.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Rohrheizelemente sind thermische Strahlungsquellen.
-                    Sie besitzen keine einzelne, fest definierte
-                    Strahlungswellenlänge. Das Emissionsspektrum hängt
-                    insbesondere von der Temperatur und den
-                    Oberflächeneigenschaften des Heizelements ab.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    In dieser Anwendung wird deshalb keine
-                    spektralabhängige Absorption der Strahlung über
-                    verschiedene Tiefen des Werkstücks berechnet.
-                    Stattdessen wird der Wärmeeintrag als thermische
-                    Randbedingung an der Werkstückoberfläche formuliert.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Von der Oberfläche aus wird die Wärme innerhalb
-                    des Materials durch Wärmeleitung über die
-                    Werkstückdicke weitergeleitet.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Diese Vereinfachung ist Bestandteil des für die
-                    betrachtete Heizkonfiguration entwickelten Modells.
-                    Sie stellt kein allgemeines physikalisches Gesetz
-                    für alle thermoplastischen Werkstoffe oder alle
-                    Arten von Infrarotstrahlern dar.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Die räumliche Betrachtung wird auf die Werkstückdicke
-                    reduziert. Ein Wärmetransport innerhalb der
-                    Plattenebene wird in diesem Modell nicht berücksichtigt.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Das zentrale Ergebnis der inneren thermischen
-                    Berechnung ist die zeitabhängige Temperaturverteilung
-                    über die gesamte Werkstückdicke.
-                </Typography>
-            </>
-        )
-    },
-
-    {
-        number: "5",
-        title: "Mathematisches Modell",
-        content: (
-            <>
-                <Typography sx={bodySx}>
-                    Die Temperaturänderung innerhalb des Werkstoffs wird
-                    durch die instationäre Wärmeleitungsgleichung mit
-                    temperaturabhängigen thermophysikalischen Eigenschaften
-                    beschrieben.
-                </Typography>
-
+                <P>
+                    Beim Glasübergang steigt die Wärmekapazität eines amorphen Polymers, auch von PVC, sprunghaft{" "}
+                    <Cite k="wunderlich" />. Der Sprung wird durch den Faktor <M>k_g</M> (tgSpecificHeatJumpFactor) und
+                    die Übergangsbreite <M>w</M> um die Glasübergangstemperatur <M>T_g</M> beschrieben: unterhalb{" "}
+                    <M>{String.raw`c_p=c_{p0}`}</M>, oberhalb <M>{String.raw`k_g\,c_{p0}`}</M>, dazwischen linear
+                    (linearer Übergang — {OWN}). Zweckmäßig über die Überschussenthalpie:
+                </P>
                 <Formula
-                    title="Instationäre Wärmeleitungsgleichung"
-                    source={
-                        <>
-                            Allgemeine Gleichung der instationären
-                            Wärmeleitung. Ihre eindimensionale Anwendung
-                            über die Werkstückdicke bildet die physikalisch-
-                            mathematische Grundlage des verwendeten
-                            numerischen Modells.
-                        </>
-                    }
+                    title="Wärmekapazität im Glasübergang"
+                    tex={String.raw`H_{ex}(T)=\begin{cases}0, & T\le T_1\\[2pt] \dfrac{\Delta c_p}{2w}\,(T-T_1)^2, & T_1<T<T_2\\[6pt] \Delta c_p\,(T-T_g), & T\ge T_2\end{cases}\qquad \bar c_p=c_{p0}+\frac{H_{ex}(T^{\,n+1})-H_{ex}(T^{\,n})}{T^{\,n+1}-T^{\,n}}`}
+                    source={<>Quelle: Sprung der Wärmekapazität beim Glasübergang — <Cite k="wunderlich" />; Wärmekapazität des Schritts als Differenzenquotient der Enthalpie (Methode der scheinbaren Wärmekapazität) — <Cite k="voller" />. Form des Übergangs — {OWN}.</>}
                 >
-                    {String.raw`\rho(T) C_p(T) \frac{\partial T}{\partial t} = \frac{\partial}{\partial x} \left[ \lambda(T)\frac{\partial T}{\partial x} \right]`}
+                    <M>{String.raw`T_{1,2}=T_g\mp w/2`}</M>, <M>{String.raw`\Delta c_p=c_{p0}\,(k_g-1)`}</M>. Im
+                    Zeitschritt wird die Sekante <M>{String.raw`\bar c_p`}</M> zwischen alter und neuer Temperatur
+                    verwendet — die Übergangsenergie bleibt exakt erhalten, auch wenn ein Knoten den ganzen Übergang in
+                    einem Schritt durchläuft.
                 </Formula>
-
-                <Typography sx={bodySx}>
-                    Dabei gilt:
-                </Typography>
-
-                <List component="ul" sx={{ mt: 1.5, p: 0 }}>
-                    <StyledListItem>
-                        <b>ρ(T)</b> — Dichte des Materials;
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        <b>C<sub>p</sub>(T)</b> — spezifische Wärmekapazität;
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        <b>λ(T)</b> — Wärmeleitfähigkeit;
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        <b>T</b> — Temperatur;
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        <b>x</b> — Koordinate über die Werkstückdicke;
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        <b>t</b> — Zeit.
-                    </StyledListItem>
-                </List>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Die konkrete Berechnung verwendet die aktuellen
-                    temperaturabhängigen Materialeigenschaften der
-                    jeweiligen Rechenschicht. Dadurch wird berücksichtigt,
-                    dass sich die thermische Reaktion des Werkstoffs
-                    während des Aufheizens verändert.
-                </Typography>
+                <P>Die Kenntemperaturen des Werkstoffs werden so verwendet:</P>
+                <Bullets
+                    items={[
+                        <><M>T_g</M> — Glasübergang (Sprung der Wärmekapazität; Grenze der Biegezone, wenn keine minimale Umformtemperatur angegeben ist);</>,
+                        <><b>minimale und maximale Umformtemperatur</b> — Biegebereich nach Angaben des Werkstoffherstellers; standardmäßig ist das Heizziel dessen Mitte;</>,
+                        <><b>Zersetzungstemperatur</b> — Schutzgrenze nach Angaben des Herstellers (Abschnitt 8);</>,
+                        <><b>Emissionsgrad</b> <M>{String.raw`\varepsilon_s`}</M> der Oberfläche — im Strahlungsaustausch.</>
+                    ]}
+                />
             </>
         )
     },
-
     {
-        number: "6",
-        title: "Numerisches Lösungsverfahren",
+        part: PARTS[1],
+        title: "Heizkörpertemperatur und Regler",
         content: (
             <>
-                <Typography sx={bodySx}>
-                    Zur Lösung der Wärmeleitungsgleichung wird eine
-                    implizite Finite-Differenzen-Methode verwendet.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Das Werkstück wird über seine Dicke in ein
-                    eindimensionales Rechengitter aufgeteilt. Die
-                    räumliche Auflösung wird aus der Materialdicke
-                    abgeleitet und innerhalb des vorgegebenen Bereichs
-                    gehalten.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    In der aktuellen Implementierung werden ungefähr
-                    20–22 Rechenzellen über die Werkstückdicke verwendet.
-                    Der zeitliche Berechnungsschritt beträgt 0,2 Sekunden.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Das implizite Verfahren berechnet den neuen
-                    Temperaturzustand aus dem vorhergehenden Zustand.
-                    Dadurch kann die zeitliche Entwicklung des
-                    Temperaturfeldes schrittweise und numerisch stabil
-                    verfolgt werden.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Für jeden Zeitschritt werden die thermischen
-                    Randbedingungen an den beiden Oberflächen sowie der
-                    Wärmeaustausch zwischen den benachbarten
-                    Materialschichten berücksichtigt.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Da die Materialeigenschaften von der Temperatur
-                    abhängen, werden Temperatur und Materialparameter
-                    innerhalb eines Zeitschritts iterativ aktualisiert.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Nach der räumlichen Diskretisierung entsteht ein
-                    dreidiagonales Gleichungssystem. Dieses wird mit dem
-                    Thomas-Algorithmus gelöst.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Das berechnete Temperaturfeld dient anschließend als
-                    Ausgangszustand für den nächsten Zeitschritt.
-                </Typography>
-            </>
-        )
-    },
-
-    {
-        number: "7",
-        title: "Wärmeübertragung an den Werkstückoberflächen",
-        content: (
-            <>
-                <Typography sx={bodySx}>
-                    In der vorliegenden Heizzone mit Rohrheizelementen
-                    wird der Wärmeeintrag an die Werkstückoberflächen
-                    über Strahlungs- und Konvektionswärmeübertragung
-                    beschrieben.
-                </Typography>
-
+                <P first>
+                    Der Regler hält die Solltemperatur an seinem Fühler, der Heizkörper selbst ist heißer. Der
+                    Zusammenhang wird durch den Faktor <M>k_h</M> (heaterTemperatureFactor) beschrieben. Ein
+                    Zweipunktregler oder PID-Regler (Proportional-Integral-Differential-Regler) erzeugt periodische
+                    Schwankungen der Heizkörpertemperatur. Deren Modell ist {OWN}: Die Schwankungen werden durch
+                    Amplitude, Periode, Phase und Form beschrieben, die aus einer Temperaturaufzeichnung an der Maschine
+                    bestimmt werden.
+                </P>
                 <Formula
-                    title="Gesamter Wärmestrom an der Oberfläche"
-                    source={
-                        <>
-                            Energiebilanz der verwendeten
-                            Oberflächenrandbedingung. Die Aufteilung in
-                            Strahlungs- und Konvektionsanteil ist Bestandteil
-                            der vorliegenden Modellimplementierung.
-                        </>
-                    }
+                    title="Heizkörpertemperatur über der Zeit"
+                    tex={String.raw`T_h(t)=T_a+k_h\,(T_{reg}-T_a)+A\,\frac{\arcsin\!\big(s\,\sin(2\pi\,(t+\varphi)/P)\big)}{\arcsin s}`}
+                    source={<>Modell — {OWN}.</>}
                 >
-                    {String.raw`q_{\mathrm{total}} = q_{\mathrm{rad}} + q_{\mathrm{conv}}`}
+                    <M>T_a</M> — Lufttemperatur der Halle, <M>{String.raw`T_{reg}`}</M> — Sollwert des Reglers,{" "}
+                    <M>A</M>, <M>P</M>, <M>\varphi</M> — Amplitude, Periode und Phase der Schwankung. Form <M>s</M>:
+                    bei <M>{String.raw`s\to 0`}</M> Sinus, bei <M>s=1</M> Dreieck (gerade Heiz- und Abkühlabschnitte).
+                    Oberer und unterer Heizkörper schwanken jeweils eigen; der gemeinsame Phasenversatz der Maschine
+                    bestimmt, wann die Platte in den Reglerzyklus gelangt.
                 </Formula>
-
-                <Typography sx={bodySx}>
-                    Der Strahlungsanteil beschreibt den Wärmeeintrag
-                    von den Rohrheizelementen auf die Werkstückoberfläche.
-                    Dabei werden die Temperatur der Heizelemente und
-                    die geometrische Anordnung zwischen Heizelementen
-                    und Werkstück berücksichtigt.
-                </Typography>
-
+            </>
+        )
+    },
+    {
+        part: PARTS[1],
+        title: "Wärmeübergang in der Heizzone",
+        content: (
+            <>
+                <P first>
+                    An Ober- und Unterseite der Platte setzt sich der Wärmestrom aus drei Teilen zusammen: Strahlung des
+                    Heizkörpers durch den Schlitz, Abstrahlung der Platte an die Umgebung und Konvektion. Jeder Kasten
+                    hat eigene Parameter (beim unteren werden nicht angegebene vom oberen übernommen).
+                </P>
                 <Formula
-                    title="Strahlungswärmestrom"
-                    source={
-                        <>
-                            Auf dem Stefan-Boltzmann-Gesetz basierende
-                            Randbedingung für den Strahlungsaustausch.
-                            Die effektive Beschreibung des
-                            Strahlungsaustauschs mit Emissionsgrad und
-                            geometrischem Sichtfaktor ist Bestandteil
-                            der vorliegenden technischen Implementierung.
-                        </>
-                    }
-                >
-                    {String.raw`q_{\mathrm{rad}} = \varepsilon_{\mathrm{eff}} F \sigma \left( T_h^4 - T_s^4 \right)`}
-                </Formula>
-
-                <Typography sx={bodySx}>
-                    Dabei gilt:
-                </Typography>
-
-                <List component="ul" sx={{ mt: 1.5, p: 0 }}>
-                    <StyledListItem>
-                        <b>ε<sub>eff</sub></b> — effektiver Emissionsgrad;
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        <b>F</b> — geometrischer Sichtfaktor;
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        <b>σ</b> — Stefan-Boltzmann-Konstante;
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        <b>T<sub>h</sub></b> — absolute Temperatur
-                        der Heizelemente;
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        <b>T<sub>s</sub></b> — absolute Temperatur
-                        der Werkstückoberfläche.
-                    </StyledListItem>
-                </List>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Die geometrische Beschreibung der Heizzone wird dabei
-                    nicht als abstrakte Standardgeometrie des
-                    Literaturmodells übernommen. Sie wird an die konkrete
-                    Konstruktion der verwendeten Heizanlage angepasst,
-                    einschließlich der Anordnung der Rohrheizelemente,
-                    der Abstände und der umgebenden Flächen.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Eine separate volumetrische Absorption der von den
-                    Rohrheizelementen abgegebenen Strahlung innerhalb
-                    des Werkstücks wird nicht angesetzt. Die
-                    Temperaturausbreitung in die Materialtiefe erfolgt
-                    im Modell über die Wärmeleitungsgleichung.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Die Konvektion wird unabhängig davon über den
-                    Wärmeübergangskoeffizienten und die Temperaturdifferenz
-                    zwischen Werkstückoberfläche und Umgebung beschrieben.
-                </Typography>
-            </>
-        )
-    },
-
-    {
-        number: "8",
-        title: "Temperaturabhängige Materialeigenschaften",
-        content: (
-            <>
-                <Typography sx={bodySx}>
-                    Die thermophysikalischen Eigenschaften von PVC
-                    verändern sich mit der Temperatur. Deshalb werden
-                    im Berechnungsmodell temperaturabhängige Werte
-                    verwendet.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Insbesondere wird die Veränderung der spezifischen
-                    Wärmekapazität im Bereich des Glasübergangs
-                    berücksichtigt. Dadurch wird die Energiemenge,
-                    die für eine weitere Temperaturerhöhung erforderlich
-                    ist, temperaturabhängig beschrieben.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Die Glasübergangstemperatur wird als Kennwert eines
-                    Übergangsbereichs des Polymerwerkstoffs betrachtet.
-                    In diesem Bereich können sich thermophysikalische
-                    und mechanische Eigenschaften des Materials verändern.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Die Materialeigenschaften werden deshalb während der
-                    Berechnung aus der aktuellen Temperatur der jeweiligen
-                    Rechenschicht bestimmt und nicht als ein einziger
-                    konstanter Wert für den gesamten Prozess angenommen.
-                </Typography>
-            </>
-        )
-    },
-
-    {
-        number: "9",
-        title: "Erwärmung, Transport und Abkühlung",
-        content: (
-            <>
-                <Typography sx={bodySx}>
-                    Der Berechnungsprozess wird entsprechend dem realen
-                    Ablauf in mehrere aufeinanderfolgende Phasen unterteilt:
-                </Typography>
-
-                <Grid
-                    container
-                    spacing={1.5}
-                    sx={{ mt: 1 }}
-                >
-                    <Grid item xs={12} sm={3}>
-                        <FlowBox>
-                            Heizzone mit Rohrheizelementen
-                        </FlowBox>
-                    </Grid>
-
-                    <Grid item xs={12} sm={3}>
-                        <FlowBox>
-                            Entnahme
-                        </FlowBox>
-                    </Grid>
-
-                    <Grid item xs={12} sm={3}>
-                        <FlowBox>
-                            Transport und Abkühlung
-                        </FlowBox>
-                    </Grid>
-
-                    <Grid item xs={12} sm={3}>
-                        <FlowBox>
-                            Beginn des Biegevorgangs
-                        </FlowBox>
-                    </Grid>
-                </Grid>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Während sich das Werkstück in der Heizzone befindet,
-                    wirken die Wärmeübertragungsbedingungen der
-                    Rohrheizelemente auf beide Oberflächen.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Nach dem Verlassen der Heizzone entfällt der direkte
-                    Wärmeeintrag der Heizelemente. Während des Transports
-                    verändert sich das Temperaturfeld weiter: Wärme wird
-                    aus den wärmeren inneren Bereichen zu den Oberflächen
-                    geleitet und gleichzeitig an die Umgebung abgegeben.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Dadurch kann die Oberflächentemperatur während des
-                    Transports sinken, während sich die
-                    Temperaturverteilung über die Werkstückdicke weiter
-                    ausgleicht.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Der thermische Zustand zu Beginn des Biegevorgangs
-                    hängt daher sowohl von der Aufheizzeit in der
-                    Heizzone als auch von der anschließenden
-                    Transport- und Abkühlzeit ab.
-                </Typography>
-            </>
-        )
-    },
-
-    {
-        number: "10",
-        title: "Kriterium für das Ende der Erwärmung",
-        content: (
-            <>
-                <Typography sx={bodySx}>
-                    In der vorliegenden Implementierung gilt die
-                    Aufheizphase als abgeschlossen, wenn die minimale
-                    Temperatur über die gesamte Werkstückdicke die
-                    vorgegebene Zieltemperatur erreicht.
-                </Typography>
-
+                    title="Wärmestrom in die Oberfläche"
+                    tex={String.raw`q(y)=G\,\varepsilon_{eff}\,\sigma\,F(y)\,\big(T_h^4-T^4\big)+\varepsilon_s\,\sigma\,\big(1-F_k(y)\big)\big(T_{sur}^4-T^4\big)+H(y)\,\big(T_{air}(y)-T\big)`}
+                    source={<>Quelle: Strahlungsaustausch grauer Körper nach dem Stefan-Boltzmann-Gesetz mit Einstrahlzahl und konvektiver Wärmeübergang nach dem Newtonschen Abkühlungsgesetz <Cite k="holman" />. Faktor <M>G</M> und Aufteilung der Halbkugel in Heizkörper, Heizkasten und Umgebung — {OWN}.</>}
+                />
+                <Legend
+                    items={[
+                        [String.raw`\sigma`, "Stefan-Boltzmann-Konstante;"],
+                        [String.raw`F_h(y)`, "Einstrahlzahl eines Plattenpunkts zum Heizkörper, gesehen durch den Schlitz;"],
+                        [String.raw`F(y)`, "Austauschfaktor mit dem Heizkasten: Heizkörper und übriger sichtbarer Teil des Kastens mit Helligkeit c;"],
+                        [String.raw`F_k(y)`, "vom Heizkasten eingenommener Anteil der Halbkugel; der Rest, 1 − F_k, ist die Umgebung;"],
+                        [String.raw`\varepsilon_{eff}`, "effektiver Emissionsgrad des Paares „Heizkörper — Platte“ (graue Flächen);"],
+                        [String.raw`G`, "Strahlungsfaktor (radiationGain): Korrektur für Ungenauigkeit von Temperatur und Emissionsgrad des Heizkörpers und Verluste; effektiver Parameter, bestimmt aus Messungen;"],
+                        [String.raw`T_{sur}`, "Temperatur der umgebenden Flächen — Wände, Maschinengestell, Kästen (Ambient radiation);"],
+                        [String.raw`H(y),\,T_{air}(y)`, "Wärmeübergangskoeffizient und Lufttemperatur an der Oberfläche."]
+                    ]}
+                />
                 <Formula
-                    title="Kriterium der Mindesttemperatur über die Dicke"
-                    source={
-                        <>
-                            Berechnungskriterium der vorliegenden
-                            Implementierung. Die Formulierung über die
-                            Minimaltemperatur stellt ein definiertes
-                            Abschlusskriterium des Modells dar.
-                        </>
-                    }
+                    title="Strahlung des Heizkörpers durch den Schlitz"
+                    tex={String.raw`\begin{gathered}F_h(y)=\tfrac12\big(\sin\varphi_2-\sin\varphi_1\big),\qquad \varphi_1=\max\!\Big(\min_k\psi_k^-,\ \operatorname{arctg}\tfrac{-a-y}{h}\Big),\quad \varphi_2=\min\!\Big(\max_k\psi_k^+,\ \operatorname{arctg}\tfrac{a-y}{h}\Big)\\[6pt] \psi_k^\pm=\operatorname{arctg}\tfrac{-y}{z_k}\pm\arcsin\tfrac{r}{\sqrt{y^2+z_k^2}},\qquad z_1=h+\delta+r,\quad z_2=h+\delta+3r\end{gathered}`}
+                    source={<>Quelle: Methode der gekreuzten Fäden nach Hottel für zweidimensionale Geometrie mit abschattenden Flächen: Anteil der Halbkugel, unter dem die Silhouette des Körpers erscheint, begrenzt durch die Schlitzkanten <Cite k="modest" />.</>}
                 >
-                    {String.raw`\min_{x} T(x,t_{\mathrm{heat}}) \ge T_{\mathrm{target}}`}
+                    Der Rohrheizkörper — Rohr hin und zurück — ist im Querschnitt ein Oval aus zwei Kreisen mit Radius{" "}
+                    <M>r</M> (Rohrdurchmesser — Heater tube diameter) auf der Schlitzachse; das plattennähere Rohr liegt
+                    um <M>\delta</M> hinter dem Schlitzausgang (Heater recess). <M>{String.raw`\psi_k^\pm`}</M> —
+                    Tangenten vom Plattenpunkt an Rohr <M>k</M>, ihre Extremwerte bilden die Silhouette des Ovals; die
+                    Kanten des Schlitzausgangs (<M>{String.raw`\pm a`}</M> in der Höhe <M>h</M>) beschneiden sie. Unter
+                    schrägem Winkel verdecken die Lippen die Seite des Ovals: Die Einstrahlung fällt mit dem Abstand von
+                    der Achse langsamer ab als bei einem ebenen Streifen, reicht aber nicht weit. Ist kein Heizkörper
+                    angegeben, gilt der ganze Schlitz als ebener Strahler der Breite <M>2a</M>.
                 </Formula>
-
-                <Typography sx={bodySx}>
-                    Dadurch wird verhindert, dass lediglich die
-                    Oberflächentemperatur als Maß für den thermischen
-                    Zustand des gesamten Werkstücks verwendet wird,
-                    während der Kern noch deutlich kälter ist.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Das Ende der Aufheizung wird somit anhand des
-                    Temperaturzustands über die gesamte Materialdicke
-                    bestimmt.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Nach Erfüllung dieses Kriteriums kann die Berechnung
-                    in die Transport- und Abkühlphase übergehen.
-                </Typography>
+                <Formula
+                    title="Heizkasten und Umgebung"
+                    tex={String.raw`F(y)=F_h(y)+c\,\big(F_k(y)-F_h(y)\big),\qquad F_k(y)=\frac12\left[\frac{y+a}{\sqrt{h^2+(y+a)^2}}-\frac{y-a}{\sqrt{h^2+(y-a)^2}}\right],\qquad \varepsilon_{eff}=\left(\frac1{\varepsilon_h}+\frac1{\varepsilon_s}-1\right)^{-1}`}
+                    source={<>Quelle: <M>F_k(y)</M> — Methode der gekreuzten Fäden nach Hottel für den Schlitz (Streifen der Breite 2a), gesehen von einem unendlich schmalen Streifen <Cite k="modest" />; <M>{String.raw`\varepsilon_{eff}`}</M> — Austausch zwischen zwei parallelen grauen Flächen <Cite k="holman" />. Helligkeit des Kastens <M>c</M> — {OWN}.</>}
+                >
+                    Außer dem Heizkörper sieht die Platte durch den Schlitz die Kastenwände — in den Spalten zwischen
+                    Heizkörper und Lippen. <M>{String.raw`F_k`}</M> — vom Schlitzausgang (Streifen der Breite{" "}
+                    <M>2a</M> in der Höhe <M>h</M>) eingenommener Anteil der Halbkugel; die Außenflächen des Profils
+                    werden nicht berücksichtigt, ihre Temperatur ist unbekannt. Die Wände strahlen schwächer als der Heizkörper: Zur Platte gelangen die von den Wänden
+                    reflektierte Heizkörperstrahlung und die Eigenstrahlung des erwärmten Aluminiums. Das beschreibt die
+                    Helligkeit <M>c</M> von 0 bis 1 (Box wall brightness): Bei <M>c=0</M> tauscht der Kasten nichts mit
+                    der Platte aus — das Aluminium reflektiert deren Strahlung zurück, bei <M>c=1</M> strahlt der Kasten
+                    wie der Heizkörper. Die Profiltemperatur wird dafür nicht benötigt; <M>c</M> wird aus Messungen
+                    bestimmt. Alles jenseits des Schlitzes{" "}
+                    (<M>{String.raw`1-F_k`}</M>) ist Umgebung: dorthin strahlt die Platte selbst ab.
+                </Formula>
+                <Formula
+                    title="Obergrenze des Faktors G"
+                    tex={String.raw`G\ \le\ \frac{\varepsilon_s}{\varepsilon_{eff}}\,\min_y\frac{F_k(y)}{F(y)}`}
+                    source={<>Folgt aus dem Stefan-Boltzmann-Gesetz: Der Heizkasten kann nicht mehr abstrahlen als ein schwarzer Körper mit Heizkörpertemperatur, der den ganzen Kasten einnimmt <Cite k="holman" />. Prüfung in der Rechnung — {OWN}.</>}
+                >
+                    <M>G</M> kann etwas größer als 1 sein, aber nicht größer als diese Grenze. Ohne Kastenhelligkeit{" "}
+                    (<M>c=0</M>) liegt sie für Schlitz 10 mm, Abstand 8 mm und Rohrheizkörper Ø6 mm, 2 mm
+                    zurückgesetzt, bei etwa 1,6; mit wachsendem <M>c</M> nähert sie sich{" "}
+                    <M>{String.raw`\varepsilon_s/\varepsilon_{eff}\approx1{,}1`}</M>. Ist <M>G</M> größer, gibt die
+                    Rechnung eine Warnung aus: Beim Abgleich liegt der Fehler dann in einem anderen Parameter —
+                    Temperatur oder Emissionsgrad des Heizkörpers oder Kastenhelligkeit.
+                </Formula>
+                <Formula
+                    title="Konvektion: Heißluft über dem Schlitz"
+                    tex={String.raw`w(y)=\begin{cases}1, & y\le a\\[2pt] \tfrac12\big(1+\cos\frac{\pi\,(y-a)}{c\,h}\big), & a<y<a+c\,h\\[4pt] 0, & y\ge a+c\,h\end{cases}\qquad \begin{aligned}H&=w\,h_b+(1-w)\,h_a\\ T_{air}&=w\,T_h+(1-w)\,T_a\end{aligned}`}
+                    source={<>Modell der Heißluftzone — {OWN}; die Parameter <M>h_b</M>, <M>h_a</M>, <M>c</M> sind effektiv und werden aus Messungen bestimmt.</>}
+                >
+                    Unter dem Schlitz — Heißluft des Kastens mit dem Koeffizienten <M>h_b</M>, entfernt — Hallenluft mit{" "}
+                    <M>h_a</M>; der Übergang ist stetig, seine Breite proportional zum Abstand{" "}
+                    (<M>c</M> — convectionTransitionFactor). Das Übergangsende <M>a+c\,h</M> ist die Grenze der Heizzone
+                    über die Breite.
+                </Formula>
+                <P>
+                    Einstrahlung und Heißluft ändern sich über die Breite auf einer Skala kleiner als die Gitterweite.
+                    Deshalb wird die Wärmezufuhr jeder Zelle nicht als Wert im Knoten, sondern als Mittel über die Zelle
+                    genommen, mit Korrektur für die Temperaturänderung innerhalb der Zelle ({OWN}). Das Mittel wird mit
+                    Gauß-Legendre-Quadratur über vier Punkte <Cite k="press" /> abschnittsweise zwischen den
+                    Knickstellen der Funktionen berechnet.
+                </P>
             </>
         )
     },
-
     {
-        number: "11",
-        title: "Berechnungsergebnisse",
+        part: PARTS[1],
+        title: "Pause: von der Erwärmung bis zum Biegen",
         content: (
             <>
-                <Typography sx={bodySx}>
-                    Das zentrale Ergebnis der Berechnung ist die
-                    zeitabhängige Temperaturverteilung an verschiedenen
-                    Positionen über die Werkstückdicke.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Die berechneten Temperaturverläufe ermöglichen die
-                    Analyse von:
-                </Typography>
-
-                <List component="ul" sx={{ mt: 1.5, p: 0 }}>
-                    <StyledListItem>
-                        Oberflächentemperatur des Werkstücks.
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        Temperatur im zentralen Bereich des Materials.
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        Temperaturverteilung über die Werkstückdicke.
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        Zeit bis zum Erreichen der Zieltemperatur.
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        Gleichmäßigkeit der Erwärmung über die Dicke.
-                    </StyledListItem>
-
-                    <StyledListItem>
-                        Temperaturänderung während des Transports
-                        zur Biegestation.
-                    </StyledListItem>
-                </List>
+                <Steps
+                    items={[
+                        { title: "Erwärmung", detail: "bis zum Ziel oder vorgegebene Zeit" },
+                        { title: "Pause", detail: "Entnahme, Transport" },
+                        { title: "Biegen", detail: "Temperaturfeld in diesem Moment" }
+                    ]}
+                />
+                <P>
+                    Nach der Erwärmung verlässt die Platte die Maschine: Die Wärmezufuhr der Heizkörper endet, beide
+                    Oberflächen geben über die ganze Breite Wärme an Luft und Umgebung ab:
+                </P>
+                <Formula
+                    title="Wärmestrom in der Pause"
+                    tex={String.raw`q=h_p\,\big(T_a-T\big)+\varepsilon_s\,\sigma\,\big(T_{sur}^4-T^4\big)`}
+                    source={<>Quelle: Konvektion nach dem Newtonschen Abkühlungsgesetz und Abstrahlung einer grauen Oberfläche an die Umgebung <Cite k="holman" />.</>}
+                >
+                    <M>h_p</M> — Wärmeübergangskoeffizient beim Transport (Berechnungseinstellungen: Pause before
+                    bending → Air convection).
+                </Formula>
+                <P>
+                    In der Pause kühlt die Oberfläche ab, während sich die Temperatur über die Dicke ausgleicht: Wärme
+                    fließt aus der heißen Mitte zu den Oberflächen. Deshalb wird die Biegezone aus dem Feld im Moment des
+                    Biegens bestimmt, nicht am Ende der Erwärmung, und die Pausendauer beeinflusst das Ergebnis direkt.
+                </P>
             </>
         )
     },
-
     {
-        number: "12",
-        title: "Überwachung der Zersetzungstemperatur",
+        part: PARTS[2],
+        title: "Ende der Erwärmung und Schutz vor Zersetzung",
         content: (
             <>
-                <Typography sx={bodySx}>
-                    Während der Berechnung wird die für den jeweiligen
-                    Werkstoff definierte Temperatur des beginnenden
-                    thermischen Abbaus überwacht.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Erreicht die Temperatur an einem beliebigen
-                    Berechnungspunkt diese Grenze, wird die weitere
-                    Aufheizberechnung beendet.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Das Ergebnis wird mit einem entsprechenden Status
-                    zurückgegeben, der anzeigt, dass die
-                    Schutzgrenze für den thermischen Abbau erreicht wurde.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Die Zersetzungstemperatur ist damit eine
-                    Schutzgrenze des Berechnungsmodells und keine
-                    Zieltemperatur für den Formgebungsprozess.
-                </Typography>
+                <P first>Das Heizziel wird in den Berechnungseinstellungen gewählt:</P>
+                <Bullets
+                    items={[
+                        <><b>Min. temperature</b> (Standard) — der kälteste Punkt über die Dicke auf der Schlitzachse erreicht das Ziel. Das Minimum wird am stetigen Profil bestimmt — Scheitel der Parabel durch den kältesten Knoten und seine Nachbarn, nicht nur an den Knoten ({OWN});</>,
+                        <><b>Surface</b> — die heißere Oberfläche auf der Achse erreicht das Ziel;</>,
+                        <><b>Time</b> — die Erwärmung dauert die vorgegebene Zeit.</>
+                    ]}
+                />
+                <Formula
+                    title="Kriterium der minimalen Temperatur"
+                    tex={String.raw`\min_{x}\,T\big(x,\,0,\,t_{heat}\big)=T_{target},\qquad T_{target}^{\,default}=\tfrac12\big(T_{f,min}+T_{f,max}\big)`}
+                    source={<>Kriterium und Standardziel (Mitte des Umformbereichs) — {OWN}.</>}
+                />
+                <P>
+                    Überschreitet die Temperatur an irgendeinem Punkt die Zersetzungstemperatur des Werkstoffs, wird das
+                    Ergebnis mit einer Warnung versehen. Mit der Option Stop at maximum temperature endet die Rechnung im
+                    Moment des Erreichens der Grenze (der Schritt wird genau darauf angepasst). Die Zersetzungstemperatur
+                    ist eine Schutzgrenze, kein Heizziel.
+                </P>
             </>
         )
     },
-
     {
-        number: "13",
-        title: "Experimentelle Überprüfung",
+        part: PARTS[2],
+        title: "Biegezone",
         content: (
             <>
-                <Typography sx={bodySx}>
-                    Das numerische Modell kann durch experimentelle
-                    Temperaturmessungen an der realen Heizanlage mit
-                    Rohrheizelementen überprüft werden.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Besonders relevant ist dabei der Vergleich zwischen
-                    der berechneten und der gemessenen
-                    Oberflächentemperatur. Soweit messtechnisch möglich,
-                    können zusätzlich Temperaturen in unterschiedlichen
-                    Tiefen des Werkstücks gemessen werden.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Der Vergleich mit Messdaten ermöglicht die Beurteilung,
-                    wie gut die angesetzten Wärmeübertragungsbedingungen
-                    die reale Heizzone beschreiben. Abweichungen können
-                    beispielsweise auf die tatsächliche thermische
-                    Leistungsabgabe der Rohrheizelemente, die
-                    Wärmeübergangsbedingungen, die Geometrie oder
-                    Materialparameter zurückzuführen sein.
-                </Typography>
-
-                <Typography sx={{ ...bodySx, mt: 2 }}>
-                    Eine experimentelle Anpassung beziehungsweise Kalibrierung
-                    ist dabei von der grundlegenden physikalisch-numerischen
-                    Berechnung zu unterscheiden. Die vorliegende Methode
-                    beschreibt zunächst ein eigenständiges Rechenmodell;
-                    experimentelle Daten können anschließend zu dessen
-                    Überprüfung und gegebenenfalls zur Anpassung einzelner
-                    Modellparameter verwendet werden.
-                </Typography>
+                <P first>
+                    Gebogen werden kann dort, wo die gesamte Dicke nicht kälter als die minimale Umformtemperatur ist:
+                    Unterhalb dieser, aber oberhalb des Glasübergangs ist der Werkstoff noch steif, das Biegen
+                    hinterlässt Spannungen. Deshalb wird für jeden Querschnitt über die Breite die kälteste Schicht über
+                    die Dicke im Moment des Biegens herangezogen:
+                </P>
+                <Formula
+                    title="Halbe Breite der Biegezone"
+                    tex={String.raw`b=\max\Big\{\,y:\ \min_{x}\,T\big(x,\,y,\,t_{bend}\big)\ \ge\ T_{f,min}\Big\}`}
+                    source={<>Kriterium — {OWN}; <M>{String.raw`T_{f,min}`}</M> — nach Angaben des Werkstoffherstellers.</>}
+                >
+                    Breite der Zone — <M>2b</M>. Ist keine minimale Umformtemperatur angegeben, gilt die Grenze{" "}
+                    <M>T_g</M>.
+                </Formula>
+            </>
+        )
+    },
+    {
+        part: PARTS[3],
+        title: "Numerisches Verfahren",
+        content: (
+            <>
+                <Bullets
+                    items={[
+                        <><b>Ortsdiskretisierung</b> — konservatives Kontrollvolumen-Schema auf ungleichmäßigen Gittern über Dicke und Breite <Cite k="patankar" />. Die Knotenverteilung ist {OWN}: Über die Dicke verdichten sich die Knoten dort, wo das Temperaturprofil stärker gekrümmt ist (an den Oberflächen), Erwärmung und Pause haben eigene Gitter; über die Breite liegen die Knoten am Schlitzrand dichter.</>,
+                        <><b>Zeitschema</b> — implizites BDF2-Verfahren (Backward Differentiation Formula, Rückwärtsdifferenzenformel zweiter Ordnung) mit variabler Schrittweite, formuliert für die Enthalpie <Cite k="hairer" />. Erster Schritt einer Phase und Schritte nach Sprüngen der Randbedingungen — implizites Euler-Verfahren. BDF2 wird bei einem Verhältnis benachbarter Schritte <M>{String.raw`\omega<1+\sqrt2`}</M> angewandt — der Grenze der Nullstabilität von BDF2 auf variablem Gitter <Cite k="grigorieff" />.</>,
+                        <><b>Nichtlinearität</b> (Strahlung <M>T^4</M>, Wärmekapazität im Glasübergang) — Picard-Iterationen (Fixpunktiteration: Koeffizienten werden mit der letzten Näherung neu berechnet) in jedem Schritt <Cite k="patankar" />. Das Abbruchkriterium ist {OWN}: Die Iterationen laufen, solange der geschätzte Restfehler größer als 0,001 K ist.</>,
+                        <><b>Lineares Gleichungssystem</b> je Schritt — Bandmatrix, LU-Zerlegung (in eine untere L- und eine obere U-Dreiecksmatrix) <Cite k="press" />. Die Zerlegung wird für die Fehlerabschätzung wiederverwendet.</>,
+                        <><b>Zeitschritt</b> wird automatisch nach der Schätzung des lokalen Fehlers gewählt <Cite k="hairer" />: am Phasenbeginn (schnelle Reaktion der Oberfläche) klein, danach wachsend.</>,
+                        <><b>Zeitpunkt des Zielerreichens</b> wird exakt bestimmt ({OWN}): Überschreitet ein Schritt das Ziel um mehr als 0,001 K, wird er kürzer wiederholt.</>
+                    ]}
+                />
+            </>
+        )
+    },
+    {
+        part: PARTS[3],
+        title: "Rechengenauigkeit",
+        content: (
+            <>
+                <P first>
+                    Der Fehler der numerischen Lösung wird während der Rechnung aus der Lösung selbst abgeschätzt, mit
+                    der Methode der Fehlertransportgleichung (Error Transport Equation, ETE) <Cite k="celik" />. Der
+                    Fehler <M>{String.raw`e=T_{exact}-T`}</M> gehorcht derselben Wärmeleitungsgleichung wie die
+                    Temperatur, mit dem Abbruchfehler des Schemas als Quelle. Die Aufteilung der Quellen in drei Anteile —
+                    Gitter über die Dicke (<M>e_x</M>), Gitter über die Breite (<M>e_y</M>) und Zeitschritt (<M>e_t</M>)
+                    — und ihre Berechnung aus einer kubischen Rekonstruktion der Lösung sind {OWN}. Der Fehler wird mit
+                    derselben Schrittmatrix transportiert: Er sammelt sich an und gleicht sich durch Wärmeleitung aus wie
+                    die Temperatur selbst.
+                </P>
+                <Formula
+                    title="Obere Fehlerschranke"
+                    tex={String.raw`e_{max}=|e_x|+|e_y|+|e_t|+e_{Pic}`}
+                    source={<>Summierung der Anteile — {OWN}.</>}
+                >
+                    Die Schranke wird an den Punkten gebildet, an denen das Modell Ergebnisse liefert: auf der Achse und
+                    an der Biegezonengrenze, am Ende der Erwärmung und im Moment des Biegens; angezeigt wird die größte.{" "}
+                    <M>{String.raw`e_{Pic}`}</M> — Rest der Picard-Iterationen.
+                </Formula>
+                <P>
+                    Der Genauigkeitsmodus legt den zulässigen Fehler fest: <b>Fast</b> — 0,5 K, <b>Optimal</b> — 0,15 K,{" "}
+                    <b>Accurate</b> — 0,075 K. Das Modell teilt ihn selbst so auf die drei Anteile auf, dass die Rechnung
+                    am wenigsten aufwendig ist, und wählt dafür die Gitter über Dicke und Breite (durch grobe
+                    Proberechnungen) und die Toleranz des Zeitschritts ({OWN}). Der Block Accuracy in den Ergebnissen
+                    zeigt die Schranke in Kelvin, ihren Anteil am zulässigen Fehler und die Beiträge der Anteile (time,
+                    thickness, width, iterations).
+                </P>
+                <Note title="Was die Abschätzung nicht enthält">
+                    Die Abschätzung betrifft die numerische Lösung der Modellgleichungen. Den Unterschied zwischen Modell
+                    und realer Maschine (Annahmen, ungenaue Werkstoff- und Wärmeübergangsparameter) erfasst sie nicht —
+                    den zeigt nur der Vergleich mit Messungen (Abschnitt 14).
+                </Note>
+            </>
+        )
+    },
+    {
+        part: PARTS[3],
+        title: "Reglerphase und Parameteroptimierung",
+        content: (
+            <>
+                <P first>
+                    Der Moment, in dem die Platte in den Reglerzyklus gelangt, ist in der Produktion zufällig, bestimmt
+                    aber die Spitzentemperatur der Oberfläche. Der eingebaute Optimierer findet den Phasenversatz mit der
+                    größten und der kleinsten Spitzentemperatur der Oberfläche; diese beiden Rechnungen begrenzen die
+                    mögliche Streuung ({OWN}). Der Versatz wird innerhalb der gemeinsamen Periode der Schwankungen von
+                    oberem und unterem Heizkörper durchsucht — des kleinsten gemeinsamen Vielfachen (kgV) ihrer Perioden.
+                </P>
+                <P>
+                    Mit denselben Mitteln wird das Gitter gewählt: geringster Aufwand bei zulässigem Fehler oder
+                    geringster Fehler. Der Optimierer ist bayessch: Modell der Zielfunktion ist ein Gauß-Prozess{" "}
+                    <Cite k="rasmussen" />, gesucht wird in mehreren Vertrauensbereichen nach dem TuRBO-Verfahren
+                    (Trust Region Bayesian Optimization) <Cite k="eriksson" />.
+                </P>
+            </>
+        )
+    },
+    {
+        part: PARTS[4],
+        title: "Annahmen und Anwendungsgrenzen",
+        content: (
+            <>
+                <P first>Das Modell beschreibt die Maschine mit Vereinfachungen; das Ergebnis gilt in deren Grenzen:</P>
+                <Bullets
+                    items={[
+                        "die Platte ist für die Strahlung des Heizkörpers undurchlässig: Die Strahlung wird an der Oberfläche absorbiert (Abschnitt 2);",
+                        "längs des Heizkörpers ändert sich die Temperatur nicht: Gerechnet wird im Querschnitt, die Plattenränder in Längsrichtung werden nicht berücksichtigt;",
+                        "der Querschnitt ist symmetrisch zur Schlitzachse: Oberer und unterer Heizkasten liegen auf einer Achse;",
+                        "Dichte und Wärmeleitfähigkeit des Werkstoffs sind konstant, nur die Wärmekapazität hängt von der Temperatur ab;",
+                        "die Platte ist während der Erwärmung eben und unbewegt: Durchhang und Kontakt mit Auflagen werden nicht berücksichtigt;",
+                        <>die Parameter der Heizkästen — <M>k_h</M>, <M>G</M>, Kastenhelligkeit <M>c</M>, Wärmeübergangskoeffizienten, Breite des Heißluftübergangs, Umgebungstemperatur — sind effektiv: Die Rechnung ist so genau, wie sie an Messungen abgeglichen sind (Abschnitt 14);</>,
+                        "die Genauigkeitsabschätzung (Abschnitt 11) betrifft die numerische Lösung der Modellgleichungen, nicht den Unterschied zwischen Modell und Maschine."
+                    ]}
+                />
+            </>
+        )
+    },
+    {
+        part: PARTS[4],
+        title: "Experimentelle Prüfung und Abgleich",
+        content: (
+            <>
+                <P first>
+                    Die effektiven Maschinenparameter (<M>k_h</M>, <M>G</M>, Kastenhelligkeit <M>c</M>, Wärmeübergangskoeffizienten,
+                    Umgebungstemperatur) werden wie bei Buffel et al. <Cite k={["buffel2017", "buffel2017aip"]} /> durch
+                    den Vergleich der Rechnung mit Messungen bestimmt. Dafür wird eine Testplatte mit vier
+                    Thermoelementen über die Dicke benötigt.
+                </P>
             </>
         )
     }
@@ -1073,269 +470,25 @@ const sections = [
 
 export default function HeatingMethodologyPageDe() {
     return (
-        <Container
-            maxWidth="lg"
-            sx={{
-                py: {
-                    xs: 3,
-                    md: 6
-                }
+        <MethodologyPage
+            chip="METHODIK"
+            overline="Thermobiegetechnik"
+            title="Methodik der Wärmeberechnung"
+            subtitle="Instationäres zweidimensionales Modell der Erwärmung einer PVC-Platte (Polyvinylchlorid) zwischen Heizkästen mit Rohrheizkörpern und ihrer Abkühlung bis zum Biegen. Wissenschaftliche Grundlage sind die Arbeiten von Buffel et al. (2015, 2017), angepasst an den schmalen Schlitz des Heizkastens."
+            abstract={{
+                title: "Kurzfassung",
+                items: [
+                    ["Aufgabe", "Bestimmen, wie lange die Platte in der Maschine erwärmt werden muss, damit die Biegezone über die ganze Dicke Umformtemperatur erreicht, ohne die Oberfläche zu überhitzen."],
+                    ["Verfahren", "Physikalisches Wärmeübertragungsmodell: numerische Lösung der Wärmeleitungsgleichung im Plattenquerschnitt mit Strahlung und Konvektion der Heizkästen. Wissenschaftliche Grundlage sind Arbeiten der KU Leuven (Katholieke Universiteit Leuven, Belgien), Buffel et al."],
+                    ["Ergebnis", "Heizzeit, Temperatur über Dicke und Breite der Platte im Moment des Biegens, Breite der Biegezone."],
+                    ["Genauigkeit", "Der numerische Fehler wird in jeder Rechnung abgeschätzt. Gitter und Zeitschritt werden auf den zulässigen Fehler ausgelegt — je nach Modus 0,075 bis 0,5 K; ob die Grenze eingehalten ist, zeigt das Ergebnis an."],
+                    ["Stand", "Das Modell ist im Programm umgesetzt. Nächster Schritt: Abgleich der Maschinenparameter an Messungen mit einer Testplatte mit Thermoelementen."]
+                ]
             }}
-        >
-            <Stack spacing={4}>
-                <Box>
-                    <Stack
-                        direction="row"
-                        spacing={1}
-                        alignItems="center"
-                        flexWrap="wrap"
-                        useFlexGap
-                    >
-                        <Chip
-                            label="METHODIK"
-                            size="small"
-                            color="primary"
-                        />
-
-                        <Typography
-                            variant="overline"
-                            color="text.secondary"
-                        >
-                            Thermobiegetechnik
-                        </Typography>
-                    </Stack>
-
-                    <Typography
-                        variant="h3"
-                        component="h1"
-                        sx={{
-                            mt: 1.5,
-                            fontWeight: 700,
-                            fontSize: {
-                                xs: "2rem",
-                                md: "2.75rem"
-                            }
-                        }}
-                    >
-                        Methodik der Wärmeberechnung
-                    </Typography>
-
-                    <Typography
-                        variant="h6"
-                        color="text.secondary"
-                        sx={{
-                            mt: 1.5,
-                            maxWidth: 950,
-                            lineHeight: 1.5,
-                            fontWeight: 400
-                        }}
-                    >
-                        Wissenschaftliche Grundlage nach Buffel et al.
-                        (2015, 2017) und deren technische Anpassung an
-                        eine Heizanlage mit Rohrheizelementen zur Berechnung
-                        der Temperaturverteilung über die Werkstückdicke
-                        sowie der anschließenden Abkühlung während des
-                        Transports zur Biegestation.
-                    </Typography>
-                </Box>
-
-                <Stack spacing={3}>
-                    {sections.map((section) => (
-                        <Paper
-                            key={section.number}
-                            variant="outlined"
-                            sx={{
-                                p: {
-                                    xs: 2,
-                                    sm: 3,
-                                    md: 4
-                                },
-                                borderRadius: 3
-                            }}
-                        >
-                            <Stack spacing={2}>
-                                <Stack
-                                    direction="row"
-                                    spacing={1.5}
-                                    alignItems="center"
-                                >
-                                    <Chip
-                                        label={section.number}
-                                        color="primary"
-                                        size="small"
-                                    />
-
-                                    <Typography
-                                        variant="h5"
-                                        component="h2"
-                                        sx={{
-                                            fontWeight: 700,
-                                            fontSize: {
-                                                xs: "1.25rem",
-                                                sm: "1.5rem"
-                                            }
-                                        }}
-                                    >
-                                        {section.title}
-                                    </Typography>
-                                </Stack>
-
-                                {section.content}
-                            </Stack>
-                        </Paper>
-                    ))}
-                </Stack>
-
-                <Paper
-                    sx={{
-                        p: {
-                            xs: 2.5,
-                            sm: 4
-                        },
-                        borderRadius: 3,
-                        bgcolor: "primary.main",
-                        color: "primary.contrastText"
-                    }}
-                >
-                    <Typography
-                        variant="h5"
-                        sx={{
-                            fontWeight: 700,
-                            mb: 1.5
-                        }}
-                    >
-                        Zusammenfassung
-                    </Typography>
-
-                    <Typography
-                        sx={{
-                            lineHeight: 1.75
-                        }}
-                    >
-                        Die Berechnung basiert auf den physikalischen
-                        Grundlagen der Wärmeübertragung und auf der
-                        numerischen Modellierung der zeitabhängigen
-                        Temperaturverteilung in thermoplastischen
-                        Werkstücken. Als wissenschaftliche Ausgangsbasis
-                        dienen insbesondere die Arbeiten von Buffel et al.
-                        zur experimentellen und numerischen Untersuchung
-                        der Erwärmung thermoplastischer Platten. Für die
-                        vorliegende Anwendung wird diese methodische
-                        Grundlage jedoch nicht unverändert übernommen,
-                        sondern an die konkrete Heizanlage mit
-                        Rohrheizelementen angepasst. Der Wärmeeintrag
-                        der Heizelemente wird über thermische
-                        Oberflächenrandbedingungen beschrieben, während
-                        die weitere Temperaturausbreitung durch
-                        Wärmeleitung über die Werkstückdicke berechnet
-                        wird. Zusätzlich werden die konkrete Heizgeometrie,
-                        temperaturabhängige Materialeigenschaften, die
-                        Abkühlung beim Transport und die definierten
-                        thermischen Abschluss- und Schutzkriterien
-                        berücksichtigt.
-                    </Typography>
-                </Paper>
-
-                <Paper
-                    variant="outlined"
-                    sx={{
-                        p: {
-                            xs: 2.5,
-                            sm: 3
-                        },
-                        borderRadius: 3
-                    }}
-                >
-                    <Typography
-                        variant="h6"
-                        sx={{
-                            fontWeight: 700,
-                            mb: 2
-                        }}
-                    >
-                        Literatur und Quellen
-                    </Typography>
-
-                    <List
-                        component="ol"
-                        sx={{
-                            p: 0,
-                            pl: {
-                                xs: 0,
-                                sm: 2
-                            }
-                        }}
-                    >
-                        <StyledListItem>
-                            Buffel, B.; Amerijckx, M.; Hamblok, M.;
-                            Van Mieghem, B.; Desplentere, F.; Van Bael, A.
-                            (2015).
-                            <br />
-                            <i>
-                                Experimental and Computational Analysis
-                                of the Heating Step during Thermoforming
-                                of Thermoplastics.
-                            </i>
-                            <br />
-                            <i>Key Engineering Materials</i>,
-                            Volumes 651–653, 1003–1008.
-                            <br />
-                            Trans Tech Publications.
-                            <br />
-                            DOI: 10.4028/www.scientific.net/KEM.651-653.1003
-                        </StyledListItem>
-
-                        <StyledListItem>
-                            Buffel, B.; Van Mieghem, B.; Van Bael, A.;
-                            Desplentere, F. (2017).
-                            <br />
-                            <i>
-                                A Combined Experimental and Modelling
-                                Approach towards an Optimized Heating
-                                Strategy in Thermoforming of Thermoplastics
-                                Sheets.
-                            </i>
-                            <br />
-                            <i>International Polymer Processing</i>,
-                            32(3), 378–386.
-                            <br />
-                            Hanser Publishers.
-                            <br />
-                            DOI: 10.3139/217.3370
-                        </StyledListItem>
-
-                        <StyledListItem>
-                            Holman, J. P.
-                            <br />
-                            <i>Heat Transfer.</i>
-                            <br />
-                            McGraw-Hill.
-                        </StyledListItem>
-                    </List>
-
-                    <Typography
-                        variant="caption"
-                        sx={{
-                            display: "block",
-                            mt: 2,
-                            color: "text.secondary",
-                            lineHeight: 1.6
-                        }}
-                    >
-                        Die Veröffentlichungen von Buffel et al. bilden
-                        die wissenschaftliche Grundlage für die numerische
-                        Beschreibung der Erwärmung thermoplastischer Platten.
-                        Die konkrete Anwendung auf die betrachtete Heizanlage
-                        mit Rohrheizelementen, die technische Beschreibung
-                        der Heizgeometrie, die Oberflächenrandbedingungen,
-                        die numerische Implementierung, die
-                        temperaturabhängigen Materialparameter, die
-                        Transport- und Abkühlphase sowie die definierten
-                        Abbruchkriterien sind Bestandteil des hier
-                        entwickelten Berechnungsmodells.
-                    </Typography>
-                </Paper>
-            </Stack>
-        </Container>
+            sections={sections}
+            referencesTitle="Literatur"
+            references={REFERENCES}
+            referencesNote="Die Zahlen in eckigen Klammern verweisen auf diese Liste. Die Arbeiten von Buffel et al. sind die wissenschaftliche Grundlage der Beschreibung der Plattenerwärmung; die übrigen Quellen belegen einzelne Formeln und numerische Verfahren. Lösungen mit dem Vermerk „für diese Aufgabe entwickelt“ stammen nicht aus der Literatur."
+        />
     );
 }
