@@ -26,8 +26,9 @@ import {
     withDeformationZoneOverlay
 } from "../charts/chartBuilders";
 
-// Зона уже требуемой, но на её краю не холоднее нижней температуры формования не меньше этой доли
-// толщины — предупреждение (жёлтый) вместо ошибки (красный)
+// Доля толщины на краю требуемой зоны, не холоднее нижней температуры формования: от ENOUGH — как полная
+// зона (зелёный), от NEARLY_FULL — предупреждение (жёлтый), меньше — ошибка (красный)
+const ENOUGH_THICKNESS = 0.95;
 const NEARLY_FULL_THICKNESS = 0.9;
 
 const CHART_HEIGHT = 160;
@@ -526,7 +527,7 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
     );
     const zoneShort = Number.isFinite(requiredZoneWidth) && !(Number.isFinite(plasticZoneWidth) && plasticZoneWidth >= requiredZoneWidth);
     const zoneTone = rawData && Number.isFinite(requiredZoneWidth)
-        ? (!zoneShort ? "success" : (Number.isFinite(formingFraction) && formingFraction >= NEARLY_FULL_THICKNESS ? "warning" : "error"))
+        ? (!zoneShort || formingFraction >= ENOUGH_THICKNESS ? "success" : (formingFraction >= NEARLY_FULL_THICKNESS ? "warning" : "error"))
         : undefined;
 
     // График по ширине: фактическая гибочная зона против требуемой
@@ -651,8 +652,7 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
                             sub={rawData && Number.isFinite(requiredZoneWidth) ? (
                                 <>
                                     need <SubNum>{fixed(requiredZoneWidth, 1)}</SubNum>
-                                    {zoneMargin != null && <> (<SubNum>{`${zoneMargin >= 0 ? "+" : "−"}${Math.abs(zoneMargin).toFixed(1)}`}</SubNum>)</>}
-                                    {zoneShort && Number.isFinite(formingFraction) && <> · <SubNum>{Math.floor(formingFraction * 100)}%</SubNum> of thickness</>}
+                                    {Number.isFinite(formingFraction) && <> (<SubNum>{zoneShort ? Math.floor(formingFraction * 100) : 100}%</SubNum>)</>}
                                     {governingBend && (profile?.bends?.length ?? 0) > 1 && ` · B${governingBend.index + 1}`}
                                 </>
                             ) : undefined}
