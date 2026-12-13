@@ -43,9 +43,12 @@ export default function MyDialog({
 
     // Синхронно обновляем ref, чтобы Enter не использовал
     // устаревшее значение из предыдущего рендера.
+    // Черновик хранится и в store: окно поверх (например, профиль короба из окна станка) монтирует
+    // диалог заново, и после его закрытия черновик нижнего окна восстанавливается из store
     const handleDraftChange = (nextValue) => {
         draftRef.current = nextValue;
         setDraft(nextValue);
+        onChange?.(nextValue);
     };
 
     const handleApply = () => {

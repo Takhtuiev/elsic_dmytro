@@ -139,6 +139,8 @@ export default function DialogManager() {
 
     return (
         <MyDialog
+            // своё окно — свой черновик: открытое поверх окно не получает черновик нижнего
+            key={`${stack.length}:${dialog.id}`}
             open
             title={dialog.title}
             value={dialog.draft}
