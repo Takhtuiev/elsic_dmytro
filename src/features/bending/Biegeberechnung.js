@@ -313,9 +313,13 @@ function BendingWorkspace({ initialState }) {
     }, [state, dispatch]);
 
     // Результат диалогов справочников
+    // Результаты окон правки справочников (*-edit, *-new) — не здесь: их сохраняет окно справочника, которое
+    // после закрытия окна правки монтируется заново (содержимое окна — в портале, на рендер позже),
+    // поэтому чужой результат не сбрасывается
     useEffect(() => {
         if (!lastReturnedData) return;
         const { dialogType, data } = lastReturnedData;
+        if (!["material", "machine", "simulation", "parts", "box"].includes(dialogType)) return;
         const value = data?.value;
 
         if (value !== undefined && ["material", "machine", "simulation"].includes(dialogType)) {
