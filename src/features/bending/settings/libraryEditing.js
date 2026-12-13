@@ -63,9 +63,10 @@ export function useLibraryEditing(kind, value, onChange) {
         run(save).then((saved) => saved && onChange?.(saved));
     }, [lastReturnedData, kind, onChange, dispatch, run]);
 
-    // Выбранная запись устарела (её сохранили позже) — показать актуальную
+    // Выбранная запись устарела (её сохранили позже) — показать актуальную. Только более новую: список
+    // справочника может прийти позже собственного сохранения
     useEffect(() => {
-        if (libraryItem && libraryItem.version !== value?.version) onChange?.(libraryItem);
+        if (libraryItem && !(libraryItem.version <= value?.version)) onChange?.(libraryItem);
     }, [libraryItem, value?.version, onChange]);
 
     // Правка начинается с записи справочника (с её версией), а не с копии в расчёте

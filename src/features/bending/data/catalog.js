@@ -44,12 +44,18 @@ export function loadCatalog({ force = false } = {}) {
     if (state.status !== "ready") setState({ status: "loading", error: null });
     pending = apiFetch("/catalog")
         .then((r) => {
+            // Ответ мог уйти до сохранения, которое завершилось раньше него: запись новее (больше версия)
+            // из хранилища не заменяется устаревшей
+            const fresher = (list, current) => list.map(toModel).map((item) => {
+                const known = current.find((x) => x.id === item.id);
+                return known && known.version > item.version ? known : item;
+            });
             setState({
                 status: "ready",
                 error: null,
-                materials: r.materials.map(toModel),
-                machines: r.machines.map(toModel),
-                boxProfiles: (r.boxProfiles || []).map(toModel),
+                materials: fresher(r.materials, state.materials),
+                machines: fresher(r.machines, state.machines),
+                boxProfiles: fresher(r.boxProfiles || [], state.boxProfiles),
                 canManage: Boolean(r.canManage)
             });
             return state;
