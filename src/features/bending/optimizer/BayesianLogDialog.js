@@ -29,6 +29,7 @@ import {
     resolveOptimizerTask
 } from "./optimizer.config";
 import { downloadDiagnosticLog } from "./optimizerDiagnostics";
+import { resolveMachine, useCatalog } from "../data/catalog";
 
 // ============================================================================
 // ОПТИМИЗАТОР — МОНИТОР ПРОГОНА
@@ -673,16 +674,17 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
     const theme = useTheme();
     const isMobile = useMediaQuery(theme.breakpoints.down("md"));
 
-    // --- Исходные данные задачи ---
+    // --- Исходные данные задачи (станок — с параметрами профилей коробов из справочника) ---
+    const { boxProfiles } = useCatalog({ autoload: false });
     const baseParams = useMemo(() => {
         const thicknessMm = Number(parentState.geometry?.thickness) || 0;
         return {
             thicknessMm,
             material: parentState.material,
-            machine: parentState.machine,
+            machine: resolveMachine(parentState.machine, boxProfiles),
             simulation: { ...parentState.simulation }
         };
-    }, [parentState.geometry, parentState.material, parentState.machine, parentState.simulation]);
+    }, [parentState.geometry, parentState.material, parentState.machine, parentState.simulation, boxProfiles]);
 
     const applicableTasks = useMemo(() => getApplicableTasks(baseParams), [baseParams]);
     const [selectedTaskId, setSelectedTaskId] = useState(DEFAULT_TASK_ID);

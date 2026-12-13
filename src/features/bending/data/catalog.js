@@ -1,4 +1,4 @@
-// Справочники материалов и станков с сервера (/api/catalog). Одно общее хранилище на приложение:
+// Справочники материалов, станков и профилей коробов с сервера (/api/catalog). Одно общее хранилище на приложение:
 // его читают страница расчёта и окна справочников (они рисуются вне страницы, в DialogManager).
 // Детали при загрузке не приходят (их может быть много): окно деталей запрашивает их порциями
 // (fetchParts), а в parts хранятся только детали, уже встреченные в этой вкладке — открытые,
@@ -8,7 +8,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { apiFetch } from "../../../shared/auth/api";
 
-const EMPTY = { status: "idle", materials: [], machines: [], parts: [], canManage: false, error: null };
+const EMPTY = { status: "idle", materials: [], machines: [], boxProfiles: [], parts: [], canManage: false, error: null };
 let state = EMPTY;
 const listeners = new Set();
 let pending = null;
@@ -23,19 +23,20 @@ const subscribe = (listener) => {
 };
 const getSnapshot = () => state;
 
-const KIND_LIST = { material: "materials", machine: "machines", part: "parts" };
+const KIND_LIST = { material: "materials", machine: "machines", box: "boxProfiles", part: "parts" };
 
 // Запись базы → объект модели и обратно. У детали ещё права и автор, у материала — сколько деталей
-// его используют (только для показа, на сервер не отправляются)
+// его используют, у профиля короба — сколько станков (только для показа, на сервер не отправляются)
 const toModel = (item) => ({
     id: item.id,
     version: item.version,
     name: item.name,
     ...item.data,
     ...(item.partCount !== undefined && { partCount: item.partCount }),
+    ...(item.machineCount !== undefined && { machineCount: item.machineCount }),
     ...(item.kind === "part" && { canEdit: item.canEdit, isMine: item.isMine, createdBy: item.createdBy, updatedAt: item.updatedAt })
 });
-const toPayload = ({ id, version, name, canEdit, isMine, createdBy, updatedAt, partCount, ...data }) => ({ name, data, version });
+const toPayload = ({ id, version, name, canEdit, isMine, createdBy, updatedAt, partCount, machineCount, ...data }) => ({ name, data, version });
 
 export function loadCatalog({ force = false } = {}) {
     if (pending) return pending;
@@ -48,6 +49,7 @@ export function loadCatalog({ force = false } = {}) {
                 error: null,
                 materials: r.materials.map(toModel),
                 machines: r.machines.map(toModel),
+                boxProfiles: (r.boxProfiles || []).map(toModel),
                 canManage: Boolean(r.canManage)
             });
             return state;
@@ -109,6 +111,22 @@ function rememberParts(parts) {
     const byId = new Map(state.parts.map((p) => [p.id, p]));
     for (const p of parts) byId.set(p.id, p);
     setState({ parts: [...byId.values()] });
+}
+
+// Станок для расчёта: у нагревателя со ссылкой на профиль короба — параметры профиля (box). Нижний
+// нагреватель без ссылки берёт профиль верхнего (так считает модель). Профиль подставляется при каждом
+// расчёте, поэтому правка профиля в справочнике сразу видна в расчёте
+const BOX_FIELDS = ["wallContour", "heaterWidthMm", "heaterHeightMm", "heaterOffsetMm", "heaterEmissivity", "profileEmissivity", "wallBrightness", "profileHeating"];
+export function resolveMachine(machine, boxProfiles) {
+    if (!machine?.heaters) return machine;
+    return {
+        ...machine,
+        heaters: machine.heaters.map((heater) => {
+            const profile = heater?.boxProfileId ? boxProfiles.find((b) => b.id === heater.boxProfileId) : null;
+            if (!profile) return heater;
+            return { ...heater, box: Object.fromEntries(BOX_FIELDS.filter((k) => profile[k] !== undefined).map((k) => [k, profile[k]])) };
+        })
+    };
 }
 
 // Тот же элемент справочника: по id, у старых значений без id — по имени

@@ -1,4 +1,4 @@
-// Общее для окон справочников материалов и станков: список из базы, правка, новая запись, удаление.
+// Общее для окон справочников материалов, станков и профилей коробов: список из базы, правка, новая запись, удаление.
 // Править может только пользователь с правом catalog:manage; «Save» в окне правки сразу пишет в базу.
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Box, Button, Typography } from "@mui/material";
@@ -12,8 +12,8 @@ import {
 } from "../data/catalog";
 import ConfirmDialog from "../../../shared/ui/ConfirmDialog";
 
-const LIST = { material: "materials", machine: "machines" };
-const TITLE = { material: "material", machine: "machine" };
+const LIST = { material: "materials", machine: "machines", box: "boxProfiles" };
+const TITLE = { material: "material", machine: "machine", box: "box profile" };
 
 export function useLibraryEditing(kind, value, onChange) {
     const dispatch = useDispatch();
@@ -87,8 +87,10 @@ export function useLibraryEditing(kind, value, onChange) {
             setDeleting({ open: true, busy: false, error: e.message || "Request failed" });
         }
     };
-    // Последствия удаления: материал — у скольких сохранённых деталей он пропадёт (считает сервер)
+    // Последствия удаления: материал — у скольких сохранённых деталей он пропадёт; профиль короба —
+    // сколько станков на него ссылается (такой не удаляется). Считает сервер
     const usedByParts = kind === "material" ? (libraryItem?.partCount ?? 0) : 0;
+    const usedByMachines = kind === "box" ? (libraryItem?.machineCount ?? 0) : 0;
 
     return {
         entries,
@@ -100,13 +102,14 @@ export function useLibraryEditing(kind, value, onChange) {
         kind,
         deleting,
         usedByParts,
+        usedByMachines,
         actions: { edit, createCopy, remove, cancelRemove, confirmRemove }
     };
 }
 
 // Заголовок карточки: имя и действия (только с правом правки), под ним — ошибка сохранения
 export function LibraryItemHeader({ name, editing }) {
-    const { canManage, busy, error, clearError, libraryItem, kind, deleting, usedByParts, actions } = editing;
+    const { canManage, busy, error, clearError, libraryItem, kind, deleting, usedByParts, usedByMachines, actions } = editing;
     const btn = { textTransform: "none", whiteSpace: "nowrap" };
     return (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
@@ -148,6 +151,7 @@ export function LibraryItemHeader({ name, editing }) {
                 >
                     It will be removed from the library for all users.
                     {usedByParts > 0 && ` ${usedByParts} saved ${usedByParts === 1 ? "part uses" : "parts use"} it — they will have no material.`}
+                    {usedByMachines > 0 && ` ${usedByMachines} ${usedByMachines === 1 ? "machine uses" : "machines use"} it — choose another box profile for them first.`}
                 </ConfirmDialog>
             )}
         </Box>

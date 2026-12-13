@@ -126,13 +126,12 @@ export function Legend({ items }) {
 
 // Схема поперечного сечения станка (вид вдоль ТЭНа, не в масштабе): лист между двумя коробами —
 // алюминиевыми профилями; щель с параллельными губками обращена к листу, ТЭН (трубка туда и обратно)
-// стоит у самого выхода. Размеры: проём 2a, утопленность ТЭНа δ, зазор h, зона гибки 2b. Подписи — из labels (язык страницы)
+// стоит у самого выхода. Размеры: проём 2a, утопленность ТЭНа δ, зазор h. Подписи — из labels (язык страницы)
 export function CrossSectionFigure({ labels, caption }) {
     const theme = useTheme();
     const ink = theme.palette.text.primary;
     const muted = theme.palette.text.secondary;
     const hot = theme.palette.error.main;
-    const accent = theme.palette.primary.main;
     const alu = theme.palette.grey[500];
     const sheetFill = theme.palette.action.selected;
     const FS = 14;
@@ -151,7 +150,7 @@ export function CrossSectionFigure({ labels, caption }) {
     const LB = S1 + H;                           // губки нижнего короба
     const yBotBox = LB + LIP + CH + WALL;
     const DIM = yBotBox + 14, HEIGHT = DIM + 12;
-    const ZONE = 56, HEAT = 96;
+    const HEAT = 96;
 
     const profile = (lip, down) => {
         const y = (d) => lip + (down ? -d : d);
@@ -228,14 +227,6 @@ export function CrossSectionFigure({ labels, caption }) {
                     <path d={`M${C - B - 17},${LT + 5} L${C - B - 14},${LT} L${C - B - 11},${LT + 5}`} />
                 </g>
                 <text x={C - B - 22} y={LT - REC / 2 + 5} {...font} textAnchor="end">δ</text>
-                {/* зона гибки 2b */}
-                <g stroke={accent} strokeWidth="1.8">
-                    <line x1={C - ZONE} y1={SM} x2={C + ZONE} y2={SM} />
-                    <line x1={C - ZONE} y1={SM - 6} x2={C - ZONE} y2={SM + 6} />
-                    <line x1={C + ZONE} y1={SM - 6} x2={C + ZONE} y2={SM + 6} />
-                </g>
-                <line x1={C + ZONE} y1={SM - 6} x2={C + HEAT + 4} y2={S0 - 12} stroke={accent} strokeWidth="1" />
-                <text x={C + HEAT + 8} y={S0 - 7} {...font} fill={accent}>{labels.bendZone}</text>
                 {/* подписи */}
                 <text x="28" y={S0 - 7} {...font}>{labels.sheet}</text>
                 <text x={C - A * 3.2 - 6} y={(LT + S0) / 2 + 5} {...font} fill={hot} textAnchor="end">{labels.radiation}</text>

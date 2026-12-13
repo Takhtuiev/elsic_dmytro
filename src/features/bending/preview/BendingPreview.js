@@ -12,6 +12,7 @@ import { validateProfile } from "../geometry/profileValidation";
 import { formatTime } from "../ui/formatters";
 import { calculateMass, calculatePlasticZoneWidth, calculateRequiredZoneWidth, findGoverningBend } from "../simulation/bendingMetrics";
 import { useHeatingSimulation } from "../simulation/useHeatingSimulation";
+import { resolveMachine, useCatalog } from "../data/catalog";
 import { ChartCard, NUMERIC_SX, SectionHeader } from "../ui/uiKit";
 import {
     extractThemeColors,
@@ -427,6 +428,8 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
 
     // Для теплового расчёта нужны только толщина, материал, станок и параметры симуляции:
     // правка полок и углов не перезапускает симуляцию
+    // Станок — с параметрами профилей коробов из справочника
+    const { boxProfiles } = useCatalog({ autoload: false });
     const physicsProfile = useMemo(() => {
         if (!(Number(profile?.thickness) > 0) || !profile?.material || !profile?.machine || !profile?.simulation) {
             return null;
@@ -434,10 +437,10 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
         return {
             thickness: Number(profile.thickness),
             material: profile.material,
-            machine: profile.machine,
+            machine: resolveMachine(profile.machine, boxProfiles),
             simulation: profile.simulation
         };
-    }, [profile?.thickness, profile?.material, profile?.machine, profile?.simulation]);
+    }, [profile?.thickness, profile?.material, profile?.machine, profile?.simulation, boxProfiles]);
 
     const thicknessError = Number(profile?.thickness) > 0 ? null : "Thickness must be greater than 0 mm";
     const { result2D, isCalculating, progress } = useHeatingSimulation(physicsProfile, thicknessError);

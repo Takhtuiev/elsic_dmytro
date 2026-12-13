@@ -1,9 +1,10 @@
-// Справочник станков (из базы): список слева, параметры выбранного справа
+// Справочник станков (из базы): список слева, параметры выбранного справа. Короб и ТЭН — в справочнике
+// профилей коробов: у нагревателя ссылка на профиль и зазор до листа
 import React, { useCallback, useMemo } from "react";
-import { Box, Typography } from "@mui/material";
-import { useSelector } from "react-redux";
-import { selectCurrentDialog } from "../../../app/store/dialogSlice";
-import { sameCatalogItem } from "../data/catalog";
+import { Box, Button, Typography } from "@mui/material";
+import { useDispatch, useSelector } from "react-redux";
+import { openDialog, selectCurrentDialog } from "../../../app/store/dialogSlice";
+import { sameCatalogItem, useCatalog } from "../data/catalog";
 import { LibraryLayout, PropertyTable, useListKeyboardNav, TABLES_GRID_SX } from "./settingsKit";
 import { LibraryItemHeader, useLibraryEditing } from "./libraryEditing";
 
@@ -18,20 +19,10 @@ export const HEATER_GROUPS = [
         ]
     },
     {
-        title: "Radiation",
+        title: "Box and radiation",
         props: [
-            { path: ["heaterEmissivity"], label: "Heater emissivity", unit: "", step: 0.01, max: 1 },
-            { path: ["radiationGain"], label: "Radiation gain", unit: "", step: 0.01 },
-            { path: ["wallBrightness"], label: "Box wall brightness", unit: "", hint: "box walls relative to the heater: 0 — no exchange, 1 — like the heater", step: 0.05, max: 1 }
-        ]
-    },
-    {
-        title: "Box opening",
-        props: [
-            { path: ["boxOpeningWidthMm"], label: "Opening width", unit: "mm" },
-            { path: ["boxOpeningDistanceMm"], label: "Distance to sheet", unit: "mm" },
-            { path: ["heaterTubeDiameterMm"], label: "Heater tube diameter", unit: "mm", hint: "empty — the slot radiates as a flat strip" },
-            { path: ["heaterRecessMm"], label: "Heater recess", unit: "mm", hint: "slot exit to heater surface" }
+            { path: ["boxOpeningDistanceMm"], label: "Distance to sheet", unit: "mm", hint: "from the lip ends of the box to the sheet" },
+            { path: ["radiationGain"], label: "Radiation gain", unit: "", hint: "correction of the heater radiation, from measurements", step: 0.01 }
         ]
     },
     {
@@ -55,6 +46,37 @@ export const HEATER_GROUPS = [
 export const HEATER_COLUMNS = [{ key: "top", label: "Top" }, { key: "bottom", label: "Bottom" }];
 
 export const getPath = (obj, path) => path.reduce((o, k) => (o == null ? undefined : o[k]), obj);
+
+// Профили коробов верхнего и нижнего нагревателя: имя и кнопка, открывающая профиль в его справочнике.
+// Нижний без своего профиля — профиль верхнего (серым)
+export function BoxProfileLines({ machine }) {
+    const dispatch = useDispatch();
+    const { boxProfiles } = useCatalog({ autoload: false });
+    const find = (id) => boxProfiles.find((b) => b.id === id);
+    const top = find(machine?.heaters?.[0]?.boxProfileId);
+    const ownBottom = find(machine?.heaters?.[1]?.boxProfileId);
+    const open = (profile) => dispatch(openDialog({ id: "box", dialogType: "box", title: "Box profiles", data: { value: profile } }));
+    const line = (label, profile, inherited) => (
+        <Box key={label} sx={{ display: "flex", alignItems: "center", gap: 1, minHeight: 28 }}>
+            <Typography sx={{ fontSize: "0.78rem", width: "4rem", color: "text.secondary" }}>{label}</Typography>
+            <Typography sx={{ fontSize: "0.8rem", fontWeight: inherited ? 400 : 600, color: inherited ? "text.disabled" : "text.primary", flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
+                {profile?.name ?? "—"}
+            </Typography>
+            {profile && (
+                <Button size="small" onClick={() => open(profile)} sx={{ textTransform: "none", minWidth: 0, py: 0 }}>Open</Button>
+            )}
+        </Box>
+    );
+    return (
+        <Box>
+            <Typography sx={{ fontSize: "0.74rem", fontWeight: 700, color: "primary.main", pb: 0.35, mb: 0.25, borderBottom: "1px solid", borderColor: "text.disabled" }}>
+                Box profile
+            </Typography>
+            {line("Top", top, false)}
+            {line("Bottom", ownBottom || top, !ownBottom)}
+        </Box>
+    );
+}
 export const pathKey = (path) => path.join(".");
 const isSet = (v) => v !== undefined && v !== null && v !== "";
 
@@ -102,6 +124,7 @@ export default function MachineContent({ value = {}, onChange }) {
                     <LibraryItemHeader name={value.name} editing={editing} />
 
                     <Box sx={TABLES_GRID_SX}>
+                        <BoxProfileLines machine={value} />
                         <PropertyTable title="General" rows={generalRows} />
                         {HEATER_GROUPS.map((g) => (
                             <PropertyTable key={g.title} title={g.title} rows={heaterRows(g)} columns={HEATER_COLUMNS} />

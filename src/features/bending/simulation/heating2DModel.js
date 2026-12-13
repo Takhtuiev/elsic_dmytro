@@ -156,21 +156,12 @@ function validateSimulationParams({ thicknessMm, material, machine, simulation }
                 errors.push(`Heater[${idx}] must be an object.`);
                 return;
             }
-            if (!validPositive(h.boxOpeningWidthMm)) {
-                errors.push(`Heater[${idx}].boxOpeningWidthMm must be a positive number.`);
-            }
             if (!validPositive(h.boxOpeningDistanceMm)) {
                 errors.push(`Heater[${idx}].boxOpeningDistanceMm must be a positive number.`);
             }
-            if (h.heaterTubeDiameterMm !== undefined && !validPositive(h.heaterTubeDiameterMm)) {
-                errors.push(`Heater[${idx}].heaterTubeDiameterMm must be a positive number.`);
-            }
-            if (h.heaterRecessMm !== undefined && !(Number.isFinite(h.heaterRecessMm) && h.heaterRecessMm >= 0)) {
-                errors.push(`Heater[${idx}].heaterRecessMm must be a non-negative number.`);
-            }
-            if (h.wallBrightness !== undefined && !(Number.isFinite(h.wallBrightness) && h.wallBrightness >= 0 && h.wallBrightness <= 1)) {
-                errors.push(`Heater[${idx}].wallBrightness must be between 0 and 1.`);
-            }
+            // у нижнего нагревателя профиль может быть не задан — берётся у верхнего (normalizeMachine)
+            const box = h.box ?? machine.heaters[0]?.box;
+            boxProfileErrors(box).forEach((e) => errors.push(`Heater[${idx}] box profile: ${e}`));
             if (!validPositive(h.convectionTransitionFactor)) {
                 errors.push(`Heater[${idx}].convectionTransitionFactor must be a positive number.`);
             }
@@ -216,6 +207,29 @@ function validateSimulationParams({ thicknessMm, material, machine, simulation }
 }
 
 // Конец зоны нагрева по ширине (мм): берём максимум из верхней и нижней конвективных зон
+// Профиль короба (справочник Box profiles): контур стенки от конца губки (x = 0, y > 0), овал ТЭНа,
+// степени черноты, яркость стенок c, нагрев профиля β
+function boxProfileErrors(box) {
+    if (!box || typeof box !== "object") return ["is missing."];
+    const errors = [];
+    const c = box.wallContour;
+    if (!Array.isArray(c) || c.length < 2 || !c.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))) {
+        errors.push("wallContour must be at least two [y, x] points.");
+    } else {
+        if (!(c[0][0] > 0) || c[0][1] !== 0) errors.push("wallContour must start at the lip end: y > 0, x = 0.");
+        if (c.some(([y, x]) => y < 0 || x < 0)) errors.push("wallContour points must have y ≥ 0 and x ≥ 0.");
+    }
+    if (!validPositive(box.heaterWidthMm)) errors.push("heaterWidthMm must be a positive number.");
+    if (!validPositive(box.heaterHeightMm)) errors.push("heaterHeightMm must be a positive number.");
+    if (!(Number.isFinite(box.heaterOffsetMm) && box.heaterOffsetMm >= 0)) errors.push("heaterOffsetMm must be a non-negative number.");
+    const fraction = (v, open) => Number.isFinite(v) && (open ? v > 0 : v >= 0) && v <= 1;
+    if (!fraction(box.heaterEmissivity, true)) errors.push("heaterEmissivity must be in (0, 1].");
+    if (!fraction(box.profileEmissivity, true)) errors.push("profileEmissivity must be in (0, 1].");
+    if (box.wallBrightness !== undefined && box.wallBrightness !== null && !fraction(box.wallBrightness)) errors.push("wallBrightness must be between 0 and 1.");
+    if (box.profileHeating !== undefined && box.profileHeating !== null && !fraction(box.profileHeating)) errors.push("profileHeating must be between 0 and 1.");
+    return errors;
+}
+
 function getHeatedZoneEndMm(machine) {
     const mach = normalizeMachine(machine);
     if (!mach) return NaN;
@@ -995,74 +1009,149 @@ function createMaterialModel(material) {
     };
 }
 
+// ============================================================================
+// ГЕОМЕТРИЯ КОРОБА И ДОЛИ ИЗЛУЧЕНИЯ (справочник Box profiles, heater.box)
+// ============================================================================
+// Сечение короба: y — по ширине от оси щели, x — вверх в короб от уровня концов губок; лист — на x = −h
+// (h — boxOpeningDistanceMm). Стенка — ломаная половины сечения (wallContour, [[y, x], …]) от конца губки
+// (первая точка, x = 0); вторая половина — зеркальная. Стенка без толщины: какой стороной отрезок обращён
+// к точке листа, определяется по ходу луча. ТЭН — овал по оси щели: ширина w, высота H (концы — полукруги
+// радиуса w/2), низ — на x = heaterOffsetMm.
 function getHeaterGeometry(heater) {
+    const box = heater.box;
+    const contour = box.wallContour.map(([y, x]) => [Number(y), Number(x)]);
+    const w = box.heaterWidthMm, H = Math.max(box.heaterHeightMm, box.heaterWidthMm), r = w / 2;
     return {
-        widthMm: heater.boxOpeningWidthMm,
         distanceMm: heater.boxOpeningDistanceMm,
-        // ТЭН — трубка туда и обратно (в сечении овал из двух кругов) по оси щели; не задан — щель
-        // излучает как плоская полоса
-        tubeDiameterMm: validPositive(heater.heaterTubeDiameterMm) ? heater.heaterTubeDiameterMm : null,
-        // от выхода щели до поверхности ТЭНа
-        recessMm: Number.isFinite(heater.heaterRecessMm) && heater.heaterRecessMm > 0 ? heater.heaterRecessMm : 0,
-        // яркость короба относительно ТЭНа (0…1): стенки внутри, видимые через зазоры между ТЭНом и
-        // губками, — отражённое излучение ТЭНа и собственное излучение нагретого алюминия
-        wallBrightness: Number.isFinite(heater.wallBrightness) ? clamp(heater.wallBrightness, 0, 1) : 0
+        widthMm: 2 * contour[0][0],            // щель — между концами губок
+        contour,
+        heaterR: r,
+        heaterX0: box.heaterOffsetMm + r,      // центры полукругов овала
+        heaterX1: box.heaterOffsetMm + H - r,
+        wallBrightness: clamp(Number.isFinite(box.wallBrightness) ? box.wallBrightness : 0, 0, 1),
+        key: JSON.stringify([heater.boxOpeningDistanceMm, contour, w, H, box.heaterOffsetMm])
     };
 }
-// Коэффициент облучённости точки листа щелью: полоса-проём шириной 2a на высоте h (2D, метод натянутых
-// нитей). Доля полусферы, занятая щелью; остальное — окружение
-function makeSlotViewFactor(geometry) {
-    const h = geometry.distanceMm;
-    const a = geometry.widthMm / 2;
-    return (y) => 0.5 * ((y + a) / Math.hypot(h, y + a) - (y - a) / Math.hypot(h, y - a));
+
+// Доли полусферы точки листа (2D, лучи по углу φ от нормали, вес ½·cos φ dφ): что луч встречает первым —
+// ТЭН, стенку изнутри (луч прошёл через щель), наружную грань профиля или ничего (окружение).
+// Между «событиями» — направлениями на вершины контура и касательными к ТЭНу — первое препятствие не
+// меняется, поэтому сумма ½·(sin φ₂ − sin φ₁) по таким интервалам точна (метод натянутых нитей Хоттеля
+// в общем виде). Возвращает y → [F_ТЭН, F_стенки, F_наружн.]
+const radiationFractionsCache = new Map();
+const FRACTIONS_MEMO_LIMIT = 200000;   // точек на геометрию (предохранитель памяти)
+function radiationFractions(geometry) {
+    if (radiationFractionsCache.has(geometry.key)) return radiationFractionsCache.get(geometry.key);
+    const h = geometry.distanceMm, a = geometry.widthMm / 2;
+    const half = geometry.contour;
+    const points = [...half, ...half.map(([y, x]) => [-y, x])];
+    const segments = [];
+    for (let i = 0; i + 1 < half.length; i++) {
+        for (const s of [1, -1]) segments.push([s * half[i][0], half[i][1], s * (half[i + 1][0] - half[i][0]), half[i + 1][1] - half[i][1]]);
+    }
+    const r = geometry.heaterR, x0 = geometry.heaterX0, x1 = geometry.heaterX1;
+    const centers = x1 > x0 ? [x0, x1] : [x0];
+    const EPS = 1e-9;
+    const nSeg = segments.length;
+    const segPY = Float64Array.from(segments, (q) => q[0]), segPX = Float64Array.from(segments, (q) => q[1]);
+    const segEY = Float64Array.from(segments, (q) => q[2]), segEX = Float64Array.from(segments, (q) => q[3]);
+    const ptY = Float64Array.from(points, (q) => q[0]), ptX = Float64Array.from(points, (q) => q[1]);
+    const ev = new Float64Array(2 + points.length + 2 * centers.length);
+    const out = [0, 0, 0];
+    // Первое пересечение луча (oy, −h) + t·(s, c) с ТЭНом (tH) и со стенкой (tW): out[0], out[1]
+    const firstHit = (oy, s, c) => {
+        let tH = Infinity;
+        for (let k = 0; k < centers.length; k++) {
+            const px = -h - centers[k];                 // O − C = (oy, px)
+            const bq = s * oy + c * px, disc = bq * bq - (oy * oy + px * px - r * r);
+            if (disc >= 0) { const t = -bq - Math.sqrt(disc); if (t > EPS && t < tH) tH = t; }
+        }
+        if (Math.abs(s) > EPS) {
+            for (let side = -1; side <= 1; side += 2) {
+                const t = (side * r - oy) / s, x = -h + t * c;
+                if (t > EPS && x >= x0 && x <= x1 && t < tH) tH = t;
+            }
+        }
+        let tW = Infinity;
+        for (let k = 0; k < nSeg; k++) {
+            const ey = segEY[k], ex = segEX[k], den = s * ex - c * ey;
+            if (den > -EPS && den < EPS) continue;
+            const dy = segPY[k] - oy, dx = segPX[k] + h;
+            const t = (dy * ex - dx * ey) / den;
+            if (!(t > EPS && t < tW)) continue;
+            const u = (dy * c - dx * s) / den;
+            if (u >= -EPS && u <= 1 + EPS) tW = t;
+        }
+        out[0] = tH; out[1] = tW;
+    };
+    const HALF_PI = Math.PI / 2;
+    const fn = (y) => {
+        let n = 0;
+        ev[n++] = -HALF_PI; ev[n++] = HALF_PI;
+        for (let k = 0; k < ptY.length; k++) ev[n++] = Math.atan2(ptY[k] - y, ptX[k] + h);
+        for (let k = 0; k < centers.length; k++) {
+            const d = Math.hypot(y, centers[k] + h);
+            if (d > r) { const c0 = Math.atan2(-y, centers[k] + h), dh = Math.asin(r / d); ev[n++] = c0 - dh; ev[n++] = c0 + dh; }
+        }
+        for (let i = 1; i < n; i++) {               // вставками: событий немного
+            const v = ev[i]; let k = i - 1;
+            while (k >= 0 && ev[k] > v) { ev[k + 1] = ev[k]; k--; }
+            ev[k + 1] = v;
+        }
+        let fH = 0, fW = 0, fO = 0;
+        for (let k = 0; k + 1 < n; k++) {
+            const lo = Math.max(ev[k], -HALF_PI), hi = Math.min(ev[k + 1], HALF_PI);
+            if (hi - lo < 1e-12) continue;
+            const mid = 0.5 * (lo + hi), s = Math.sin(mid), c = Math.cos(mid);
+            firstHit(y, s, c);
+            const tH = out[0], tW = out[1];
+            if (tH === Infinity && tW === Infinity) continue;
+            const weight = 0.5 * (Math.sin(hi) - Math.sin(lo));
+            if (tH < tW) { fH += weight; continue; }
+            // внутрь короба можно попасть только через щель: луч пересёк x = 0 между концами губок раньше стенки
+            const tSlot = h / c, ySlot = y + tSlot * s;
+            if (Math.abs(ySlot) < a && tSlot < tW) fW += weight; else fO += weight;
+        }
+        return [fH, fW, fO];
+    };
+    // Одни и те же точки (узлы, точки квадратуры) запрашиваются многократно: граничные условия
+    // строятся заново при каждом подборе сеток, и в одной точке нужны сразу несколько долей
+    const memo = new Map();
+    const memoFn = (y) => {
+        let v = memo.get(y);
+        if (v === undefined) {
+            if (memo.size >= FRACTIONS_MEMO_LIMIT) memo.clear();
+            v = fn(y);
+            memo.set(y, v);
+        }
+        return v;
+    };
+    radiationFractionsCache.set(geometry.key, memoFn);
+    return memoFn;
 }
-// Доля полусферы, занятая коробом: лист видит короб только через выход щели (наружные грани профиля
-// не учитываются — их температура неизвестна), поэтому F_box совпадает с облучённостью щелью
-const makeBoxViewFactor = makeSlotViewFactor;
-// Коэффициент обмена излучением с коробом: ТЭН полностью (F_h) и остальная видимая через щель часть
-// короба — стенки в зазорах — с яркостью c относительно ТЭНа: F = F_h + c·(F_box − F_h).
-// c = 0 — короб не обменивается с листом (отражает его излучение обратно), c = 1 — светит как ТЭН
-function makeExchangeFactor(geometry) {
-    const heater = makeViewFactorProfile(geometry), box = makeBoxViewFactor(geometry), c = geometry.wallBrightness;
-    return c > 0 ? (y) => { const f = heater(y); return f + c * (box(y) - f); } : heater;
-}
-// Коэффициент облучённости точки листа на расстоянии y от оси ТЭНом. ТЭН задан — 2D, метод натянутых
-// нитей: силуэт овала (две трубки радиуса r, ближняя к листу утоплена на δ от выхода щели), видимый
-// через выход щели шириной 2a на высоте h. В переменной угла от нормали φ: силуэт ∩ окно выхода,
-// F = ½·(sin φ₂ − sin φ₁). Губки затеняют бок овала для косых направлений. ТЭН не задан — вся щель
-// излучает как плоская полоса (makeSlotViewFactor)
+// Облучённость точки листа ТЭНом (видимым через щель)
 function makeViewFactorProfile(geometry) {
-    if (!geometry.tubeDiameterMm) return makeSlotViewFactor(geometry);
-    const angles = makeHeaterViewAngles(geometry);
-    return (y) => {
-        const { lo, hi } = angles(y);
-        return hi > lo ? 0.5 * (Math.sin(hi) - Math.sin(lo)) : 0;
-    };
+    const fr = radiationFractions(geometry);
+    return (y) => fr(y)[0];
 }
-// Части формулы по отдельности (для поиска изломов): границы силуэта каждой трубки и окна выхода
-function makeHeaterViewAngles(geometry) {
-    const h = geometry.distanceMm;
-    const a = geometry.widthMm / 2;
-    const r = geometry.tubeDiameterMm / 2;
-    const zc = [h + geometry.recessMm + r, h + geometry.recessMm + 3 * r];
-    return (y) => {
-        const tube = zc.map((z) => {
-            const c = Math.atan2(-y, z), half = Math.asin(Math.min(1, r / Math.hypot(y, z)));
-            return [c - half, c + half];
-        });
-        const window = [Math.atan((-a - y) / h), Math.atan((a - y) / h)];
-        const lo = Math.max(Math.min(tube[0][0], tube[1][0]), window[0]);
-        const hi = Math.min(Math.max(tube[0][1], tube[1][1]), window[1]);
-        return { lo, hi, tube, window };
-    };
+// Доля полусферы, занятая щелью (ТЭН + стенки, видимые через неё)
+function makeBoxViewFactor(geometry) {
+    const fr = radiationFractions(geometry);
+    return (y) => { const f = fr(y); return f[0] + f[1]; };
+}
+// Коэффициент обмена с ТЭНом и стенками в щели: F = F_ТЭН + c·F_стенки (c — яркость стенок относительно
+// ТЭНа: отражённое излучение ТЭНа и собственное излучение нагретого алюминия)
+function makeExchangeFactor(geometry) {
+    const fr = radiationFractions(geometry), c = geometry.wallBrightness;
+    return (y) => { const f = fr(y); return f[0] + c * f[1]; };
 }
 // Физический предел множителя radiationGain G. Короб не может излучать больше абсолютно чёрного тела с
-// температурой ТЭНа, занимающего весь короб: G·ε_eff·F ≤ ε_s·F_box в каждой точке листа (F — коэффициент
-// обмена), т.е. G ≤ ε_s/ε_eff · min_y (F_box/F). У плоской щели без ТЭНа F = F_box: предел ε_s/ε_eff
+// температурой ТЭНа, занимающего всю щель: G·ε_eff·F ≤ ε_s·F_щели в каждой точке листа (F — коэффициент
+// обмена), т.е. G ≤ ε_s/ε_eff · min_y (F_щели/F)
 const GAIN_LIMIT_SCAN_STEP_MM = 0.05;
 function radiationGainLimit(heater, epsS) {
     const geometry = getHeaterGeometry(heater);
-    const epsH = heater.heaterEmissivity;
+    const epsH = heater.box.heaterEmissivity;
     const epsEff = (epsH * epsS) / (epsH + epsS - epsH * epsS);
     const box = makeBoxViewFactor(geometry), view = makeExchangeFactor(geometry);
     const f0 = view(0);
@@ -1073,44 +1162,40 @@ function radiationGainLimit(heater, epsS) {
     }
     return (epsS / epsEff) * Math.min(1 / 1e-9, minRatio);
 }
-// Изломы коэффициента облучённости по ширине (для интегрирования по ячейкам): где меняется, что
-// ограничивает видимую часть ТЭНа — силуэт ближней или дальней трубки или край окна, и где ТЭН
-// перестаёт быть виден. Находятся сканированием и делением пополам. У плоской полосы изломов нет
-const KINK_SCAN_STEP_MM = 0.02;
-// Изломы зависят только от геометрии — считаются один раз на геометрию (граничные условия строятся
-// заново в каждом расчёте подбора сеток)
+// Изломы долей излучения по ширине (для интегрирования по ячейкам): там, где точка листа на одной прямой
+// с двумя вершинами контура (вершина заслоняет вершину) или на касательной из вершины к ТЭНу, и у боковых
+// сторон овала. Находятся точно — пересечением этих прямых с листом; лишние точки разбиения не вредят
 const viewFactorKinksCache = new Map();
 function viewFactorKinks(geometry) {
-    if (!geometry.tubeDiameterMm) return [];
-    const key = `${geometry.widthMm}|${geometry.distanceMm}|${geometry.tubeDiameterMm}|${geometry.recessMm}`;
-    if (!viewFactorKinksCache.has(key)) viewFactorKinksCache.set(key, findViewFactorKinks(geometry));
-    return viewFactorKinksCache.get(key);
+    if (!viewFactorKinksCache.has(geometry.key)) viewFactorKinksCache.set(geometry.key, findViewFactorKinks(geometry));
+    return viewFactorKinksCache.get(geometry.key);
 }
 function findViewFactorKinks(geometry) {
-    const angles = makeHeaterViewAngles(geometry);
-    const indicators = (y) => {
-        const { lo, hi, tube, window } = angles(y);
-        return [tube[0][0] - tube[1][0], tube[0][1] - tube[1][1],
-            Math.min(tube[0][0], tube[1][0]) - window[0], Math.max(tube[0][1], tube[1][1]) - window[1], hi - lo];
-    };
-    const endMm = MAX_DOMAIN_HALF_WIDTH_MM;
+    const h = geometry.distanceMm, half = geometry.contour;
+    const points = [...half, ...half.map(([y, x]) => [-y, x])];
+    const r = geometry.heaterR;
+    const centers = geometry.heaterX1 > geometry.heaterX0 ? [geometry.heaterX0, geometry.heaterX1] : [geometry.heaterX0];
     const kinks = [];
-    let prev = indicators(0);
-    for (let y = KINK_SCAN_STEP_MM; y <= endMm + 1e-9; y += KINK_SCAN_STEP_MM) {
-        const cur = indicators(y);
-        for (let k = 0; k < cur.length; k++) {
-            const signBefore = Math.sign(prev[k]);
-            if (Math.sign(cur[k]) === signBefore || cur[k] === 0) continue;
-            let lo = y - KINK_SCAN_STEP_MM, hi = y;
-            for (let it = 0; it < 40; it++) {
-                const mid = 0.5 * (lo + hi);
-                if (Math.sign(indicators(mid)[k]) === signBefore) lo = mid; else hi = mid;
-            }
-            kinks.push(0.5 * (lo + hi));
+    // прямая через (py, px) с направлением (dy, dx) — где пересекает лист x = −h
+    const onSheet = (py, px, dy, dx) => {
+        if (Math.abs(dx) < 1e-12) return;
+        const y = py + (-h - px) * dy / dx;
+        if (y >= 0 && y <= MAX_DOMAIN_HALF_WIDTH_MM) kinks.push(y);
+    };
+    for (let i = 0; i < points.length; i++) {
+        for (let k = i + 1; k < points.length; k++) {
+            onSheet(points[i][0], points[i][1], points[k][0] - points[i][0], points[k][1] - points[i][1]);
         }
-        prev = cur;
+        for (const xc of centers) {
+            const vy = -points[i][0], vx = xc - points[i][1], d = Math.hypot(vy, vx);
+            if (d <= r) continue;
+            const th = Math.atan2(vy, vx), dh = Math.asin(r / d);
+            for (const ang of [th - dh, th + dh]) onSheet(points[i][0], points[i][1], Math.sin(ang), Math.cos(ang));
+        }
     }
-    return kinks;
+    if (r <= MAX_DOMAIN_HALF_WIDTH_MM) kinks.push(r);
+    const sorted = kinks.sort((p, q) => p - q);
+    return sorted.filter((v, i) => i === 0 || v - sorted[i - 1] > 1e-9);
 }
 // Зона горячего воздуха у проёма: половина ширины проёма короба + переход, зависящий от зазора h
 function getConvectionZone(heater) {
@@ -1305,10 +1390,27 @@ function precomputeSolverIndices(size2D, bandWidth) {
     }
     return { iMin: lo, kMinJ: lo, kMinI: lo, jMin: lo, iMax: hi, jMax: hi };
 }
-function makeAmbientLoss(viewFactors, epsS) {
-    const loss = new Float64Array(viewFactors.length);
-    for (let j = 0; j < loss.length; j++) loss[j] = epsS * SIGMA * Math.max(0, 1 - viewFactors[j]);
-    return loss;
+// Обмен точки листа с окружением и наружными гранями профиля: coef(y) = A + B, coefK4(y) = A·T_окр⁴ + B·T_p⁴.
+// Температура профиля в установившемся режиме: T_p = T_возд + β·(T̄_ТЭН − T_возд), T̄_ТЭН — средняя за цикл
+// регулятора (массивный профиль колебания не повторяет); β не задан — профиль при температуре воздуха.
+// ε_eff,p — две серые поверхности (как для ТЭНа)
+function makeEnvironmentExchange(heater, geometry, epsS, airC, radiationC) {
+    const box = heater.box;
+    const meanHeaterC = airC + heater.heaterTemperatureFactor * (heater.regulatorTemperatureC - airC);
+    const beta = Number.isFinite(box.profileHeating) ? box.profileHeating : 0;
+    const profileK4 = Math.pow(toKelvin(airC + beta * (meanHeaterC - airC)), 4);
+    const surroundingsK4 = Math.pow(toKelvin(radiationC), 4);
+    const epsP = box.profileEmissivity;
+    const epsEffP = (epsP * epsS) / (epsP + epsS - epsP * epsS);
+    const fr = radiationFractions(geometry);
+    const parts = (y) => {
+        const f = fr(y);
+        return [epsS * SIGMA * Math.max(0, 1 - f[0] - f[1] - f[2]), epsEffP * SIGMA * f[2]];
+    };
+    return {
+        coef: (y) => { const [A, B] = parts(y); return A + B; },
+        coefK4: (y) => { const [A, B] = parts(y); return A * surroundingsK4 + B * profileK4; }
+    };
 }
 // Среднее функции fn по отрезку [a, b]: отрезок делится в изломах (kinks, по возрастанию), на каждой части —
 // квадратура Гаусса по 4 точкам (точна для гладких участков с запасом)
@@ -1339,8 +1441,8 @@ function createBoundaryContext(mach, material, gridY, ambient, cellAverageMode =
     const surroundingsK_4 = Math.pow(toKelvin(ambient.radiationC), 4);
 
     const epsS = material.emissivity;
-    const epsH_top = mach.heaters[0].heaterEmissivity;
-    const epsH_bot = mach.heaters[1].heaterEmissivity;
+    const epsH_top = mach.heaters[0].box.heaterEmissivity;
+    const epsH_bot = mach.heaters[1].box.heaterEmissivity;
     const epsEffH_top = (epsH_top * epsS) / (epsH_top + epsS - epsH_top * epsS);
     const epsEffH_bot = (epsH_bot * epsS) / (epsH_bot + epsS - epsH_bot * epsS);
 
@@ -1390,11 +1492,16 @@ function createBoundaryContext(mach, material, gridY, ambient, cellAverageMode =
     // vf — коэффициент обмена с коробом (ТЭН + яркость остальной видимой части короба); box — доля
     // полусферы, занятая коробом. Окружение — всё за коробом: 1 − box
     const vfTop = makeExchangeFactor(geomTop), vfBot = makeExchangeFactor(geomBot);
-    const slotVfTop = makeBoxViewFactor(geomTop), slotVfBot = makeBoxViewFactor(geomBot);
     const viewFactorsTop = Float64Array.from({ length: Ny }, (_, j) => sample(vfTop, j));
     const viewFactorsBot = Float64Array.from({ length: Ny }, (_, j) => sample(vfBot, j));
-    const slotFactorsTop = Float64Array.from({ length: Ny }, (_, j) => sample(slotVfTop, j));
-    const slotFactorsBot = Float64Array.from({ length: Ny }, (_, j) => sample(slotVfBot, j));
+    // Окружение и наружные грани профиля: q = A·(T_окр⁴ − T⁴) + B·(T_p⁴ − T⁴), A = ε_s·σ·(1 − F_щели − F_нар),
+    // B = ε_eff,p·σ·F_нар. В узле — как один член (A + B)·(T_env⁴ − T⁴), T_env⁴ = (A·T_окр⁴ + B·T_p⁴)/(A + B)
+    const envTop = makeEnvironmentExchange(mach.heaters[0], geomTop, epsS, ambT, ambient.radiationC);
+    const envBot = makeEnvironmentExchange(mach.heaters[1], geomBot, epsS, ambT, ambient.radiationC);
+    const envCoefTop = Float64Array.from({ length: Ny }, (_, j) => sample(envTop.coef, j));
+    const envCoefBot = Float64Array.from({ length: Ny }, (_, j) => sample(envBot.coef, j));
+    const envK4 = (env, coef) => Float64Array.from({ length: Ny }, (_, j) => (coef[j] > 0 ? sample(env.coefK4, j) / coef[j] : surroundingsK_4));
+    const envTopK4 = envK4(envTop, envCoefTop), envBotK4 = envK4(envBot, envCoefBot);
     // Первые моменты коэффициентов при T по ячейке: ⟨c·(y − y_j)⟩ — поправка на изменение температуры
     // внутри ячейки (T ≈ T_j + T′·(y − y_j)): подвод тепла по ячейке точен до второго порядка
     const radBaseTop = mach.heaters[0].radiationGain * epsEffH_top * SIGMA, radBaseBot = mach.heaters[1].radiationGain * epsEffH_bot * SIGMA;
@@ -1407,8 +1514,8 @@ function createBoundaryContext(mach, material, gridY, ambient, cellAverageMode =
     const wBot = (y) => smoothStepCosine(y, slotBot.halfWidthMm, slotBot.transitionEndMm);
     const momConvTop = Float64Array.from({ length: Ny }, (_, j) => moment((y) => wTop(y) * hTop + (1 - wTop(y)) * hAmbTop, j));
     const momConvBot = Float64Array.from({ length: Ny }, (_, j) => moment((y) => wBot(y) * hBot + (1 - wBot(y)) * hAmbBot, j));
-    const momRadTop = Float64Array.from({ length: Ny }, (_, j) => moment((y) => radBaseTop * vfTop(y) + epsS * SIGMA * Math.max(0, 1 - slotVfTop(y)), j));
-    const momRadBot = Float64Array.from({ length: Ny }, (_, j) => moment((y) => radBaseBot * vfBot(y) + epsS * SIGMA * Math.max(0, 1 - slotVfBot(y)), j));
+    const momRadTop = Float64Array.from({ length: Ny }, (_, j) => moment((y) => radBaseTop * vfTop(y) + envTop.coef(y), j));
+    const momRadBot = Float64Array.from({ length: Ny }, (_, j) => moment((y) => radBaseBot * vfBot(y) + envBot.coef(y), j));
     const momGeom = Float64Array.from({ length: Ny }, (_, j) => moment(() => 1, j));
     const ctx = {
         mach,
@@ -1418,9 +1525,11 @@ function createBoundaryContext(mach, material, gridY, ambient, cellAverageMode =
         momConvTop, momConvBot, momRadTop, momRadBot, momGeom,
         viewFactorsTop,
         viewFactorsBot,
-        // Излучение листа в окружение через долю полусферы, не занятую проёмом короба
-        radLossTop: makeAmbientLoss(slotFactorsTop, epsS),
-        radLossBot: makeAmbientLoss(slotFactorsBot, epsS),
+        // Обмен с окружением и наружными гранями профиля (коэффициент и эффективная T⁴ по узлам)
+        radLossTop: envCoefTop,
+        radLossBot: envCoefBot,
+        envTopK4,
+        envBotK4,
         T_top_K: 0,
         T_bot_K: 0,
         T_top_K_4: 0,
@@ -1750,7 +1859,8 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
                         const radBase = top ? bc.radFactorTopBase : bc.radFactorBotBase;
                         const heaterK4 = top ? bc.T_top_K_4 : bc.T_bot_K_4;
                         const loss = top ? bc.radLossTop[j] : bc.radLossBot[j];
-                        q = hConv * (air - Tk) + radBase * f * (heaterK4 - T4) + loss * (bc.surroundingsK_4 - T4);
+                        const envK4 = top ? bc.envTopK4[j] : bc.envBotK4[j];
+                        q = hConv * (air - Tk) + radBase * f * (heaterK4 - T4) + loss * (envK4 - T4);
                         dq = -hConv - 4 * (radBase * f + loss) * T3;
                     } else {
                         q = hCooling * (bc.ambientTemperatureK - Tk) + bc.radFactorAmbient * (bc.surroundingsK_4 - T4);
@@ -2050,7 +2160,8 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
                         const radBase = top ? bcCand.radFactorTopBase : bcCand.radFactorBotBase;
                         const heaterK4 = top ? bcCand.T_top_K_4 : bcCand.T_bot_K_4;
                         const loss = top ? bcCand.radLossTop[c] : bcCand.radLossBot[c];
-                        q = hConv * (air - Tk) + radBase * f * (heaterK4 - T4) + loss * (bcCand.surroundingsK_4 - T4);
+                        const envK4 = top ? bcCand.envTopK4[c] : bcCand.envBotK4[c];
+                        q = hConv * (air - Tk) + radBase * f * (heaterK4 - T4) + loss * (envK4 - T4);
                         dq = -hConv - 4 * (radBase * f + loss) * T3;
                     } else {
                         q = hCooling * (bcCand.ambientTemperatureK - Tk) + bcCand.radFactorAmbient * (bcCand.surroundingsK_4 - T4);
@@ -2401,8 +2512,8 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
         const T4 = Tk * Tk * Tk * Tk;
         if (currentPhase === "heating") {
             return top
-                ? B.precalcConvTopH[s] * (B.precalcConvTopAir[s] - Tk) + B.radFactorTopBase * B.viewFactorsTop[s] * (B.T_top_K_4 - T4) + B.radLossTop[s] * (B.surroundingsK_4 - T4)
-                : B.precalcConvBotH[s] * (B.precalcConvBotAir[s] - Tk) + B.radFactorBotBase * B.viewFactorsBot[s] * (B.T_bot_K_4 - T4) + B.radLossBot[s] * (B.surroundingsK_4 - T4);
+                ? B.precalcConvTopH[s] * (B.precalcConvTopAir[s] - Tk) + B.radFactorTopBase * B.viewFactorsTop[s] * (B.T_top_K_4 - T4) + B.radLossTop[s] * (B.envTopK4[s] - T4)
+                : B.precalcConvBotH[s] * (B.precalcConvBotAir[s] - Tk) + B.radFactorBotBase * B.viewFactorsBot[s] * (B.T_bot_K_4 - T4) + B.radLossBot[s] * (B.envBotK4[s] - T4);
         }
         return hCooling * (B.ambientTemperatureK - Tk) + B.radFactorAmbient * (B.surroundingsK_4 - T4);
     };
@@ -2895,13 +3006,13 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
                                 q_conv = bc.precalcConvTopH[j] * (bc.precalcConvTopAir[j] - currentTempK);
                                 dq_conv = -bc.precalcConvTopH[j];
                                 const lossTop = bc.radLossTop[j];
-                                q_rad = bc.radFactorTopBase * fH * (bc.T_top_K_4 - currentTempK_4) + lossTop * (bc.surroundingsK_4 - currentTempK_4);
+                                q_rad = bc.radFactorTopBase * fH * (bc.T_top_K_4 - currentTempK_4) + lossTop * (bc.envTopK4[j] - currentTempK_4);
                                 dq_rad = -4 * (bc.radFactorTopBase * fH + lossTop) * currentTempK_3;
                             } else {
                                 q_conv = bc.precalcConvBotH[j] * (bc.precalcConvBotAir[j] - currentTempK);
                                 dq_conv = -bc.precalcConvBotH[j];
                                 const lossBot = bc.radLossBot[j];
-                                q_rad = bc.radFactorBotBase * fH * (bc.T_bot_K_4 - currentTempK_4) + lossBot * (bc.surroundingsK_4 - currentTempK_4);
+                                q_rad = bc.radFactorBotBase * fH * (bc.T_bot_K_4 - currentTempK_4) + lossBot * (bc.envBotK4[j] - currentTempK_4);
                                 dq_rad = -4 * (bc.radFactorBotBase * fH + lossBot) * currentTempK_3;
                             }
                         } else {

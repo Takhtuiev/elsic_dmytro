@@ -86,7 +86,7 @@ const sections = [
         content: (
             <>
                 <CrossSectionFigure
-                    labels={{ axis: "Symmetrieachse, y = 0", slot: "Schlitz 2a", bendZone: "Biegezone 2b", heaterBox: ["Heizkasten (Alu-Profil)", "mit Rohrheizkörper"], sheet: "Platte", radiation: "Strahlung" }}
+                    labels={{ axis: "Symmetrieachse, y = 0", slot: "Schlitz 2a", heaterBox: ["Heizkasten (Alu-Profil)", "mit Rohrheizkörper"], sheet: "Platte", radiation: "Strahlung" }}
                     caption="Querschnitt der Maschine, Blick entlang des Rohrheizkörpers (nicht maßstäblich): über und unter der Platte Heizkästen mit Rohrheizkörpern, Strahlung durch den Schlitz, erwärmter Streifen und Biegezone."
                 />
                 <P first>
@@ -189,68 +189,73 @@ const sections = [
         content: (
             <>
                 <P first>
-                    An Ober- und Unterseite der Platte setzt sich der Wärmestrom aus drei Teilen zusammen: Strahlung des
-                    Heizkörpers durch den Schlitz, Abstrahlung der Platte an die Umgebung und Konvektion. Jeder Kasten
-                    hat eigene Parameter (beim unteren werden nicht angegebene vom oberen übernommen).
+                    An Ober- und Unterseite der Platte setzt sich der Wärmestrom zusammen aus der Strahlung des
+                    Heizkörpers und der Kastenwände durch den Schlitz, dem Strahlungsaustausch mit den Außenflächen des
+                    Profils und mit der Umgebung sowie der Konvektion. Jeder Heizkörper hat sein Kastenprofil und eigene
+                    Parameter (beim unteren werden nicht angegebene vom oberen übernommen).
                 </P>
                 <Formula
                     title="Wärmestrom in die Oberfläche"
-                    tex={String.raw`q(y)=G\,\varepsilon_{eff}\,\sigma\,F(y)\,\big(T_h^4-T^4\big)+\varepsilon_s\,\sigma\,\big(1-F_k(y)\big)\big(T_{sur}^4-T^4\big)+H(y)\,\big(T_{air}(y)-T\big)`}
-                    source={<>Quelle: Strahlungsaustausch grauer Körper nach dem Stefan-Boltzmann-Gesetz mit Einstrahlzahl und konvektiver Wärmeübergang nach dem Newtonschen Abkühlungsgesetz <Cite k="holman" />. Faktor <M>G</M> und Aufteilung der Halbkugel in Heizkörper, Heizkasten und Umgebung — {OWN}.</>}
+                    tex={String.raw`q(y)=G\,\varepsilon_{eff}\,\sigma\,\big(F_h+c\,F_w\big)\big(T_h^4-T^4\big)+\varepsilon_{p,eff}\,\sigma\,F_p\big(T_p^4-T^4\big)+\varepsilon_s\,\sigma\,\big(1-F_h-F_w-F_p\big)\big(T_{sur}^4-T^4\big)+H(y)\,\big(T_{air}(y)-T\big)`}
+                    source={<>Quelle: Strahlungsaustausch grauer Körper nach dem Stefan-Boltzmann-Gesetz mit Einstrahlzahlen und konvektiver Wärmeübergang nach dem Newtonschen Abkühlungsgesetz <Cite k="holman" />. Faktor <M>G</M>, Wandhelligkeit <M>c</M> und Aufteilung der Halbkugel in Heizkörper, Wände, Profil und Umgebung — {OWN}.</>}
                 />
                 <Legend
                     items={[
                         [String.raw`\sigma`, "Stefan-Boltzmann-Konstante;"],
-                        [String.raw`F_h(y)`, "Einstrahlzahl eines Plattenpunkts zum Heizkörper, gesehen durch den Schlitz;"],
-                        [String.raw`F(y)`, "Austauschfaktor mit dem Heizkasten: Heizkörper und übriger sichtbarer Teil des Kastens mit Helligkeit c;"],
-                        [String.raw`F_k(y)`, "vom Heizkasten eingenommener Anteil der Halbkugel; der Rest, 1 − F_k, ist die Umgebung;"],
-                        [String.raw`\varepsilon_{eff}`, "effektiver Emissionsgrad des Paares „Heizkörper — Platte“ (graue Flächen);"],
-                        [String.raw`G`, "Strahlungsfaktor (radiationGain): Korrektur für Ungenauigkeit von Temperatur und Emissionsgrad des Heizkörpers und Verluste; effektiver Parameter, bestimmt aus Messungen;"],
-                        [String.raw`T_{sur}`, "Temperatur der umgebenden Flächen — Wände, Maschinengestell, Kästen (Ambient radiation);"],
+                        [String.raw`F_h,\,F_w,\,F_p`, "Anteile der Halbkugel eines Plattenpunkts (abhängig von y), die der Heizkörper, die durch den Schlitz sichtbaren Kastenwände und die Außenflächen des Profils einnehmen; der Rest ist Umgebung;"],
+                        [String.raw`c`, "Helligkeit der Wände im Schlitz relativ zum Heizkörper, 0 bis 1 (Wall brightness);"],
+                        [String.raw`T_p`, "Temperatur der Außenflächen des Profils;"],
+                        [String.raw`\varepsilon_{eff},\,\varepsilon_{p,eff}`, "effektive Emissionsgrade der Paare „Heizkörper — Platte“ und „Profil — Platte“ (graue Flächen);"],
+                        [String.raw`G`, "Strahlungsfaktor (radiationGain): Korrektur für Ungenauigkeit von Temperatur und Emissionsgrad des Heizkörpers und Verluste; effektiver Parameter, aus Messungen bestimmt;"],
+                        [String.raw`T_{sur}`, "Temperatur der umgebenden Flächen — Wände, Maschinengestell (Ambient radiation);"],
                         [String.raw`H(y),\,T_{air}(y)`, "Wärmeübergangskoeffizient und Lufttemperatur an der Oberfläche."]
                     ]}
                 />
                 <Formula
-                    title="Strahlung des Heizkörpers durch den Schlitz"
-                    tex={String.raw`\begin{gathered}F_h(y)=\tfrac12\big(\sin\varphi_2-\sin\varphi_1\big),\qquad \varphi_1=\max\!\Big(\min_k\psi_k^-,\ \operatorname{arctg}\tfrac{-a-y}{h}\Big),\quad \varphi_2=\min\!\Big(\max_k\psi_k^+,\ \operatorname{arctg}\tfrac{a-y}{h}\Big)\\[6pt] \psi_k^\pm=\operatorname{arctg}\tfrac{-y}{z_k}\pm\arcsin\tfrac{r}{\sqrt{y^2+z_k^2}},\qquad z_1=h+\delta+r,\quad z_2=h+\delta+3r\end{gathered}`}
-                    source={<>Quelle: Methode der gekreuzten Fäden nach Hottel für zweidimensionale Geometrie mit abschattenden Flächen: Anteil der Halbkugel, unter dem die Silhouette des Körpers erscheint, begrenzt durch die Schlitzkanten <Cite k="modest" />.</>}
+                    title="Geometrie des Heizkastens und Strahlungsanteile"
+                    tex={String.raw`F_j(y)=\tfrac12\sum_{k:\;j_k=j}\big(\sin\varphi_{k+1}-\sin\varphi_k\big),\qquad j\in\{h,\,w,\,p\},\qquad \varepsilon_{eff}=\Big(\tfrac1{\varepsilon_h}+\tfrac1{\varepsilon_s}-1\Big)^{-1},\quad \varepsilon_{p,eff}=\Big(\tfrac1{\varepsilon_p}+\tfrac1{\varepsilon_s}-1\Big)^{-1}`}
+                    source={<>Quelle: Methode der gekreuzten Fäden nach Hottel für zweidimensionale Geometrie mit abschattenden Flächen — der von einem unendlich schmalen Streifen sichtbare Anteil der Halbkugel ist <M>{String.raw`\tfrac12\Delta\sin\varphi`}</M> über das Winkelintervall <Cite k="modest" />; <M>{String.raw`\varepsilon_{eff}`}</M> — Austausch zwischen zwei grauen Flächen <Cite k="holman" />. Durchlauf der Intervalle nach Ereignissen — {OWN}.</>}
                 >
-                    Der Rohrheizkörper — Rohr hin und zurück — ist im Querschnitt ein Oval aus zwei Kreisen mit Radius{" "}
-                    <M>r</M> (Rohrdurchmesser — Heater tube diameter) auf der Schlitzachse; das plattennähere Rohr liegt
-                    um <M>\delta</M> hinter dem Schlitzausgang (Heater recess). <M>{String.raw`\psi_k^\pm`}</M> —
-                    Tangenten vom Plattenpunkt an Rohr <M>k</M>, ihre Extremwerte bilden die Silhouette des Ovals; die
-                    Kanten des Schlitzausgangs (<M>{String.raw`\pm a`}</M> in der Höhe <M>h</M>) beschneiden sie. Unter
-                    schrägem Winkel verdecken die Lippen die Seite des Ovals: Die Einstrahlung fällt mit dem Abstand von
-                    der Achse langsamer ab als bei einem ebenen Streifen, reicht aber nicht weit. Ist kein Heizkörper
-                    angegeben, gilt der ganze Schlitz als ebener Strahler der Breite <M>2a</M>.
+                    Der Heizkasten wird in der Bibliothek der Kastenprofile (Box profiles) durch seinen Querschnitt
+                    beschrieben. Die Wand ist ein Polygonzug des halben Querschnitts (Wall contour, Punkte{" "}
+                    <M>(y,\,x)</M>: <M>y</M> — quer von der Schlitzachse, <M>x</M> — von den Lippenenden nach oben in den
+                    Kasten), die zweite Hälfte ist gespiegelt. Der Heizkörper ist ein Oval auf der Schlitzachse: Breite und
+                    Höhe, Unterkante in der Höhe Offset über den Lippenenden; die Enden sind Halbkreise. Die Platte liegt
+                    im Abstand <M>h</M> von den Lippenenden (Distance to sheet, Maschinenparameter).
+                    Vom Plattenpunkt aus werden die Richtungen <M>{String.raw`\varphi`}</M> zur Normalen durch
+                    „Ereignisse“ in Intervalle geteilt: Richtungen zu den Ecken der Kontur und Tangenten an den
+                    Heizkörper. Innerhalb eines Intervalls trifft der Strahl zuerst immer dasselbe Hindernis{" "}
+                    <M>{String.raw`j_k`}</M>: den Heizkörper, eine Wand von innen (der Strahl trat durch den Schlitz ein),
+                    eine Außenfläche des Profils oder nichts (Umgebung). Die Summe ist daher exakt, ohne Näherung der
+                    Form; die Abschattung durch Lippen, Schrägen und den Heizkörper selbst wird automatisch erfasst. Für
+                    die frühere Anordnung — ebener Schlitz und Heizkörper aus zwei Rohren — stimmt die Rechnung mit den
+                    analytischen Formeln bis auf Rundungsgenauigkeit überein.
                 </Formula>
                 <Formula
-                    title="Heizkasten und Umgebung"
-                    tex={String.raw`F(y)=F_h(y)+c\,\big(F_k(y)-F_h(y)\big),\qquad F_k(y)=\frac12\left[\frac{y+a}{\sqrt{h^2+(y+a)^2}}-\frac{y-a}{\sqrt{h^2+(y-a)^2}}\right],\qquad \varepsilon_{eff}=\left(\frac1{\varepsilon_h}+\frac1{\varepsilon_s}-1\right)^{-1}`}
-                    source={<>Quelle: <M>F_k(y)</M> — Methode der gekreuzten Fäden nach Hottel für den Schlitz (Streifen der Breite 2a), gesehen von einem unendlich schmalen Streifen <Cite k="modest" />; <M>{String.raw`\varepsilon_{eff}`}</M> — Austausch zwischen zwei parallelen grauen Flächen <Cite k="holman" />. Helligkeit des Kastens <M>c</M> — {OWN}.</>}
+                    title="Temperatur der Außenflächen des Profils"
+                    tex={String.raw`T_p=T_{air}+\beta\,\big(\bar T_h-T_{air}\big)`}
+                    source={<>{OWN}: lineare Kopplung der Profilerwärmung an die Erwärmung des Heizkörpers im eingeschwungenen Zustand; der Koeffizient <M>{String.raw`\beta`}</M> wird mit einer Messung bestimmt.</>}
                 >
-                    Außer dem Heizkörper sieht die Platte durch den Schlitz die Kastenwände — in den Spalten zwischen
-                    Heizkörper und Lippen. <M>{String.raw`F_k`}</M> — vom Schlitzausgang (Streifen der Breite{" "}
-                    <M>2a</M> in der Höhe <M>h</M>) eingenommener Anteil der Halbkugel; die Außenflächen des Profils
-                    werden nicht berücksichtigt, ihre Temperatur ist unbekannt. Die Wände strahlen schwächer als der Heizkörper: Zur Platte gelangen die von den Wänden
-                    reflektierte Heizkörperstrahlung und die Eigenstrahlung des erwärmten Aluminiums. Das beschreibt die
-                    Helligkeit <M>c</M> von 0 bis 1 (Box wall brightness): Bei <M>c=0</M> tauscht der Kasten nichts mit
-                    der Platte aus — das Aluminium reflektiert deren Strahlung zurück, bei <M>c=1</M> strahlt der Kasten
-                    wie der Heizkörper. Die Profiltemperatur wird dafür nicht benötigt; <M>c</M> wird aus Messungen
-                    bestimmt. Alles jenseits des Schlitzes{" "}
-                    (<M>{String.raw`1-F_k`}</M>) ist Umgebung: dorthin strahlt die Platte selbst ab.
+                    Das Profil ist massiv und erwärmt sich über Dutzende Minuten, daher glättet es die Schwankungen des
+                    Reglers: <M>{String.raw`\bar T_h`}</M> ist die mittlere Heizkörpertemperatur über den Zyklus. Die
+                    Erwärmung des Profils über die Luft ist proportional zur Erwärmung des Heizkörpers; der Anteil{" "}
+                    <M>{String.raw`\beta`}</M> (Profile heating) hängt von der Bauart des Kastens ab, nicht vom Betrieb,
+                    und wird mit einem Thermoelement an der Außenfläche der warmgelaufenen Maschine bestimmt. Ohne Angabe
+                    hat das Profil Lufttemperatur: Es wirkt trotzdem auf die Platte, indem es deren Strahlung reflektiert
+                    (<M>{String.raw`\varepsilon_p`}</M> von Aluminium ist klein). Bei den ersten Teilen nach dem Einschalten
+                    ist das Profil noch kalt — für sie überschätzt die Rechnung die Wärmezufuhr der Außenflächen etwas.
                 </Formula>
                 <Formula
                     title="Obergrenze des Faktors G"
-                    tex={String.raw`G\ \le\ \frac{\varepsilon_s}{\varepsilon_{eff}}\,\min_y\frac{F_k(y)}{F(y)}`}
-                    source={<>Folgt aus dem Stefan-Boltzmann-Gesetz: Der Heizkasten kann nicht mehr abstrahlen als ein schwarzer Körper mit Heizkörpertemperatur, der den ganzen Kasten einnimmt <Cite k="holman" />. Prüfung in der Rechnung — {OWN}.</>}
+                    tex={String.raw`G\ \le\ \frac{\varepsilon_s}{\varepsilon_{eff}}\,\min_y\frac{F_h(y)+F_w(y)}{F_h(y)+c\,F_w(y)}`}
+                    source={<>Folgt aus dem Stefan-Boltzmann-Gesetz: Der Schlitz kann nicht mehr abstrahlen als ein schwarzer Körper mit der Heizkörpertemperatur, der den ganzen Schlitz ausfüllt <Cite k="holman" />. Prüfung in der Rechnung — {OWN}.</>}
                 >
-                    <M>G</M> kann etwas größer als 1 sein, aber nicht größer als diese Grenze. Ohne Kastenhelligkeit{" "}
-                    (<M>c=0</M>) liegt sie für Schlitz 10 mm, Abstand 8 mm und Rohrheizkörper Ø6 mm, 2 mm
-                    zurückgesetzt, bei etwa 1,6; mit wachsendem <M>c</M> nähert sie sich{" "}
-                    <M>{String.raw`\varepsilon_s/\varepsilon_{eff}\approx1{,}1`}</M>. Ist <M>G</M> größer, gibt die
-                    Rechnung eine Warnung aus: Beim Abgleich liegt der Fehler dann in einem anderen Parameter —
-                    Temperatur oder Emissionsgrad des Heizkörpers oder Kastenhelligkeit.
+                    <M>G</M> kann etwas größer als 1 sein, aber nicht größer als diese Grenze. Ohne Wandhelligkeit{" "}
+                    (<M>c=0</M>) liegt die Grenze für einen Schlitz von 10 mm, einen Abstand von 8 mm und einen
+                    Heizkörper 6×12 mm, um 2 mm zurückgesetzt, bei etwa 1,6; mit wachsendem <M>c</M> nähert sie sich{" "}
+                    <M>{String.raw`\varepsilon_s/\varepsilon_{eff}\approx1{,}1`}</M>. Ist <M>G</M> größer als die
+                    Grenze, gibt die Rechnung eine Warnung aus: Beim Abgleich liegt der Fehler dann in einem anderen
+                    Parameter — Temperatur oder Emissionsgrad des Heizkörpers oder Wandhelligkeit.
                 </Formula>
                 <Formula
                     title="Konvektion: Heißluft über dem Schlitz"
@@ -445,7 +450,7 @@ const sections = [
                         "der Querschnitt ist symmetrisch zur Schlitzachse: Oberer und unterer Heizkasten liegen auf einer Achse;",
                         "Dichte und Wärmeleitfähigkeit des Werkstoffs sind konstant, nur die Wärmekapazität hängt von der Temperatur ab;",
                         "die Platte ist während der Erwärmung eben und unbewegt: Durchhang und Kontakt mit Auflagen werden nicht berücksichtigt;",
-                        <>die Parameter der Heizkästen — <M>k_h</M>, <M>G</M>, Kastenhelligkeit <M>c</M>, Wärmeübergangskoeffizienten, Breite des Heißluftübergangs, Umgebungstemperatur — sind effektiv: Die Rechnung ist so genau, wie sie an Messungen abgeglichen sind (Abschnitt 14);</>,
+                        <>die Parameter der Heizkästen — <M>k_h</M>, <M>G</M>, Wandhelligkeit <M>c</M>, Profilerwärmung <M>{String.raw`\beta`}</M>, Wärmeübergangskoeffizienten, Breite des Heißluftübergangs, Umgebungstemperatur — sind effektiv: Die Rechnung ist so genau, wie sie an Messungen abgeglichen sind (Abschnitt 14);</>,
                         "die Genauigkeitsabschätzung (Abschnitt 11) betrifft die numerische Lösung der Modellgleichungen, nicht den Unterschied zwischen Modell und Maschine."
                     ]}
                 />
@@ -458,10 +463,11 @@ const sections = [
         content: (
             <>
                 <P first>
-                    Die effektiven Maschinenparameter (<M>k_h</M>, <M>G</M>, Kastenhelligkeit <M>c</M>, Wärmeübergangskoeffizienten,
+                    Die effektiven Maschinenparameter (<M>k_h</M>, <M>G</M>, Wandhelligkeit <M>c</M>, Wärmeübergangskoeffizienten,
                     Umgebungstemperatur) werden wie bei Buffel et al. <Cite k={["buffel2017", "buffel2017aip"]} /> durch
                     den Vergleich der Rechnung mit Messungen bestimmt. Dafür wird eine Testplatte mit vier
-                    Thermoelementen über die Dicke benötigt.
+                    Thermoelementen über die Dicke benötigt. Die Profilerwärmung <M>{String.raw`\beta`}</M> — mit einem
+                    Thermoelement an der Außenfläche des Kastens der warmgelaufenen Maschine.
                 </P>
             </>
         )
