@@ -672,28 +672,51 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTa
         });
         return points;
     };
+    // Перебор сочетаний: число интервалов по ширине n, узлов по толщине в паузе N и в нагреве Nh — самое
+    // дешёвое, укладывающееся в цель. Отсечения не меняют выбор (отбрасывается только то, что не дешевле
+    // найденного): вклады ошибок неотрицательны, поэтому допуск по времени tol только убывает с ростом
+    // вклада по толщине — при меньших Nh, а наименьшая стоимость расчёта нагрева — при наименьшем Nh;
+    // стоимость расчёта паузы растёт с N
     const solve = (points) => {
         let best = null;
+        const count = points.length;
+        const pX = Float64Array.from(points, (pt) => pt.X), pXH = Float64Array.from(points, (pt) => pt.XH);
+        const pY = Float64Array.from(points, (pt) => pt.Y), pT = Float64Array.from(points, (pt) => pt.Tper);
+        const canPrune = points.every((pt) => pt.X >= 0 && pt.XH >= 0 && pt.Y >= 0);
+        // допуск по времени при данных множителях ошибок сеток; 0 — цель недостижима
+        const tolFor = (sx, sxh, sy) => {
+            let tol = Infinity;
+            for (let k = 0; k < count; k++) {
+                const a = pX[k] * sx + pXH[k] * sxh + pY[k] * sy;
+                if (a >= errorTargetK) return 0;
+                if (pT[k] > 0) tol = Math.min(tol, (errorTargetK - a) / pT[k]);
+            }
+            return tol;
+        };
         const nRange = Y ? [MIN_ZONE_INTERVALS_Y, Y.nMax] : [0, 0];
         for (let n = nRange[0]; n <= nRange[1]; n++) {
             const sy = Y ? Math.pow(Y.n0 / n, Y.p) : 0;
             const Ny = Y ? n + 1 + Y.outer : 1;
+            // наибольший возможный допуск при этом n — без вкладов по толщине
+            const tolYOnly = canPrune ? tolFor(0, 0, sy) : Infinity;
             for (let N = Math.max(hasPause ? N0 : Nc, MIN_GRID_NODES_X); N <= Math.min(MAX_NODES_X - 1, 4 * N0); N++) {
                 // ошибка по толщине: от сетки паузы N (XP) и от сетки нагрева Nh ≤ N (XH)
                 const sx = hasPause ? (N0 / N) * (N0 / N) : (Nc / N) * (Nc / N);
                 const pausePass = picardPassCost((N + 1) * Ny, Math.min(N + 1, Ny));
                 // (не реже пробной: ошибка ∝ 1/N² — асимптотика, на более редких сетках она не выполняется)
-                for (let Nh = N; Nh >= (stepsP0 > 0 ? Math.max(Nc, MIN_GRID_NODES_X) : N); Nh--) {
+                const NhMin = stepsP0 > 0 ? Math.max(Nc, MIN_GRID_NODES_X) : N;
+                const passFloor = stepsH0 * picardPassCost((NhMin + 1) * Ny, Math.min(NhMin + 1, Ny)) + stepsP0 * pausePass;
+                // ни при каком Nh и ни при большем N не дешевле найденного
+                if (best && canPrune && Math.sqrt(tolProbe / tolYOnly) * passFloor >= best.cost) break;
+                for (let Nh = N; Nh >= NhMin; Nh--) {
                     const sxh = (Nc / Nh) * (Nc / Nh);
-                    let tol = Infinity;
-                    for (const pt of points) {
-                        const a = pt.X * sx + pt.XH * sxh + pt.Y * sy;
-                        if (a >= errorTargetK) { tol = 0; break; }
-                        if (pt.Tper > 0) tol = Math.min(tol, (errorTargetK - a) / pt.Tper);
-                    }
+                    const tol = tolFor(sx, sxh, sy);
                     if (!(tol > 0)) break;
                     if (!Number.isFinite(tol)) continue;
-                    const cost = Math.sqrt(tolProbe / tol) * (stepsH0 * picardPassCost((Nh + 1) * Ny, Math.min(Nh + 1, Ny)) + stepsP0 * pausePass);
+                    const factor = Math.sqrt(tolProbe / tol);
+                    // ни при этом, ни при меньших Nh не дешевле найденного
+                    if (best && canPrune && factor * passFloor >= best.cost) break;
+                    const cost = factor * (stepsH0 * picardPassCost((Nh + 1) * Ny, Math.min(Nh + 1, Ny)) + stepsP0 * pausePass);
                     if (!best || cost < best.cost) best = { cost, N, Nh, n, sx, sxh, sy, tol };
                 }
             }
