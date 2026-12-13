@@ -433,19 +433,28 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
 
     // Для теплового расчёта нужны только толщина, материал, станок и параметры симуляции:
     // правка полок и углов не перезапускает симуляцию
-    // Станок — с параметрами профилей коробов из справочника
+    // Станок — с параметрами профилей коробов из справочника. Справочник перезагружается при каждом
+    // открытии окна справочника: пока параметры станка и профилей те же, объект станка тот же — расчёт
+    // не запускается заново
     const { boxProfiles } = useCatalog({ autoload: false });
+    const resolvedMachineRef = useRef({ key: null, machine: null });
+    const machine = useMemo(() => {
+        const resolved = resolveMachine(profile?.machine, boxProfiles);
+        const key = JSON.stringify(resolved ?? null);
+        if (resolvedMachineRef.current.key !== key) resolvedMachineRef.current = { key, machine: resolved };
+        return resolvedMachineRef.current.machine;
+    }, [profile?.machine, boxProfiles]);
     const physicsProfile = useMemo(() => {
-        if (!(Number(profile?.thickness) > 0) || !profile?.material || !profile?.machine || !profile?.simulation) {
+        if (!(Number(profile?.thickness) > 0) || !profile?.material || !machine || !profile?.simulation) {
             return null;
         }
         return {
             thickness: Number(profile.thickness),
             material: profile.material,
-            machine: resolveMachine(profile.machine, boxProfiles),
+            machine,
             simulation: profile.simulation
         };
-    }, [profile?.thickness, profile?.material, profile?.machine, profile?.simulation, boxProfiles]);
+    }, [profile?.thickness, profile?.material, machine, profile?.simulation]);
 
     const thicknessError = Number(profile?.thickness) > 0 ? null : "Thickness must be greater than 0 mm";
     const { result2D, isCalculating, progress } = useHeatingSimulation(physicsProfile, thicknessError);
