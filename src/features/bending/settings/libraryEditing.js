@@ -1,6 +1,6 @@
 // Общее для окон справочников материалов, станков и профилей коробов: список из базы, правка, новая запись, удаление.
 // Править может только пользователь с правом catalog:manage; «Save» в окне правки сразу пишет в базу.
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Box, Button, Typography } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
@@ -45,10 +45,15 @@ export function useLibraryEditing(kind, value, onChange) {
         }
     }, []);
 
-    // Результат окна правки / новой записи
+    // Результат окна правки / новой записи. Обрабатывается один раз: окно справочника после закрытия
+    // окна правки монтируется заново, и эффект при монтировании может сработать повторно (StrictMode) —
+    // второе сохранение той же версии получило бы отказ «запись изменена»
+    const handledResult = useRef(null);
     useEffect(() => {
         const type = lastReturnedData?.dialogType;
         if (type !== `${kind}-edit` && type !== `${kind}-new`) return;
+        if (handledResult.current === lastReturnedData) return;
+        handledResult.current = lastReturnedData;
         const updated = lastReturnedData?.data?.value;
         dispatch(clearDialogDataReturned());
         if (!updated) return;
