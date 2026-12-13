@@ -16,6 +16,21 @@ export const calculateMass = (blankLength, width, thickness, density) => {
 export const calculatePlasticZoneWidth = (halfWidth) =>
     halfWidth !== undefined && halfWidth !== null ? halfWidth * 2 : null;
 
+// Доля толщины, готовая к гибке, в пределах требуемой зоны: наименьшая на отрезке [0, halfWidth]
+// (formingFractionY — [[y, доля], …] по узлам ширины, между узлами — линейно)
+export const formingFractionWithin = (formingFractionY, halfWidth) => {
+    if (!Array.isArray(formingFractionY) || !formingFractionY.length || !Number.isFinite(halfWidth)) return null;
+    let min = Infinity;
+    for (let j = 0; j < formingFractionY.length; j++) {
+        const [y, f] = formingFractionY[j];
+        if (y <= halfWidth) { min = Math.min(min, f); continue; }
+        const [y0, f0] = formingFractionY[j - 1] ?? [y, f];
+        min = Math.min(min, y > y0 ? f0 + (f - f0) * (halfWidth - y0) / (y - y0) : f);
+        break;
+    }
+    return min;
+};
+
 // Требуемая ширина нагрева для гиба: в изгиб уходит дуга нейтрального слоя
 //   W = θ · (r + K·t),  θ — угол поворота полки (180° − угол между полками), r — радиус
 //   инструмента машины (внутренний радиус гиба), K — коэффициент нейтрального слоя.

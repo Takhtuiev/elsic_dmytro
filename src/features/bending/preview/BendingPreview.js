@@ -10,7 +10,7 @@ import { prepareSvgLayers } from "./prepareSvgLayers";
 import SvgLineChart from "../../../shared/charts/SvgLineChart";
 import { validateProfile } from "../geometry/profileValidation";
 import { formatTime } from "../ui/formatters";
-import { calculateMass, calculatePlasticZoneWidth, calculateRequiredZoneWidth, findGoverningBend } from "../simulation/bendingMetrics";
+import { calculateMass, calculatePlasticZoneWidth, calculateRequiredZoneWidth, findGoverningBend, formingFractionWithin } from "../simulation/bendingMetrics";
 import { useHeatingSimulation } from "../simulation/useHeatingSimulation";
 import { resolveMachine, useCatalog } from "../data/catalog";
 import { ChartCard, NUMERIC_SX, SectionHeader } from "../ui/uiKit";
@@ -25,6 +25,10 @@ import {
     withBendZoneOverlay,
     withDeformationZoneOverlay
 } from "../charts/chartBuilders";
+
+// Зона уже требуемой, но на её краю не холоднее нижней температуры формования не меньше этой доли
+// толщины — предупреждение (жёлтый) вместо ошибки (красный)
+const NEARLY_FULL_THICKNESS = 0.9;
 
 const CHART_HEIGHT = 160;
 
@@ -514,8 +518,15 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
         () => (governingBend ? calculateRequiredZoneWidth(governingBend.angle, toolRadius, profileThickness, matKFactor) : null),
         [governingBend, toolRadius, profileThickness, matKFactor]
     );
+    // Зона уже требуемой — сколько толщины всё же готово к гибке на её краю (наименьшая доля в пределах
+    // требуемой зоны). Почти вся толщина — жёлтым (гибка возможна, но на краю с напряжениями), мало — красным
+    const formingFraction = useMemo(
+        () => (Number.isFinite(requiredZoneWidth) ? formingFractionWithin(rawData?.formingFractionY, requiredZoneWidth / 2) : null),
+        [rawData?.formingFractionY, requiredZoneWidth]
+    );
+    const zoneShort = Number.isFinite(requiredZoneWidth) && !(Number.isFinite(plasticZoneWidth) && plasticZoneWidth >= requiredZoneWidth);
     const zoneTone = rawData && Number.isFinite(requiredZoneWidth)
-        ? (Number.isFinite(plasticZoneWidth) && plasticZoneWidth >= requiredZoneWidth ? "success" : "error")
+        ? (!zoneShort ? "success" : (Number.isFinite(formingFraction) && formingFraction >= NEARLY_FULL_THICKNESS ? "warning" : "error"))
         : undefined;
 
     // График по ширине: фактическая гибочная зона против требуемой
@@ -641,12 +652,14 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
                                 <>
                                     need <SubNum>{fixed(requiredZoneWidth, 1)}</SubNum>
                                     {zoneMargin != null && <> (<SubNum>{`${zoneMargin >= 0 ? "+" : "−"}${Math.abs(zoneMargin).toFixed(1)}`}</SubNum>)</>}
+                                    {zoneShort && Number.isFinite(formingFraction) && <> · <SubNum>{Math.floor(formingFraction * 100)}%</SubNum> of thickness</>}
                                     {governingBend && (profile?.bends?.length ?? 0) > 1 && ` · B${governingBend.index + 1}`}
                                 </>
                             ) : undefined}
                             subTitle={[
                                 Number.isFinite(requiredZoneWidth) && `Required ${fixed(requiredZoneWidth, 1)} mm`,
                                 zoneMargin != null && `margin ${zoneMargin >= 0 ? "+" : "−"}${Math.abs(zoneMargin).toFixed(1)} mm`,
+                                zoneShort && Number.isFinite(formingFraction) && `at the edge of the required zone ${Math.floor(formingFraction * 100)}% of the thickness is ≥ ${Math.round(spatialCharts?.bendZoneLevel)} °C`,
                                 Number.isFinite(spatialCharts?.bendZoneLevel) && `full thickness ≥ ${Math.round(spatialCharts.bendZoneLevel)} °C`,
                                 governingBend && `bend ${governingBend.index + 1}: ${Math.round(180 - governingBend.angle)}°, r ${toolRadius} mm`
                             ].filter(Boolean).join(" · ") || undefined}

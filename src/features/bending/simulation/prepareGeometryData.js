@@ -3,7 +3,8 @@ import {
     buildIsobands,
     buildIsolines,
     buildSectionField,
-    findFullThicknessHalfWidth
+    findFullThicknessHalfWidth,
+    thicknessFractionAtLeast
 } from "./IsothermsModel";
 import { temperatureLevels, temperatureZoneBands } from "../charts/temperatureZones";
 import { midThicknessAt } from "./heating2DModel";
@@ -107,6 +108,11 @@ export function prepareGeometryData(material, result2D, ui = {}) {
     const bendZoneLevel = Number.isFinite(formingMin) ? formingMin : glassTransition;
     const bendZoneHalfWidth = Number.isFinite(bendZoneLevel)
         ? findFullThicknessHalfWidth(pause, Nx, Ny, yCoordinatesMm, bendZoneLevel)
+        : null;
+    // Доля толщины не холоднее этого уровня по ширине: [[y, доля], …] — сколько толщины готово к гибке
+    // на краю требуемой зоны, если вся толщина не прогрелась
+    const formingFractionY = Number.isFinite(bendZoneLevel)
+        ? Array.from({ length: Ny }, (_, j) => [yCoordinatesMm[j], thicknessFractionAtLeast(pause, Nx, Ny, xCoordinatesMm, j, bendZoneLevel)])
         : null;
 
     // --- CHART 4 (Contours & Polygons) ---
@@ -243,6 +249,7 @@ export function prepareGeometryData(material, result2D, ui = {}) {
         xCoordinatesMm,
         bendZoneHalfWidth,
         bendZoneLevel,
+        formingFractionY,
         vertPointsHeating,
         vertPointsPause,
         rawHorTopH, rawHorMidH, rawHorBotH,

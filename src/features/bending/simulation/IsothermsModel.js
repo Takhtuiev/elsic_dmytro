@@ -403,6 +403,19 @@ export function buildIsobands(field, bands) {
 // Между сечениями — кубическая интерполяция Лагранжа через 4 сечения вокруг границы (с зеркалом
 // через ось y = 0): линейная давала ошибку положения границы того же порядка, что и сетка расчёта.
 // Так же границу ищет оценка ошибки в модели. null — если даже в центре холоднее level.
+// Доля толщины столбца j, где T ≥ level: между узлами по толщине — линейно (поле T — [i·Ny + j])
+export function thicknessFractionAtLeast(T, Nx, Ny, xCoordinatesMm, j, level) {
+    const x = xCoordinatesMm, total = x[Nx - 1] - x[0];
+    if (!(total > 0)) return T[j] >= level ? 1 : 0;
+    let len = 0;
+    for (let i = 0; i + 1 < Nx; i++) {
+        const a = T[i * Ny + j] - level, b = T[(i + 1) * Ny + j] - level, dx = x[i + 1] - x[i];
+        if (a >= 0 && b >= 0) len += dx;
+        else if (a >= 0 || b >= 0) len += dx * Math.max(a, b) / Math.abs(a - b);
+    }
+    return len / total;
+}
+
 export function findFullThicknessHalfWidth(T, Nx, Ny, yCoordinatesMm, level) {
     if (!T || Nx < 1 || Ny < 1 || !Number.isFinite(level)) return null;
     const colMin = (j) => {
