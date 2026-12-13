@@ -29,7 +29,7 @@ import {
 // Доля толщины на краю требуемой зоны, не холоднее нижней температуры формования: от ENOUGH — как полная
 // зона (зелёный), от NEARLY_FULL — предупреждение (жёлтый), меньше — ошибка (красный)
 const ENOUGH_THICKNESS = 0.95;
-const NEARLY_FULL_THICKNESS = 0.9;
+const NEARLY_FULL_THICKNESS = 0.8;
 
 const CHART_HEIGHT = 160;
 
