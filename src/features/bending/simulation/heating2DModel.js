@@ -1371,8 +1371,11 @@ function computeBandResidual(N, strideX, strideY, r, x, origDiag, residualOut) {
 // ============================================================================
 // 6. ВСПОМОГАТЕЛЬНЫЕ ФАБРИКИ ДЛЯ СИМУЛЯЦИИ
 // ============================================================================
+// Последняя ошибка расчёта: если подбор сеток не удался из-за пробного расчёта (например, цель не
+// достигается за maxTimeSeconds), пользователь видит её причину, а не «подбор не удался»
+let lastSimulationErrorMessage = null;
 const makeError = (message, extra = {}) => ({
-    status: { type: "error", message },
+    status: { type: "error", message: (lastSimulationErrorMessage = message) },
     heatingTimeSeconds: 0,
     coolingTimeSeconds: 0,
     calculationTimeMs: 0,
@@ -1720,10 +1723,10 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
     // --- 7.2. Построение сетки и проверка лимитов памяти ---
     const cfgGiven = resolveSimulationConfig(simulation);
     // Общая цель: части (сетки и шаг по времени) делит модель; расчёты подбора задают части сами
-    const budget = cfgGiven.errorTargetK != null && !gridCoordinatesX && !gridZoneIntervalsY
-        ? planErrorBudget({ thicknessMm, material, machine, simulation }, cfgGiven.errorTargetK)
-        : null;
-    if (cfgGiven.errorTargetK != null && !gridCoordinatesX && !gridZoneIntervalsY && !budget) return makeError("Error budget planning failed.");
+    const planned = cfgGiven.errorTargetK != null && !gridCoordinatesX && !gridZoneIntervalsY;
+    lastSimulationErrorMessage = null;
+    const budget = planned ? planErrorBudget({ thicknessMm, material, machine, simulation }, cfgGiven.errorTargetK) : null;
+    if (planned && !budget) return makeError(lastSimulationErrorMessage ?? "Error budget planning failed.");
     const partsMode = budget ? { gridErrorXK: budget.gridErrorXK, gridErrorYK: budget.gridErrorYK, timeToleranceK: budget.timeToleranceK } : null;
     const cfg = partsMode ? { ...cfgGiven, ...partsMode, heatingTimeToleranceK: partsMode.timeToleranceK } : cfgGiven;
     const simulationParts = partsMode ? { ...simulation, accuracyMode: partsMode } : simulation;
