@@ -493,10 +493,10 @@ function autoCoordinatesX(params, targetK) {
 // перестанет окупаться.
 // onRun(нагрузка подбора, { cpuUnits, Ny } расчёта, узлов по ширине у следующего) — для прогресса;
 // mainCpuAt({ cpuUnits, Ny } расчёта, узлов по ширине) — прогноз нагрузки основного расчёта
-function autoZoneIntervalsY({ thicknessMm, material, machine, simulation }, targetK, onRun = null, mainCpuAt = null, searchGoalK = targetK, gridX = null) {
+function autoZoneIntervalsY({ thicknessMm, material, machine, simulation }, targetK, onRun = null, mainCpuAt = null, searchGoalK = targetK, gridX = null, timeToleranceK = null) {
     let cpuUnits = 0;
     // не мельче, чем у основного расчёта (в быстром режиме его шаги крупнее)
-    const searchTimeToleranceK = Math.max(Y_SEARCH_TIME_TOLERANCE_K, resolveSimulationConfig(simulation).timeToleranceK);
+    const searchTimeToleranceK = timeToleranceK ?? Math.max(Y_SEARCH_TIME_TOLERANCE_K, resolveSimulationConfig(simulation).timeToleranceK);
     const runAt = (intervals, intervalsX) => {
         const run = simulate2DHeating({
             thicknessMm,
@@ -568,6 +568,8 @@ function autoZoneIntervalsY({ thicknessMm, material, machine, simulation }, targ
             n = next;
         }
     };
+    // без поиска: только пробные расчёты по запросу (probe)
+    if (searchGoalK === null) return { runs, probe: (n) => (Number.isFinite(errorAt(n)) ? runs.get(n) : null), cpu: () => cpuUnits };
     const intervals = search(searchGoalK);
     if (intervals == null) return null;
     // probe(n) — ещё один расчёт подбора (для деления общей цели); нагрузка — в cpu()
@@ -589,7 +591,55 @@ function autoZoneIntervalsY({ thicknessMm, material, machine, simulation }, targ
 // Для каждых (n, N, Nh) наибольший допуск по времени — по самой нагруженной точке; выбирается
 // наименьшая нагрузка (шаги ∝ tol^(−1/2) × проход итерации по модели нагрузки, по фазам). Сетки по
 // толщине строятся прямо по плану с той же расстановкой, что у проб
-function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTargetK) {
+// Настоящие изломы долей излучения: производная по ширине меняется скачком. Прямые через две вершины
+// контура пересекают лист и там, где одна вершина другую не заслоняет (излома нет) — такие точки
+// отбрасываются. Порог — уровень численного шума разностной производной
+const KINK_PROBE_STEP_MM = 1e-4;
+const KINK_SLOPE_JUMP_REL = 1e-3;
+function realViewFactorKinks(geometry) {
+    const fr = radiationFractions(geometry), d = KINK_PROBE_STEP_MM;
+    return viewFactorKinks(geometry).filter((k) => {
+        if (k - d < 0) return false;
+        const a = fr(k - d), b = fr(k), c = fr(k + d);
+        for (let i = 0; i < 3; i++) {
+            const left = (b[i] - a[i]) / d, right = (c[i] - b[i]) / d;
+            if (Math.abs(right - left) > KINK_SLOPE_JUMP_REL * (Math.abs(left) + Math.abs(right)) + 1e-12) return true;
+        }
+        return false;
+    });
+}
+// Число интервалов зоны нагрева, с которого сетка по ширине разрешает подвод тепла: на каждый участок
+// между изломами подвода (доли излучения обоих нагревателей, края горячего воздуха) приходится не меньше
+// двух ячеек — иначе схема второго порядка видит на участке только прямую, и ошибка сетки ещё не
+// убывает как n⁻² (на более грубых сетках она скачет). Узлы — той же расстановкой, что у расчёта
+const MIN_CELLS_PER_FEATURE = 2;
+function resolvingZoneIntervalsY(machine) {
+    const mach = normalizeMachine(machine);
+    const zoneEnd = getHeatedZoneEndMm(mach);
+    const geometry = getHeaterGeometry(mach.heaters[0]);
+    const marks = [0, zoneEnd, ...mach.heaters.flatMap((h) => {
+        const z = getConvectionZone(h);
+        return [z.halfWidthMm, z.transitionEndMm, ...realViewFactorKinks(getHeaterGeometry(h))];
+    })].filter((v) => v >= 0 && v <= zoneEnd).sort((p, q) => p - q);
+    const bounds = marks.filter((v, i) => i === 0 || v - marks[i - 1] > 1e-9);
+    const resolves = (n) => {
+        const y = buildZoneCoordinatesY(zoneEnd, n, geometry);
+        for (let i = 0; i + 1 < bounds.length; i++) {
+            const a = bounds[i], b = bounds[i + 1];
+            if (y.filter((v) => v > a && v < b).length < MIN_CELLS_PER_FEATURE - 1) return false;
+        }
+        return true;
+    };
+    let lo = MIN_ZONE_INTERVALS_Y, hi = MIN_ZONE_INTERVALS_Y;
+    while (hi < MAX_NODES_Y - 1 && !resolves(hi)) { lo = hi; hi = Math.min(MAX_NODES_Y - 1, 2 * hi); }
+    if (!resolves(hi)) return hi;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (resolves(mid)) hi = mid; else lo = mid; }
+    return resolves(lo) ? lo : hi;
+}
+
+// robust — запасной подбор по ширине (если обычный не нашёл сетки): пробные расчёты с разрешающего подвод
+// тепла числа интервалов и вдвое большего, допуск по времени — как у остальных проб (половина цели)
+function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTargetK, robust = false) {
     const is1D = simulation.oneDimensional === true;
     const params = { thicknessMm, material, machine };
     const guess = errorTargetK / 3;
@@ -612,18 +662,41 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTa
         const searchX = (simulation.cooling?.timeSeconds || 0) > 0
             ? { heating: curvatureCoordinatesX({ Ny: P.Ny, heating: P.heating, pause: P.heating }, Y_SEARCH_INTERVALS_X), pause: curvatureCoordinatesX(P, 2 * Y_SEARCH_INTERVALS_X) }
             : { heating: curvatureCoordinatesX(P, Y_SEARCH_INTERVALS_X), pause: null };
-        ys = autoZoneIntervalsY({ ...params, simulation: parts(guess) }, guess, null, null, Number.MAX_VALUE, searchX);
-        if (!ys) return null;
-        const r0 = ys.runs.get(MIN_ZONE_INTERVALS_Y);
-        const n1 = r0.errorK > 0 ? Math.min(MAX_NODES_Y - 1, Math.max(MIN_ZONE_INTERVALS_Y + 1, Math.ceil(MIN_ZONE_INTERVALS_Y * Math.sqrt(r0.errorK / (errorTargetK / 2))))) : MIN_ZONE_INTERVALS_Y + 1;
-        const rF = ys.probe(n1);
-        if (!rF) return null;
-        cpuUnits += ys.cpu();
-        const nF = n1;
-        // порядок — по паре (в пределах 1…2, как в подборе)
-        let p = 2;
-        if (r0.errorK > 0 && rF.errorK > 0) { const q = Math.log(r0.errorK / rF.errorK) / Math.log(nF / MIN_ZONE_INTERVALS_Y); if (q >= 1) p = Math.min(2, q); }
-        Y = { n0: nF, p, snapshots: rF.snapshots || [], tol0: rF.timeToleranceK, zonePosMm: rF.zonePosMm, outer: rF.Ny - (nF + 1), nMax: Math.min(MAX_NODES_Y - 1, 4 * nF) };
+        if (!robust) {
+            ys = autoZoneIntervalsY({ ...params, simulation: parts(guess) }, guess, null, null, Number.MAX_VALUE, searchX);
+            if (!ys) return null;
+            const r0 = ys.runs.get(MIN_ZONE_INTERVALS_Y);
+            const n1 = r0.errorK > 0 ? Math.min(MAX_NODES_Y - 1, Math.max(MIN_ZONE_INTERVALS_Y + 1, Math.ceil(MIN_ZONE_INTERVALS_Y * Math.sqrt(r0.errorK / (errorTargetK / 2))))) : MIN_ZONE_INTERVALS_Y + 1;
+            const rF = ys.probe(n1);
+            if (!rF) return null;
+            cpuUnits += ys.cpu();
+            const nF = n1;
+            // порядок — по паре (в пределах 1…2, как в подборе)
+            let p = 2;
+            if (r0.errorK > 0 && rF.errorK > 0) { const q = Math.log(r0.errorK / rF.errorK) / Math.log(nF / MIN_ZONE_INTERVALS_Y); if (q >= 1) p = Math.min(2, q); }
+            Y = { n0: nF, p, snapshots: rF.snapshots || [], tol0: rF.timeToleranceK, zonePosMm: rF.zonePosMm, outer: rF.Ny - (nF + 1), nMax: Math.min(MAX_NODES_Y - 1, 4 * nF) };
+        } else {
+            // Пробные расчёты по ширине — с числа интервалов, при котором сетка разрешает подвод тепла (там
+            // ошибка уже убывает по порядку схемы), и при вдвое большем: порядок — по этой паре. Если ошибка
+            // почти не убыла (ещё не асимптотика) — ещё вдвое
+            ys = autoZoneIntervalsY({ ...params, simulation: parts(guess) }, guess, null, null, null, searchX, errorTargetK / 2);
+            const nA = Math.min(MAX_NODES_Y - 2, Math.max(MIN_ZONE_INTERVALS_Y, resolvingZoneIntervalsY(machine)));
+            let lowRun = ys.probe(nA), nLow = nA;
+            if (!lowRun) return null;
+            let nF = Math.min(MAX_NODES_Y - 1, 2 * nA), rF = ys.probe(nF);
+            if (!rF) return null;
+            const SCHEME_ORDER = 2, MIN_ORDER_Y = 1;
+            const orderOf = (e1, n1, e2, n2) => (e1 > 0 && e2 > 0 ? Math.log(e1 / e2) / Math.log(n2 / n1) : NaN);
+            let q = orderOf(lowRun.errorK, nLow, rF.errorK, nF);
+            if (!(q >= MIN_ORDER_Y) && 2 * nF <= MAX_NODES_Y - 1) {
+                const nC = 2 * nF, rC = ys.probe(nC);
+                if (rC) { nLow = nF; lowRun = rF; nF = nC; rF = rC; q = orderOf(lowRun.errorK, nLow, rF.errorK, nF); }
+            }
+            cpuUnits += ys.cpu();
+            // вне пределов наблюдаемого (1…2) — наименьший: прогноз с запасом
+            const p = q >= MIN_ORDER_Y ? Math.min(SCHEME_ORDER, q) : MIN_ORDER_Y;
+            Y = { n0: nF, p, snapshots: rF.snapshots || [], tol0: rF.timeToleranceK, zonePosMm: rF.zonePosMm, outer: rF.Ny - (nF + 1), nMax: Math.min(MAX_NODES_Y - 1, 4 * nF) };
+        }
     }
     const N0 = xs.coords.length - 1;
     // допуск по времени пробных 1D-расчётов — середина цели: ошибка по времени не строго пропорциональна
@@ -1725,7 +1798,10 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
     // Общая цель: части (сетки и шаг по времени) делит модель; расчёты подбора задают части сами
     const planned = cfgGiven.errorTargetK != null && !gridCoordinatesX && !gridZoneIntervalsY;
     lastSimulationErrorMessage = null;
-    const budget = planned ? planErrorBudget({ thicknessMm, material, machine, simulation }, cfgGiven.errorTargetK) : null;
+    let budget = planned ? planErrorBudget({ thicknessMm, material, machine, simulation }, cfgGiven.errorTargetK) : null;
+    // обычный подбор не нашёл сетки, а пробные расчёты прошли (оценки ошибки по ширине на грубых пробах
+    // не сошлись) — запасной подбор
+    if (planned && !budget && lastSimulationErrorMessage === null) budget = planErrorBudget({ thicknessMm, material, machine, simulation }, cfgGiven.errorTargetK, true);
     if (planned && !budget) return makeError(lastSimulationErrorMessage ?? "Error budget planning failed.");
     const partsMode = budget ? { gridErrorXK: budget.gridErrorXK, gridErrorYK: budget.gridErrorYK, timeToleranceK: budget.timeToleranceK } : null;
     const cfg = partsMode ? { ...cfgGiven, ...partsMode, heatingTimeToleranceK: partsMode.timeToleranceK } : cfgGiven;
