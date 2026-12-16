@@ -408,6 +408,15 @@ const sections = [
                     zeigt die Schranke in Kelvin, ihren Anteil am zulässigen Fehler und die Beiträge der Anteile (time,
                     thickness, width, iterations).
                 </P>
+                <P>
+                    Die Proberechnungen über die Breite beginnen mit einem Gitter, das die Wärmezufuhr auflöst: Auf jeden
+                    Abschnitt zwischen den Knicken der Einstrahlung (vom Plattenpunkt aus sichtbare Kanten von
+                    Heizkörper und Schlitz) und den Rändern der Heißluft entfallen mindestens zwei Zellen. Auf einem
+                    gröberen Gitter sieht das Verfahren zweiter Ordnung im Abschnitt nur eine Gerade, und der
+                    Gitterfehler nimmt noch nicht gesetzmäßig ab — daraus lässt sich die nötige Knotenzahl nicht
+                    vorhersagen. Die zweite Proberechnung nutzt doppelt so viele Intervalle; aus dem Paar ergibt sich,
+                    wie schnell der Fehler abnimmt, und das nötige Gitter ({OWN}).
+                </P>
                 <Note title="Was die Abschätzung nicht enthält">
                     Die Abschätzung betrifft die numerische Lösung der Modellgleichungen. Den Unterschied zwischen Modell
                     und realer Maschine (Annahmen, ungenaue Werkstoff- und Wärmeübergangsparameter) erfasst sie nicht —
