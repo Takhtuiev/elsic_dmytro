@@ -806,9 +806,12 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTa
         }
     }
     if (best && Y && underPrediction > 1) {
+        // с запасом цель недостижима в пределах сеток — выбор без запаса (лучшее возможное)
+        const unmargined = { points, best };
         Y.margin = underPrediction;
         points = buildPoints();
         best = solve(points);
+        if (!best) ({ points, best } = unmargined);
     }
     if (!best) return null;
     const maxPart = (key, scale) => Math.max(...points.map((pt) => pt[key])) * scale;
