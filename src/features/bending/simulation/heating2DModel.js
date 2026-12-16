@@ -679,8 +679,7 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTa
         cpuUnits += ys.cpu();
         // вне пределов наблюдаемого (1…2) — наименьший: прогноз с запасом
         const p = q >= MIN_ORDER_Y ? Math.min(SCHEME_ORDER, q) : MIN_ORDER_Y;
-        // реже nA сетка не разрешает подвод тепла: там прогноз по n⁻ᵖ не действует — такие сетки не выбираются
-        Y = { n0: nF, p, snapshots: rF.snapshots || [], tol0: rF.timeToleranceK, zonePosMm: rF.zonePosMm, outer: rF.Ny - (nF + 1), nMin: nA, nMax: Math.min(MAX_NODES_Y - 1, 4 * nF) };
+        Y = { n0: nF, p, snapshots: rF.snapshots || [], tol0: rF.timeToleranceK, zonePosMm: rF.zonePosMm, outer: rF.Ny - (nF + 1), nMax: Math.min(MAX_NODES_Y - 1, 4 * nF), margin: 1 };
     }
     const N0 = xs.coords.length - 1;
     // допуск по времени пробных 1D-расчётов — середина цели: ошибка по времени не строго пропорциональна
@@ -724,8 +723,8 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTa
             // (без паузы — одна сетка, вся ошибка от неё)
             const single = ax.errorSnapshots.length === 1;
             const xParts = (X, XP, XC) => (heatingEnd || single || XP == null ? { XH: X, X: 0 } : { XH: XC, X: XP });
-            snap.axis.x.forEach((x, i) => points.push({ heatingEnd, ...xParts(snap.axis.X[i], snap.axis.XP?.[i], snap.axis.XC?.[i]), Y: yAt(x), Tper: snap.axis.T[i] / tolProbe }));
-            if (hasZone && ySnap?.zone && snap.zone) points.push({ heatingEnd, ...xParts(snap.zone.X, snap.zone.XP, snap.zone.XC), Y: ySnap.zone.Y, Tper: snap.zone.T / tolProbe });
+            snap.axis.x.forEach((x, i) => points.push({ heatingEnd, ...xParts(snap.axis.X[i], snap.axis.XP?.[i], snap.axis.XC?.[i]), Y: yAt(x) * (Y ? Y.margin : 1), Tper: snap.axis.T[i] / tolProbe }));
+            if (hasZone && ySnap?.zone && snap.zone) points.push({ heatingEnd, ...xParts(snap.zone.X, snap.zone.XP, snap.zone.XC), Y: ySnap.zone.Y * Y.margin, Tper: snap.zone.T / tolProbe });
         });
         return points;
     };
@@ -750,7 +749,7 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTa
             }
             return tol;
         };
-        const nRange = Y ? [Y.nMin, Y.nMax] : [0, 0];
+        const nRange = Y ? [MIN_ZONE_INTERVALS_Y, Y.nMax] : [0, 0];
         for (let n = nRange[0]; n <= nRange[1]; n++) {
             const sy = Y ? Math.pow(Y.n0 / n, Y.p) : 0;
             const Ny = Y ? n + 1 + Y.outer : 1;
@@ -785,12 +784,18 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTa
     // Распределение по ширине пересчитано из ближайшего расчёта подбора по n^−p: если выбрано другое
     // число интервалов, оно уточняется расчётом подбора при нём (опорой становится он, порядок — по паре),
     // пока выбор не совпадёт с опорой
+    // Промах прогноза: каждый уточняющий расчёт — проверка прогноза ошибки по ширине при выбранном числе
+    // интервалов (по ближайшему расчёту и порядку). Наибольший недобор прогноза (измерено / предсказано > 1)
+    // закладывается запасом в окончательный выбор
+    let underPrediction = 1;
     for (let round = 0; round < 3 && best && Y && best.n !== Y.n0; round++) {
         const before = ys.cpu();
         const rN = ys.probe(best.n);
         cpuUnits += ys.cpu() - before;
         if (rN && rN.errorK > 0) {
             const prevErr = ys.runs.get(Y.n0).errorK;
+            const predicted = prevErr * Math.pow(Y.n0 / best.n, Y.p);
+            if (predicted > 0) underPrediction = Math.max(underPrediction, rN.errorK / predicted);
             const q = Math.log(prevErr / rN.errorK) / Math.log(best.n / Y.n0);
             Y.p = q >= 1 ? Math.min(2, q) : Y.p;
             Y.n0 = best.n;
@@ -799,6 +804,11 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTa
             points = buildPoints();
             best = solve(points);
         }
+    }
+    if (best && Y && underPrediction > 1) {
+        Y.margin = underPrediction;
+        points = buildPoints();
+        best = solve(points);
     }
     if (!best) return null;
     const maxPart = (key, scale) => Math.max(...points.map((pt) => pt[key])) * scale;
