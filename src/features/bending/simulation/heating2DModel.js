@@ -733,7 +733,8 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTa
     // найденного): вклады ошибок неотрицательны, поэтому допуск по времени tol только убывает с ростом
     // вклада по толщине — при меньших Nh, а наименьшая стоимость расчёта нагрева — при наименьшем Nh;
     // стоимость расчёта паузы растёт с N
-    const solve = (points) => {
+    // nFixed — выбор только при этом числе интервалов по ширине
+    const solve = (points, nFixed = null) => {
         let best = null;
         const count = points.length;
         const pX = Float64Array.from(points, (pt) => pt.X), pXH = Float64Array.from(points, (pt) => pt.XH);
@@ -749,7 +750,7 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTa
             }
             return tol;
         };
-        const nRange = Y ? [MIN_ZONE_INTERVALS_Y, Y.nMax] : [0, 0];
+        const nRange = Y ? (nFixed ? [nFixed, nFixed] : [MIN_ZONE_INTERVALS_Y, Y.nMax]) : [0, 0];
         for (let n = nRange[0]; n <= nRange[1]; n++) {
             const sy = Y ? Math.pow(Y.n0 / n, Y.p) : 0;
             const Ny = Y ? n + 1 + Y.outer : 1;
@@ -787,30 +788,44 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTa
     // Промах прогноза: каждый уточняющий расчёт — проверка прогноза ошибки по ширине при выбранном числе
     // интервалов (по ближайшему расчёту и порядку). Наибольший недобор прогноза (измерено / предсказано > 1)
     // закладывается запасом в окончательный выбор
-    let underPrediction = 1;
-    for (let round = 0; round < 3 && best && Y && best.n !== Y.n0; round++) {
+    // Уточнение — до совпадения выбора с опорой: окончательное число интервалов всегда проверено расчётом
+    // подбора (без этого выбор вытягивается из прогноза по порядку, который на редких сетках падает).
+    // Каждый шаг — новое число интервалов либо уже рассчитанное; если выбор вернулся к бывшей опоре
+    // (колебание между двумя сетками) — берётся более частая из них, проверенная
+    let underPrediction = 1, nFixed = null;
+    const references = new Set(Y ? [Y.n0] : []);
+    while (best && Y && best.n !== Y.n0) {
+        if (references.has(best.n)) {
+            const n = Math.max(best.n, Y.n0), r = ys.runs.get(n);
+            const saved = { n0: Y.n0, snapshots: Y.snapshots, zonePosMm: Y.zonePosMm };
+            Object.assign(Y, { n0: n, snapshots: r.snapshots || [], zonePosMm: Number.isFinite(r.zonePosMm) ? r.zonePosMm : Y.zonePosMm });
+            const fixedPoints = buildPoints(), fixed = solve(fixedPoints, n);
+            if (fixed) ({ points, best, nFixed } = { points: fixedPoints, best: fixed, nFixed: n });
+            else Object.assign(Y, saved);
+            break;
+        }
         const before = ys.cpu();
         const rN = ys.probe(best.n);
         cpuUnits += ys.cpu() - before;
-        if (rN && rN.errorK > 0) {
-            const prevErr = ys.runs.get(Y.n0).errorK;
-            const predicted = prevErr * Math.pow(Y.n0 / best.n, Y.p);
-            if (predicted > 0) underPrediction = Math.max(underPrediction, rN.errorK / predicted);
-            const q = Math.log(prevErr / rN.errorK) / Math.log(best.n / Y.n0);
-            Y.p = q >= 1 ? Math.min(2, q) : Y.p;
-            Y.n0 = best.n;
-            Y.snapshots = rN.snapshots || [];
-            Y.zonePosMm = Number.isFinite(rN.zonePosMm) ? rN.zonePosMm : Y.zonePosMm;
-            points = buildPoints();
-            best = solve(points);
-        }
+        if (!(rN && rN.errorK > 0)) break;
+        const prevErr = ys.runs.get(Y.n0).errorK;
+        const predicted = prevErr * Math.pow(Y.n0 / best.n, Y.p);
+        if (predicted > 0) underPrediction = Math.max(underPrediction, rN.errorK / predicted);
+        const q = Math.log(prevErr / rN.errorK) / Math.log(best.n / Y.n0);
+        Y.p = q >= 1 ? Math.min(2, q) : Y.p;
+        Y.n0 = best.n;
+        references.add(best.n);
+        Y.snapshots = rN.snapshots || [];
+        Y.zonePosMm = Number.isFinite(rN.zonePosMm) ? rN.zonePosMm : Y.zonePosMm;
+        points = buildPoints();
+        best = solve(points);
     }
     if (best && Y && underPrediction > 1) {
         // с запасом цель недостижима в пределах сеток — выбор без запаса (лучшее возможное)
         const unmargined = { points, best };
         Y.margin = underPrediction;
         points = buildPoints();
-        best = solve(points);
+        best = solve(points, nFixed);
         if (!best) ({ points, best } = unmargined);
     }
     if (!best) return null;
