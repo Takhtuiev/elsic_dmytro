@@ -679,7 +679,8 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTa
         cpuUnits += ys.cpu();
         // вне пределов наблюдаемого (1…2) — наименьший: прогноз с запасом
         const p = q >= MIN_ORDER_Y ? Math.min(SCHEME_ORDER, q) : MIN_ORDER_Y;
-        Y = { n0: nF, p, snapshots: rF.snapshots || [], tol0: rF.timeToleranceK, zonePosMm: rF.zonePosMm, outer: rF.Ny - (nF + 1), nMax: Math.min(MAX_NODES_Y - 1, 4 * nF) };
+        // реже nA сетка не разрешает подвод тепла: там прогноз по n⁻ᵖ не действует — такие сетки не выбираются
+        Y = { n0: nF, p, snapshots: rF.snapshots || [], tol0: rF.timeToleranceK, zonePosMm: rF.zonePosMm, outer: rF.Ny - (nF + 1), nMin: nA, nMax: Math.min(MAX_NODES_Y - 1, 4 * nF) };
     }
     const N0 = xs.coords.length - 1;
     // допуск по времени пробных 1D-расчётов — середина цели: ошибка по времени не строго пропорциональна
@@ -749,7 +750,7 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTa
             }
             return tol;
         };
-        const nRange = Y ? [MIN_ZONE_INTERVALS_Y, Y.nMax] : [0, 0];
+        const nRange = Y ? [Y.nMin, Y.nMax] : [0, 0];
         for (let n = nRange[0]; n <= nRange[1]; n++) {
             const sy = Y ? Math.pow(Y.n0 / n, Y.p) : 0;
             const Ny = Y ? n + 1 + Y.outer : 1;
