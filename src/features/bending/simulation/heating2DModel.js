@@ -606,52 +606,6 @@ function autoZoneIntervalsY({ thicknessMm, material, machine, simulation }, targ
 // Для каждых (n, N, Nh) наибольший допуск по времени — по самой нагруженной точке; выбирается
 // наименьшая нагрузка (шаги ∝ tol^(−1/2) × проход итерации по модели нагрузки, по фазам). Сетки по
 // толщине строятся прямо по плану с той же расстановкой, что у проб
-// Настоящие изломы долей излучения: производная по ширине меняется скачком. Прямые через две вершины
-// контура пересекают лист и там, где одна вершина другую не заслоняет (излома нет) — такие точки
-// отбрасываются. Порог — уровень численного шума разностной производной
-const KINK_PROBE_STEP_MM = 1e-4;
-const KINK_SLOPE_JUMP_REL = 1e-3;
-function realViewFactorKinks(geometry) {
-    const fr = radiationFractions(geometry), d = KINK_PROBE_STEP_MM;
-    return viewFactorKinks(geometry).filter((k) => {
-        if (k - d < 0) return false;
-        const a = fr(k - d), b = fr(k), c = fr(k + d);
-        for (let i = 0; i < 3; i++) {
-            const left = (b[i] - a[i]) / d, right = (c[i] - b[i]) / d;
-            if (Math.abs(right - left) > KINK_SLOPE_JUMP_REL * (Math.abs(left) + Math.abs(right)) + 1e-12) return true;
-        }
-        return false;
-    });
-}
-// Число интервалов зоны нагрева, с которого сетка по ширине разрешает подвод тепла: на каждый участок
-// между изломами подвода (доли излучения обоих нагревателей, края горячего воздуха) приходится не меньше
-// двух ячеек — иначе схема второго порядка видит на участке только прямую, и ошибка сетки ещё не
-// убывает как n⁻² (на более грубых сетках она скачет). Узлы — той же расстановкой, что у расчёта
-const MIN_CELLS_PER_FEATURE = 2;
-function resolvingZoneIntervalsY(machine) {
-    const mach = normalizeMachine(machine);
-    const zoneEnd = getHeatedZoneEndMm(mach);
-    const geometry = getHeaterGeometry(mach.heaters[0]);
-    const marks = [0, zoneEnd, ...mach.heaters.flatMap((h) => {
-        const z = getConvectionZone(h);
-        return [z.halfWidthMm, z.transitionEndMm, ...realViewFactorKinks(getHeaterGeometry(h))];
-    })].filter((v) => v >= 0 && v <= zoneEnd).sort((p, q) => p - q);
-    const bounds = marks.filter((v, i) => i === 0 || v - marks[i - 1] > 1e-9);
-    const resolves = (n) => {
-        const y = buildZoneCoordinatesY(zoneEnd, n, geometry);
-        for (let i = 0; i + 1 < bounds.length; i++) {
-            const a = bounds[i], b = bounds[i + 1];
-            if (y.filter((v) => v > a && v < b).length < MIN_CELLS_PER_FEATURE - 1) return false;
-        }
-        return true;
-    };
-    let lo = MIN_ZONE_INTERVALS_Y, hi = MIN_ZONE_INTERVALS_Y;
-    while (hi < MAX_NODES_Y - 1 && !resolves(hi)) { lo = hi; hi = Math.min(MAX_NODES_Y - 1, 2 * hi); }
-    if (!resolves(hi)) return hi;
-    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (resolves(mid)) hi = mid; else lo = mid; }
-    return resolves(lo) ? lo : hi;
-}
-
 // tolerances — допуски в единицах результата { timeS, zoneMm }: вместо общей цели в К ограничиваются
 // ошибка времени нагрева (части в критической точке / скорость нагрева) и положение границы зоны;
 // errorTargetK — тогда только масштаб пробных расчётов
@@ -679,21 +633,22 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTa
         const searchX = (simulation.cooling?.timeSeconds || 0) > 0
             ? { heating: curvatureCoordinatesX({ Ny: P.Ny, heating: P.heating, pause: P.heating }, Y_SEARCH_INTERVALS_X), pause: curvatureCoordinatesX(P, 2 * Y_SEARCH_INTERVALS_X) }
             : { heating: curvatureCoordinatesX(P, Y_SEARCH_INTERVALS_X), pause: null };
-        // Пробные расчёты по ширине — с числа интервалов, при котором сетка разрешает подвод тепла (там
-        // ошибка уже убывает по порядку схемы), и при вдвое большем: порядок — по этой паре. Если ошибка
-        // почти не убыла (ещё не асимптотика) — ещё вдвое
+        // Пробные расчёты по ширине — от наименьшего числа интервалов удвоением, пока ошибка не начнёт
+        // убывать закономерно (порядок по паре не ниже 1). Дешёвые грубые пробы дают масштаб; выбор
+        // проверяется дальше: внутри вилки проверенных чисел — интерполяцией по паре, за её пределами —
+        // расчётом подбора при выбранном числе
         ys = autoZoneIntervalsY({ ...params, simulation: parts(guess) }, guess, null, null, null, searchX, errorTargetK / 2);
-        const nA = Math.min(MAX_NODES_Y - 2, Math.max(MIN_ZONE_INTERVALS_Y, resolvingZoneIntervalsY(machine)));
-        let lowRun = ys.probe(nA), nLow = nA;
-        if (!lowRun) return null;
-        let nF = Math.min(MAX_NODES_Y - 1, 2 * nA), rF = ys.probe(nF);
-        if (!rF) return null;
         const SCHEME_ORDER = 2, MIN_ORDER_Y = 1;
         const orderOf = (e1, n1, e2, n2) => (e1 > 0 && e2 > 0 ? Math.log(e1 / e2) / Math.log(n2 / n1) : NaN);
+        let nLow = MIN_ZONE_INTERVALS_Y, lowRun = ys.probe(nLow);
+        if (!lowRun) return null;
+        let nF = 2 * nLow, rF = ys.probe(nF);
+        if (!rF) return null;
         let q = orderOf(lowRun.errorK, nLow, rF.errorK, nF);
-        if (!(q >= MIN_ORDER_Y) && 2 * nF <= MAX_NODES_Y - 1) {
+        while (!(q >= MIN_ORDER_Y) && 2 * nF <= MAX_NODES_Y - 1) {
             const nC = 2 * nF, rC = ys.probe(nC);
-            if (rC) { nLow = nF; lowRun = rF; nF = nC; rF = rC; q = orderOf(lowRun.errorK, nLow, rF.errorK, nF); }
+            if (!rC) break;
+            nLow = nF; lowRun = rF; nF = nC; rF = rC; q = orderOf(lowRun.errorK, nLow, rF.errorK, nF);
         }
         cpuUnits += ys.cpu();
         // вне пределов наблюдаемого (1…2) — наименьший: прогноз с запасом
@@ -807,6 +762,21 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTa
     };
     let points = buildPoints();
     let best = solve(points);
+    // Цель не достигается в пределах прогноза (не дальше 4× от опоры — дальше экстраполяция по порядку
+    // ненадёжна): расчёт подбора на этом пределе становится опорой, предел отодвигается
+    const nLimit = Y ? MAX_NODES_Y - 1 - Y.outer : 0;
+    while (!best && Y && Y.nMax < nLimit) {
+        const before = ys.cpu();
+        const rN = ys.probe(Y.nMax);
+        cpuUnits += ys.cpu() - before;
+        if (!(rN && rN.errorK > 0)) break;
+        const prevErr = ys.runs.get(Y.n0).errorK;
+        const q = Math.log(prevErr / rN.errorK) / Math.log(Y.nMax / Y.n0);
+        Y.p = q >= 1 ? Math.min(2, q) : Y.p;
+        Object.assign(Y, { n0: Y.nMax, snapshots: rN.snapshots || [], zonePosMm: Number.isFinite(rN.zonePosMm) ? rN.zonePosMm : Y.zonePosMm, nMax: Math.min(nLimit, 4 * Y.nMax) });
+        points = buildPoints();
+        best = solve(points);
+    }
     // Распределение по ширине пересчитано из ближайшего расчёта подбора по n^−p: если выбрано другое
     // число интервалов, оно уточняется расчётом подбора при нём (опорой становится он, порядок — по паре),
     // пока выбор не совпадёт с опорой
@@ -819,7 +789,30 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTa
     // (колебание между двумя сетками) — берётся более частая из них, проверенная
     let underPrediction = 1, nFixed = null;
     const references = new Set(Y ? [Y.n0] : []);
+    // Выбор между двумя проверенными числами интервалов — внутри вилки ошибка по ширине предсказывается
+    // интерполяцией по паре (опора — верхний край, порядок — по паре); расчёт подбора нужен только
+    // при экстраполяции за проверенное
+    const bracketOf = (n) => {
+        const probed = [...ys.runs.keys()].filter((k) => ys.runs.get(k)?.errorK > 0).sort((a, b) => a - b);
+        for (let i = 0; i + 1 < probed.length; i++) if (probed[i] < n && n < probed[i + 1]) return [probed[i], probed[i + 1]];
+        return null;
+    };
+    const bracketsUsed = new Set();
     while (best && Y && best.n !== Y.n0) {
+        const br = bracketOf(best.n);
+        if (br && !bracketsUsed.has(br.join())) {
+            bracketsUsed.add(br.join());
+            const [lo, hi] = br, rHi = ys.runs.get(hi), eLo = ys.runs.get(lo).errorK;
+            const q = Math.log(eLo / rHi.errorK) / Math.log(hi / lo);
+            Y.p = q >= 1 ? Math.min(2, q) : Y.p;
+            Object.assign(Y, { n0: hi, snapshots: rHi.snapshots || [], zonePosMm: Number.isFinite(rHi.zonePosMm) ? rHi.zonePosMm : Y.zonePosMm });
+            references.add(hi);
+            points = buildPoints();
+            const inside = solve(points);
+            if (inside && bracketOf(inside.n)?.join() === br.join()) { best = inside; break; }
+            best = inside;
+            continue;
+        }
         if (references.has(best.n)) {
             const n = Math.max(best.n, Y.n0), r = ys.runs.get(n);
             const saved = { n0: Y.n0, snapshots: Y.snapshots, zonePosMm: Y.zonePosMm };

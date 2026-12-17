@@ -434,13 +434,12 @@ const sections = [
                     Beiträge der Anteile (time step, thickness, width).
                 </P>
                 <P>
-                    Die Proberechnungen über die Breite beginnen mit einem Gitter, das die Wärmezufuhr auflöst: Auf jeden
-                    Abschnitt zwischen den Knicken der Einstrahlung (vom Plattenpunkt aus sichtbare Kanten von
-                    Heizkörper und Schlitz) und den Rändern der Heißluft entfallen mindestens zwei Zellen. Auf einem
-                    gröberen Gitter sieht das Verfahren zweiter Ordnung im Abschnitt nur eine Gerade, und der
-                    Gitterfehler nimmt noch nicht gesetzmäßig ab — daraus lässt sich die nötige Knotenzahl nicht
-                    vorhersagen. Die zweite Proberechnung nutzt doppelt so viele Intervalle; aus dem Paar ergibt sich,
-                    wie schnell der Fehler abnimmt, und das nötige Gitter ({OWN}).
+                    Die Proberechnungen über die Breite beginnen mit dem gröbsten Gitter, und die Intervallzahl wird
+                    verdoppelt, bis der Fehler gesetzmäßig abnimmt; aus dem letzten Paar ergibt sich, wie schnell er
+                    abnimmt, und das nötige Gitter. Liegt das nötige Gitter zwischen zwei geprüften, wird sein Fehler
+                    daraus interpoliert; liegt es außerhalb, wird es mit einer weiteren Proberechnung geprüft, bis
+                    die Wahl mit einem geprüften Gitter übereinstimmt ({OWN}). So stützt sich das endgültige Gitter
+                    immer auf Rechnungen und nicht auf eine weite Extrapolation.
                 </P>
                 <Note title="Was die Abschätzung nicht enthält">
                     Die Abschätzung betrifft die numerische Lösung der Modellgleichungen. Den Unterschied zwischen Modell
