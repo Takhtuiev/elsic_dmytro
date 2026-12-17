@@ -14,6 +14,7 @@ import { calculateMass, calculatePlasticZoneWidth, calculateRequiredZoneWidth, f
 import { useHeatingSimulation } from "../simulation/useHeatingSimulation";
 import { resolveMachine, useCatalog } from "../data/catalog";
 import { ChartCard, NUMERIC_SX, SectionHeader } from "../ui/uiKit";
+import { ACCURACY_TOLERANCES, HEATING_TIME_SENSITIVITY_WARNING_S_PER_K } from "../simulation/heating2DModel";
 import {
     extractThemeColors,
     getLayerColors,
@@ -181,11 +182,72 @@ const Chip = ({ tone, children }) => (
     </Box>
 );
 
+// Точность в единицах результата (режимы точности): время нагрева (с) и положение границы зоны гибки (мм)
+// против допусков, части ошибки — серой строкой в скобках
+const TOLERANCE_PARTS = {
+    time: [{ key: "timeS", label: "time step" }, { key: "thicknessS", label: "thickness" }, { key: "widthS", label: "width" }],
+    zone: [{ key: "timeMm", label: "time step" }, { key: "thicknessMm", label: "thickness" }, { key: "widthMm", label: "width" }]
+};
+const ToleranceRow = ({ label, value, unit, digits, tolerance, toleranceNote, parts, partsDef }) => {
+    if (!isNum(value)) return null;
+    const within = isNum(tolerance) ? value <= tolerance : null;
+    const shown = parts ? partsDef.filter((p) => isNum(parts[p.key])) : [];
+    return (
+        <Box sx={{ mt: 0.25 }}>
+            <Box sx={{ display: "flex", alignItems: "baseline", gap: 0.75, flexWrap: "wrap" }}>
+                <Typography sx={{ fontSize: "0.75rem", color: "text.secondary", minWidth: 84 }}>{label}</Typography>
+                <Typography sx={{ ...NUMERIC_SX, fontSize: "1.1rem", fontWeight: 700, lineHeight: 1.15 }}>
+                    ±{value.toFixed(digits)}
+                    <Box component="span" sx={{ fontSize: "0.78rem", fontWeight: 400, color: "text.secondary", ml: 0.5 }}>{unit}</Box>
+                </Typography>
+                {within != null && (
+                    <Chip tone={within ? "success" : "warning"}>
+                        {within ? "✓" : "▲"} {Math.round((100 * value) / tolerance)}% of {+tolerance.toFixed(2)} {unit}{toleranceNote ? ` ${toleranceNote}` : ""}
+                    </Chip>
+                )}
+            </Box>
+            {shown.length > 0 && (
+                <Typography sx={{ ...NUMERIC_SX, fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.35 }}>
+                    ({shown.map((p, i) => (
+                        <React.Fragment key={p.key}>
+                            {i > 0 && ", "}
+                            <Box component="span" sx={{ whiteSpace: "nowrap" }}>{`${p.label} ${parts[p.key].toFixed(digits)}`}</Box>
+                        </React.Fragment>
+                    ))})
+                </Typography>
+            )}
+        </Box>
+    );
+};
+
+const ToleranceAccuracy = ({ accuracy, tolerances }) => {
+    const tol = accuracy.heatingTimeToleranceS;
+    // допуск расширен долей времени нагрева (медленный нагрев) — пояснение в плашке
+    const widened = tolerances && isNum(tol) && tol > tolerances.heatingTimeS + 1e-9;
+    const perK = accuracy.heatingTimePerKelvinS;
+    return (
+        <Box sx={{ minWidth: 0 }}>
+            <PanelTitle>Accuracy</PanelTitle>
+            <ToleranceRow label="Heating time" value={accuracy.heatingTimeErrorS} unit="s" digits={2} tolerance={tol}
+                toleranceNote={widened ? `(${+(100 * tolerances.heatingTimeFraction).toFixed(2)}% of heating)` : null}
+                parts={accuracy.heatingTimeErrorParts} partsDef={TOLERANCE_PARTS.time} />
+            <ToleranceRow label="Bending zone" value={isNum(accuracy.bendZoneBoundaryPosMm) ? accuracy.bendingZoneBoundaryErrorMm : null} unit="mm" digits={3} tolerance={accuracy.zoneBoundaryToleranceMm}
+                parts={accuracy.bendingZoneBoundaryErrorParts} partsDef={TOLERANCE_PARTS.zone} />
+            {isNum(perK) && perK > HEATING_TIME_SENSITIVITY_WARNING_S_PER_K && (
+                <Box sx={{ mt: 0.5 }}>
+                    <Chip tone="warning">▲ Near equilibrium: 1 K ≈ {Math.round(perK)} s of heating time</Chip>
+                </Box>
+            )}
+        </Box>
+    );
+};
+
 // Точность: оценка против цели и из чего она складывается в самой нагруженной точке (сумма частей
 // там равна оценке) — одной серой строкой в скобках
 const AccuracyPanel = ({ accuracy }) => {
     const bound = accuracy?.errorBoundC;
     if (!isNum(bound)) return null;
+    if (isNum(accuracy.heatingTimeToleranceS)) return <ToleranceAccuracy accuracy={accuracy} tolerances={ACCURACY_TOLERANCES[accuracy.accuracyMode]} />;
     const target = isNum(accuracy.errorTargetK) ? accuracy.errorTargetK : null;
     const b = accuracy.errorBoundBreakdown;
     const parts = ERROR_PARTS.map((p) => ({ ...p, value: b && isNum(b[p.key]) ? Math.abs(b[p.key]) : null }));
@@ -325,7 +387,9 @@ const SolutionSection = React.memo(({ metrics, thickness }) => {
     if (!metrics) return null;
     const accuracy = metrics.accuracy;
     const summary = [
-        isNum(accuracy?.errorBoundC) && `±${accuracy.errorBoundC.toFixed(3)} K`,
+        ...(isNum(accuracy?.heatingTimeToleranceS)
+            ? [isNum(accuracy.heatingTimeErrorS) && `±${accuracy.heatingTimeErrorS.toFixed(2)} s`, isNum(accuracy.bendingZoneBoundaryErrorMm) && `±${accuracy.bendingZoneBoundaryErrorMm.toFixed(3)} mm`]
+            : [isNum(accuracy?.errorBoundC) && `±${accuracy.errorBoundC.toFixed(3)} K`]),
         isNum(metrics.calculationTimeMs) && `${metrics.calculationTimeMs.toFixed(0)} ms`
     ].filter(Boolean).join(" · ");
     const mode = accuracy?.accuracyMode && typeof accuracy.accuracyMode === "string"

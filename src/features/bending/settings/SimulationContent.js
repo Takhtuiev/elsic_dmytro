@@ -1,7 +1,7 @@
 // Окно настроек расчёта нагрева: цель, точность, условия, отображение
 import React, { useCallback, useEffect, useState } from "react";
 import { Box, FormControlLabel, Switch, Typography } from "@mui/material";
-import { ACCURACY_MODES, ACCURACY_ERROR_TARGETS_K } from "../simulation/heating2DModel";
+import { ACCURACY_MODES, ACCURACY_TOLERANCES } from "../simulation/heating2DModel";
 import { NumberRow, SegmentedRow, SettingsSection, ToggleRow } from "./settingsKit";
 
 const TARGET_TYPES = [
@@ -19,6 +19,9 @@ const CHARTS = [
 ];
 
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+// Допуски режима: время нагрева (не точнее доли времени нагрева) и граница зоны гибки
+const toleranceHint = (t) => (t ? `±${t.heatingTimeS} s (≥ ${+(100 * t.heatingTimeFraction).toFixed(2)}%) · ±${t.zoneBoundaryMm} mm` : undefined);
 
 // Пояснение к своему режиму точности: общая цель или заданные части
 const customHint = (p) => {
@@ -53,7 +56,7 @@ export default function SimulationContent({ value = {}, onChange }) {
     const savedCustom = isCustom ? accuracyMode : customAccuracyParams;
     const accuracyValue = isCustom ? "custom" : accuracyMode;
     const accuracyOptions = [
-        ...(ACCURACY_MODES || []).map((m) => ({ value: m, label: capitalize(m), hint: ACCURACY_ERROR_TARGETS_K?.[m] != null ? `±${ACCURACY_ERROR_TARGETS_K[m]} K` : undefined })),
+        ...(ACCURACY_MODES || []).map((m) => ({ value: m, label: capitalize(m), hint: toleranceHint(ACCURACY_TOLERANCES?.[m]) })),
         ...(savedCustom ? [{ value: "custom", label: "Custom", hint: customHint(savedCustom) }] : [])
     ];
     const setAccuracy = (v) => {

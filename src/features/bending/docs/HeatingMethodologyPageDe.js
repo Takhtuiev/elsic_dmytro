@@ -401,12 +401,37 @@ const sections = [
                     <M>{String.raw`e_{Pic}`}</M> — Rest der Picard-Iterationen.
                 </Formula>
                 <P>
-                    Der Genauigkeitsmodus legt den zulässigen Fehler fest: <b>Fast</b> — 0,5 K, <b>Optimal</b> — 0,15 K,{" "}
-                    <b>Accurate</b> — 0,075 K. Das Modell teilt ihn selbst so auf die drei Anteile auf, dass die Rechnung
-                    am wenigsten aufwendig ist, und wählt dafür die Gitter über Dicke und Breite (durch grobe
+                    Der Genauigkeitsmodus legt Toleranzen in den Einheiten des Ergebnisses fest — für die Heizzeit und
+                    die Lage der Biegezonengrenze: <b>Fast</b> — 1 s und 0,2 mm, <b>Optimal</b> — 0,5 s und 0,1 mm,{" "}
+                    <b>Accurate</b> — 0,25 s und 0,05 mm. Die Heizzeit wird an der Maschine in Schritten von 1 s
+                    eingestellt — genauer als ein halber Schritt muss nicht gerechnet werden. Die Toleranzen werden in
+                    einen zulässigen Temperaturfehler am jeweiligen Punkt umgerechnet ({OWN}):
+                </P>
+                <Formula
+                    title="Toleranzen in Kelvin"
+                    tex={String.raw`|e|_{crit}\le \Delta t\cdot \dot T_{crit},\qquad |e|_{zone}\le \Delta b\cdot\Big|\frac{\partial T}{\partial y}\Big|_{zone}`}
+                    source={<>Umrechnung der Toleranzen — {OWN}.</>}
+                >
+                    Die Erwärmung endet, wenn der kälteste Punkt des Querschnitts auf der Achse das Ziel erreicht; ein
+                    Fehler <M>e</M> dort verschiebt diesen Moment um <M>{String.raw`e/\dot T`}</M>, wobei{" "}
+                    <M>{String.raw`\dot T`}</M> seine Erwärmungsgeschwindigkeit in diesem Moment ist. Die Biegezonengrenze
+                    verschiebt sich um den Fehler geteilt durch die Temperatursteigung über die Breite. Die übrigen
+                    Punkte beeinflussen das Ergebnis nicht und werden nicht begrenzt.
+                </Formula>
+                <P>
+                    Bei langsamer Erwärmung (Platte nahe am Gleichgewicht mit den Heizkörpern) ist{" "}
+                    <M>{String.raw`\dot T`}</M> klein, und 0,5 s entsprechen Hundertstel Kelvin — Größenordnungen
+                    weniger als die Unsicherheit der Modellparameter. Deshalb ist die Zeittoleranz der größere Wert aus
+                    der vorgegebenen und einem Anteil der Heizzeit (0,4 / 0,2 / 0,1 % je nach Modus). Verschiebt 1 K die
+                    Heizzeit um mehr als 10 s, warnen die Ergebnisse: Die Heizzeit hängt hier stark von kleinen
+                    Abweichungen der Heizkörper-, Regler- und Hallentemperatur ab.
+                </P>
+                <P>
+                    Das Modell teilt den zulässigen Fehler selbst so auf die drei Anteile auf, dass die Rechnung am
+                    wenigsten aufwendig ist, und wählt dafür die Gitter über Dicke und Breite (durch grobe
                     Proberechnungen) und die Toleranz des Zeitschritts ({OWN}). Der Block Accuracy in den Ergebnissen
-                    zeigt die Schranke in Kelvin, ihren Anteil am zulässigen Fehler und die Beiträge der Anteile (time,
-                    thickness, width, iterations).
+                    zeigt den Fehler der Heizzeit (s) und der Zonengrenze (mm), ihren Anteil an der Toleranz und die
+                    Beiträge der Anteile (time step, thickness, width).
                 </P>
                 <P>
                     Die Proberechnungen über die Breite beginnen mit einem Gitter, das die Wärmezufuhr auflöst: Auf jeden
@@ -496,7 +521,7 @@ export default function HeatingMethodologyPageDe() {
                     ["Aufgabe", "Bestimmen, wie lange die Platte in der Maschine erwärmt werden muss, damit die Biegezone über die ganze Dicke Umformtemperatur erreicht, ohne die Oberfläche zu überhitzen."],
                     ["Verfahren", "Physikalisches Wärmeübertragungsmodell: numerische Lösung der Wärmeleitungsgleichung im Plattenquerschnitt mit Strahlung und Konvektion der Heizkästen. Wissenschaftliche Grundlage sind Arbeiten der KU Leuven (Katholieke Universiteit Leuven, Belgien), Buffel et al."],
                     ["Ergebnis", "Heizzeit, Temperatur über Dicke und Breite der Platte im Moment des Biegens, Breite der Biegezone."],
-                    ["Genauigkeit", "Der numerische Fehler wird in jeder Rechnung abgeschätzt. Gitter und Zeitschritt werden auf den zulässigen Fehler ausgelegt — je nach Modus 0,075 bis 0,5 K; ob die Grenze eingehalten ist, zeigt das Ergebnis an."],
+                    ["Genauigkeit", "Der numerische Fehler wird in jeder Rechnung abgeschätzt. Gitter und Zeitschritt werden je nach Modus auf die Toleranzen der Heizzeit (0,25–1 s) und der Biegezonengrenze (0,05–0,2 mm) ausgelegt; ob sie eingehalten sind, zeigt das Ergebnis an."],
                     ["Stand", "Das Modell ist im Programm umgesetzt. Nächster Schritt: Abgleich der Maschinenparameter an Messungen mit einer Testplatte mit Thermoelementen."]
                 ]
             }}
