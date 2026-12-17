@@ -350,7 +350,7 @@ export const buildSpatialCharts = (rawData, baseYAxis, processYAxis, matKFactor,
 
     const {
         thickness, width, bendZoneHalfWidth, bendZoneLevel,
-        vertPointsHeating, vertPointsPause,
+        vertPointsHeating, vertPointsPause, vertNodesHeating, vertNodesPause,
         rawHorTopH, rawHorMidH, rawHorBotH,
         rawHorTopP, rawHorMidP, rawHorBotP,
         contourGraphsRaw, fillPolygonsRaw, fillPolygonsByPhase, sectionFields, xCoordinatesMm,
@@ -399,8 +399,8 @@ export const buildSpatialCharts = (rawData, baseYAxis, processYAxis, matKFactor,
         bendZoneLevel,
         verticalSlice: {
             graphs: [
-                { name: "Heating (Vertical Slice)", points: vertPointsHeating || [], color: colors.textSecondary, opacity: 1, lineWidth: 1 },
-                { name: "Cooling (Vertical Slice)", points: vertPointsPause || [], color: colors.textPrimary, opacity: 1, lineWidth: 1.6 },
+                { name: "Heating (Vertical Slice)", points: vertPointsHeating || [], nodePoints: vertNodesHeating, color: colors.textSecondary, opacity: 1, lineWidth: 1 },
+                { name: "Cooling (Vertical Slice)", points: vertPointsPause || [], nodePoints: vertNodesPause, color: colors.textPrimary, opacity: 1, lineWidth: 1.6 },
             ],
             axes: {
                 x: { unit: "mm", lines: [{ value: thickness * matKFactor, color: colors.infoMain }, { value: thickness / 2, color: colors.textSecondary }], ranges: [] },

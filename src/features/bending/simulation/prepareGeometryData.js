@@ -68,10 +68,14 @@ export function prepareGeometryData(material, result2D, ui = {}) {
 
     const vertPointsHeating = [];
     const vertPointsPause = [];
+    // узлы расчёта (точки на графике) — линия между ними гладкая
+    const vertNodesHeating = [];
+    const vertNodesPause = [];
     const targetYIdx = 0; // Индекс геометрического центра детали по ширине
 
     // Данные для фазы нагрева
     const columnH = Array.from({ length: NxH }, (_, i) => heating[i * Ny + targetYIdx]);
+    if (showVerticalSlice) columnH.forEach((v, i) => vertNodesHeating.push([xCoordinatesMmH[i], v]));
     for (const [x, valH] of smoothProfile(Array.from(xCoordinatesMmH), columnH)) {
         if (showVerticalSlice) vertPointsHeating.push([x, valH]);
         if (Number.isFinite(valH)) {
@@ -83,6 +87,7 @@ export function prepareGeometryData(material, result2D, ui = {}) {
 
     // Данные для фазы паузы (охлаждения)
     const columnP = Array.from({ length: Nx }, (_, i) => pause[i * Ny + targetYIdx]);
+    if (showVerticalSlice) columnP.forEach((v, i) => vertNodesPause.push([xCoordinatesMm[i], v]));
     for (const [x, valP] of smoothProfile(Array.from(xCoordinatesMm), columnP)) {
         if (showVerticalSlice) vertPointsPause.push([x, valP]);
         if (Number.isFinite(valP)) {
@@ -282,6 +287,8 @@ export function prepareGeometryData(material, result2D, ui = {}) {
         formingFractionY,
         vertPointsHeating,
         vertPointsPause,
+        vertNodesHeating,
+        vertNodesPause,
         rawHorTopH, rawHorMidH, rawHorBotH,
         rawHorTopP, rawHorMidP, rawHorBotP,
         contourGraphsRaw,

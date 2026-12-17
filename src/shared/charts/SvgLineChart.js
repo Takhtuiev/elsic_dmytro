@@ -133,6 +133,8 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
                 opacity: isNum(g.opacity) ? Math.max(0, Math.min(1, g.opacity)) : 1,
                 lineWidth: isNum(g.lineWidth) && g.lineWidth > 0 ? g.lineWidth : 1.5,
                 showMarker: g.showMarker !== false,
+                // узлы расчёта, когда линия — частая выборка гладкой кривой между ними: точки рисуются по ним
+                nodePoints: Array.isArray(g.nodePoints) ? g.nodePoints.filter(p => Array.isArray(p) && isNum(p[0]) && isNum(p[1])) : null,
                 dashArray: g.dashArray || null
             };
         })
@@ -298,7 +300,10 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
             .filter(Boolean)
             .join(" ");
         let dots = "";
-        if (showPoints && visibleCount <= wPlot * DOTS_MAX_POINTS_PER_PX) {
+        if (showPoints && g.nodePoints) {
+            const vis = g.nodePoints.filter(p => p[0] >= xMinV && p[0] <= xMaxV);
+            if (vis.length <= wPlot * DOTS_MAX_POINTS_PER_PX) for (const p of vis) dots += `M${xs(p[0]).toFixed(1)} ${ys(p[1]).toFixed(1)}h0`;
+        } else if (showPoints && visibleCount <= wPlot * DOTS_MAX_POINTS_PER_PX) {
             for (const s of pixelSegments) {
                 for (let i = 0; i < s.px.length; i++) {
                     if (s.px[i] >= plot.l - 0.5 && s.px[i] <= plot.r + 0.5) dots += `M${s.px[i].toFixed(1)} ${s.py[i].toFixed(1)}h0`;
