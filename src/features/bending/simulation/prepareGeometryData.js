@@ -9,6 +9,36 @@ import {
 import { temperatureLevels, temperatureZoneBands } from "../charts/temperatureZones";
 import { midThicknessAt } from "./heating2DModel";
 
+// Профиль по толщине — гладкой кривой между узлами: кубический Эрмит, наклон в узле — по параболе через
+// него и двух соседей (как реконструкция в модели, второй порядок). Монотонная интерполяция графика
+// ставит нулевой наклон в узле с наименьшим значением, и минимум между узлами (у поверхности в конце
+// нагрева) рисуется ступенькой
+const SMOOTH_POINTS_PER_INTERVAL = 16;
+function smoothProfile(xs, vs) {
+    const n = xs.length;
+    if (n < 3 || !vs.every(Number.isFinite)) return xs.map((x, i) => [x, vs[i]]);
+    const slopeAt = (i) => {
+        const j = Math.min(n - 2, Math.max(1, i));      // центр параболы (у краёв — соседний узел)
+        const x0 = xs[j - 1], x1 = xs[j], x2 = xs[j + 1], v0 = vs[j - 1], v1 = vs[j], v2 = vs[j + 1];
+        const x = xs[i];
+        // производная параболы Лагранжа через три узла в точке x
+        return v0 * (2 * x - x1 - x2) / ((x0 - x1) * (x0 - x2))
+            + v1 * (2 * x - x0 - x2) / ((x1 - x0) * (x1 - x2))
+            + v2 * (2 * x - x0 - x1) / ((x2 - x0) * (x2 - x1));
+    };
+    const d = xs.map((_, i) => slopeAt(i));
+    const out = [[xs[0], vs[0]]];
+    for (let i = 0; i < n - 1; i++) {
+        const h = xs[i + 1] - xs[i];
+        for (let k = 1; k <= SMOOTH_POINTS_PER_INTERVAL; k++) {
+            const t = k / SMOOTH_POINTS_PER_INTERVAL, t2 = t * t, t3 = t2 * t;
+            const v = (2 * t3 - 3 * t2 + 1) * vs[i] + (t3 - 2 * t2 + t) * h * d[i] + (-2 * t3 + 3 * t2) * vs[i + 1] + (t3 - t2) * h * d[i + 1];
+            out.push([xs[i] + t * h, v]);
+        }
+    }
+    return out;
+}
+
 /**
  * Генерирует массивы точек для графиков React-компонента на основе физики материала
  * и рассчитанного двумерного температурного профиля.
@@ -41,9 +71,9 @@ export function prepareGeometryData(material, result2D, ui = {}) {
     const targetYIdx = 0; // Индекс геометрического центра детали по ширине
 
     // Данные для фазы нагрева
-    for (let i = 0; i < NxH; i++) {
-        const valH = heating[i * Ny + targetYIdx];
-        if (showVerticalSlice) vertPointsHeating.push([xCoordinatesMmH[i], valH]);
+    const columnH = Array.from({ length: NxH }, (_, i) => heating[i * Ny + targetYIdx]);
+    for (const [x, valH] of smoothProfile(Array.from(xCoordinatesMmH), columnH)) {
+        if (showVerticalSlice) vertPointsHeating.push([x, valH]);
         if (Number.isFinite(valH)) {
             if (valH > heatingMaxT) heatingMaxT = valH;
             if (valH < heatingMinT) heatingMinT = valH;
@@ -52,9 +82,9 @@ export function prepareGeometryData(material, result2D, ui = {}) {
     }
 
     // Данные для фазы паузы (охлаждения)
-    for (let i = 0; i < Nx; i++) {
-        const valP = pause[i * Ny + targetYIdx];
-        if (showVerticalSlice) vertPointsPause.push([xCoordinatesMm[i], valP]);
+    const columnP = Array.from({ length: Nx }, (_, i) => pause[i * Ny + targetYIdx]);
+    for (const [x, valP] of smoothProfile(Array.from(xCoordinatesMm), columnP)) {
+        if (showVerticalSlice) vertPointsPause.push([x, valP]);
         if (Number.isFinite(valP)) {
             if (valP > pauseMaxT) pauseMaxT = valP;
             if (valP < pauseMinT) pauseMinT = valP;
