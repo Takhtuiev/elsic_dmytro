@@ -1510,7 +1510,7 @@ function generateDiscreteSobolPoints({
 // Внутренние блоки ниже разделены по ответственности; алгоритм не изменён.
 // ============================================================================
 
-function createProfileContext(res) {
+export function createProfileContext(res) {
     const prof = res?.temperatureProfile;
     const findYIndex = (yMm) => {
         const yCoords = prof?.yCoordinatesMm;
@@ -1854,7 +1854,8 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
     // бюджета для этой размерности, а не относительно бюджета, выбранного пользователем.
     // С большим бюджетом пороги не «застывают» в осторожном режиме, с маленьким — не ускоряются
     const REFERENCE_BUDGET = Math.max(80, numParams * 35 + 20);
-    const totalIterations = currentExecutionCount + Math.floor(budget.iterations);
+    // let: готовые расчёты других целей (options.replay) бюджет этого запуска не расходуют
+    let totalIterations = currentExecutionCount + Math.floor(budget.iterations);
     const initPointsCount = Math.min(totalIterations, Math.floor(budget.initPoints));
 
     for (const key of paramKeys) {
@@ -2733,7 +2734,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         pendingDecision = null;
         runtime.currentStepParams = paramsObj;
         const stepType = customTag
-            ? (customTag.startsWith("PRESET_") ? "PRESET" : customTag.startsWith("RANDOM_INIT_") ? "RANDOM_INIT" : customTag.startsWith("FALLBACK_") ? "FALLBACK_INIT" : "INIT")
+            ? (customTag.startsWith("PRESET_") ? "PRESET" : customTag.startsWith("RANDOM_INIT_") ? "RANDOM_INIT" : customTag.startsWith("FALLBACK_") ? "FALLBACK_INIT" : customTag.startsWith("SHARED_") ? "SHARED" : "INIT")
             : (decision?.method || "BAYES_OPTIMIZATION");
         const progressHistory = [];
         const MAX_HISTORY = 10;
@@ -3058,7 +3059,9 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             !isError &&
             Number.isFinite(load) &&
             allConstraintsFinite;
+        // готовый расчёт другой цели — без прогноза модели (калибровка прогноза по нему не ведётся)
         const isInitialPoint = customTag && (
+            customTag.startsWith("SHARED_") ||
             customTag.startsWith("PRESET_") ||
             customTag.startsWith("RANDOM_INIT_") ||
             customTag.startsWith("INIT")
@@ -3259,6 +3262,22 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             ? { load, violation: totalViolation, feasible: allConstraintsFeasible }
             : null;
     };
+// -----------------------------------------------------------------------
+// 7.8a. ГОТОВЫЕ РАСЧЁТЫ ДРУГИХ ЦЕЛЕЙ (поиск нескольких целей в одном запуске)
+// Точки, посчитанные для других целей той же задачи (те же параметры), регистрируются как обычные
+// наблюдения: расчёт берётся готовый (simulateFn отдаёт его из общего кэша), бюджет не расходуется
+// -----------------------------------------------------------------------
+    {
+        let replayed = 0;
+        for (const physical of Array.isArray(options.replay) ? options.replay : []) {
+            const normX = space.toNormalized(physical);
+            if (!normX) continue;
+            const before = currentExecutionCount;
+            await evaluate(physical, normX, "SHARED_" + currentExecutionCount);
+            if (currentExecutionCount > before) replayed++;
+        }
+        totalIterations += replayed;
+    }
 // -----------------------------------------------------------------------
 // 7.9. НАЧАЛЬНОЕ НАПОЛНЕНИЕ ВЫБОРКИ (С ЗАЩИТОЙ ПОСЛЕ ПЕРВОГО ABORT)
 // -----------------------------------------------------------------------

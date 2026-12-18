@@ -192,22 +192,48 @@ export const PID_MIN_TEMP_TASK = defineTask({
 });
 
 // ============================================================================
-// ЗАДАЧА: обе фазы за один запуск — максимум и минимум пиковой температуры поверхности
-// Две задачи подряд тем же байесовским поиском; вторая начинает со всеми расчётами первой
-// (функция от фазы у них одна — меняется только направление поиска)
+// ЗАДАЧИ С НЕСКОЛЬКИМИ ЦЕЛЯМИ — одни параметры, несколько целей (goals: метрика и направление)
+// Расчёты общие: каждый оценивается по всем метрикам и становится наблюдением всех целей; у каждой
+// цели свой байесовский поиск, цели делают шаги по очереди (optimization.worker.js)
 // ============================================================================
 export const PID_RANGE_TASK = defineTask({
     extends: PID_MAX_TEMP_TASK,
     id: "pid_temp_range",
     label: "PID: max & min surface temperature",
-    sequence: [PID_MAX_TEMP_TASK.id, PID_MIN_TEMP_TASK.id]
+    goals: [
+        { metric: "peakSurfaceTemp", goal: "max", label: "max T" },
+        { metric: "peakSurfaceTemp", goal: "min", label: "min T" }
+    ]
+});
+
+export const PID_TEMP_TIME_TASK = defineTask({
+    extends: PID_MAX_TEMP_TASK,
+    id: "pid_temp_time_range",
+    label: "PID: max & min surface temperature and heating time",
+    metrics: {
+        ...PID_MAX_TEMP_TASK.definition.metrics,
+        heatingTime: {
+            label: "Heating time",
+            read: (res) => res?.heatingTimeSeconds,
+            unit: "s",
+            // различимое улучшение — не меньше погрешности времени нагрева самого расчёта
+            resolution: (res) => res?.technicalMetrics?.accuracy?.heatingTimeErrorS ?? 0.01,
+            displayResolution: 0.1
+        }
+    },
+    goals: [
+        { metric: "peakSurfaceTemp", goal: "max", label: "max T" },
+        { metric: "peakSurfaceTemp", goal: "min", label: "min T" },
+        { metric: "heatingTime", goal: "max", label: "max t" },
+        { metric: "heatingTime", goal: "min", label: "min t" }
+    ]
 });
 
 // ============================================================================
 // РЕЕСТР ЗАДАЧ
 // ============================================================================
 export const OPTIMIZER_TASKS = Object.fromEntries(
-    [GRID_LOAD_TASK, GRID_ERROR_TASK, PID_MAX_TEMP_TASK, PID_MIN_TEMP_TASK, PID_RANGE_TASK].map(t => [t.id, t])
+    [GRID_LOAD_TASK, GRID_ERROR_TASK, PID_MAX_TEMP_TASK, PID_MIN_TEMP_TASK, PID_RANGE_TASK, PID_TEMP_TIME_TASK].map(t => [t.id, t])
 );
 
 export const DEFAULT_TASK_ID = GRID_LOAD_TASK.id;
@@ -228,6 +254,10 @@ export function resolveOptimizerTask(
     if (!task) {
         throw new Error(`Неизвестная задача оптимизации: ${taskId}`);
     }
+    return resolveTaskObject(task, baseParams, paramOverrides, settingsOverrides);
+}
+
+function resolveTaskObject(task, baseParams, paramOverrides, settingsOverrides) {
 
     const resolvedParameters = {};
     for (const [key, override] of Object.entries(paramOverrides || task.parameters)) {
@@ -257,8 +287,12 @@ export function resolveOptimizerTask(
         settings: { ...task.settings, ...(settingsOverrides || {}) }
     };
     const { initPoints, totalIterations } = getAdaptiveOptimizerBudget(resolved);
-    // у составной задачи бюджет на каждую задачу последовательности
-    resolved.budget = { initPoints, iterations: resolved.sequence ? totalIterations / resolved.sequence.length : totalIterations };
+    // у задачи с несколькими целями бюджет — на каждую цель; каждая цель — своя задача (подзадача)
+    const goalCount = resolved.goals ? resolved.goals.length : 1;
+    resolved.budget = { initPoints, iterations: totalIterations / goalCount };
+    if (resolved.goals) {
+        resolved.goals = resolved.goals.map((g) => ({ ...g, task: resolveTaskObject(g.task, baseParams, paramOverrides, settingsOverrides) }));
+    }
     return resolved;
 }
 
@@ -289,9 +323,8 @@ export function getAdaptiveOptimizerBudget(task) {
     const initPointsOne = Math.min(totalIterations, Number.isFinite(settings.randomInitPoints)
         ? Math.max(1, Math.floor(settings.randomInitPoints))
         : Math.min(initCap, Math.max(6, numParams * 4)));
-    // Составная задача: бюджет — на каждую задачу последовательности; стартовые точки — только у первой
-    // (следующие начинают с её расчётов)
-    const count = Array.isArray(task?.sequence) ? task.sequence.length : 1;
+    // Несколько целей: бюджет — на каждую цель; стартовые точки — общие (их считает первая цель)
+    const count = Array.isArray(task?.goals) ? task.goals.length : 1;
     return { initPoints: initPointsOne, totalIterations: totalIterations * count };
 }
 
@@ -314,6 +347,14 @@ function resolutionForDisplay(metric) {
 
 function defineTask(input) {
     const parent = { ...(input.extends?.definition || {}) };
+    // Несколько целей: цель задачи — первая из них (подписи, столбцы, сводка); каждая цель — своя задача
+    // с теми же параметрами, метриками и подстановками
+    if (Array.isArray(input.goals) && input.goals.length > 0) {
+        const first = input.goals[0];
+        input = { ...input, maximize: undefined, minimize: undefined, [first.goal === "max" ? "maximize" : "minimize"]: first.metric };
+        if (input.maximize === undefined) delete input.maximize;
+        if (input.minimize === undefined) delete input.minimize;
+    }
     // Новая цель заменяет унаследованную целиком (minimize ↔ maximize)
     if ("minimize" in input || "maximize" in input) {
         delete parent.minimize;
@@ -358,7 +399,18 @@ function defineTask(input) {
         unit: metrics[goalMetric].unit || "",
         isApplicable: typeof def.when === "function" ? def.when : undefined,
         // задачи, решаемые подряд за один запуск (каждая — своим байесовским поиском)
-        sequence: Array.isArray(def.sequence) ? def.sequence : null,
+        // цели (задача с несколькими целями): метрика, направление, подпись и своя задача
+        goals: Array.isArray(def.goals) && def.goals.length > 0
+            ? def.goals.map((g, i) => {
+                const { goals: _g, maximize: _mx, minimize: _mn, ...rest } = def;
+                return {
+                    metric: g.metric,
+                    goal: g.goal,
+                    label: g.label || `${g.goal} ${metrics[g.metric]?.label || g.metric}`,
+                    task: defineTask({ ...rest, id: `${def.id}#${i}`, label: `${def.label} — ${g.label || g.goal}`, [g.goal === "max" ? "maximize" : "minimize"]: g.metric })
+                };
+            })
+            : null,
         settings: { objectiveTransform: "auto", ...(def.settings || {}) },
         simOverrides: { ...(def.simulation || {}) },
         parameters: Object.fromEntries(

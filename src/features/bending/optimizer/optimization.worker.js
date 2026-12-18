@@ -1,5 +1,5 @@
 /* eslint-disable no-restricted-globals */
-import { optimizeForMaxSpeed } from "./optimizer.js";
+import { optimizeForMaxSpeed, createProfileContext } from "./optimizer.js";
 import { simulate2DHeating } from "../simulation/heating2DModel.js";
 import { resolveOptimizerTask, DEFAULT_TASK_ID } from "./optimizer.config.js";
 
@@ -38,112 +38,143 @@ const postLog = (stepMode, text, snapshot) => {
     });
 };
 
-// Составная задача: цели (задачи последовательности) ищутся поочерёдно тем же байесовским поиском,
-// по шагу на цель. Наблюдения, модель, счётчик шагов — общие: каждая цель видит все точки обеих.
-// У каждой цели свои лучшая точка, области поиска и счётчики сходимости; сошедшаяся цель выбывает.
-// Стартовые точки — общие, их считает первая цель
-const GOAL_STATE_KEYS = [
-    "goalDirection", "leaderConverged", "searchRegions", "convergence",
-    "gBestMetrics", "gBestPhysical", "gBestLoad", "gBestConstraints",
-    "lastSignificantBestLoad", "significantBestStep", "lastEvaluatedBestStepNumber",
-    "fallbackMetrics", "fallbackPhysical", "fallbackLoad", "fallbackConstraints", "fallbackViolation", "fallbackObjective"
-];
-const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => k in obj).map((k) => [k, obj[k]]));
-const omit = (obj, keys) => Object.fromEntries(Object.entries(obj).filter(([k]) => !keys.includes(k)));
+// Задача с несколькими целями (task.goals): параметры одни, у каждой цели своя метрика и направление.
+// У каждой цели свой байесовский поиск (своя модель по своей метрике); цели делают шаги по очереди.
+// Расчёты общие: каждый расчёт оценивается по всем метрикам, а точку, посчитанную одной целью,
+// остальные получают готовой (replay — регистрируется как наблюдение без нового расчёта). Сошедшаяся
+// цель выбывает. Стартовые точки — общие, их считает первая цель
+// resume — состояние прошлого запуска («Continue»): первый шаг каждой цели — как обычное продолжение
+async function runGoals(task, baseParams, simulate, onProgress, resume = null) {
+    const names = Object.keys(task.parameters);
+    const paths = names.map((n) => task.parameters[n].path);
+    const getPath = (obj, path) => path.split(".").reduce((o, k) => (o == null ? o : o[k]), obj);
+    const keyOf = (vals) => names.map((n) => Number(vals[n]).toPrecision(12)).join("|");
+    const metricNames = Object.keys(task.metricsInfo || {});
+    const objectiveName = task.spec?.objective?.name;
 
-// resume — состояние прошлого запуска (кнопка «Continue»): общее состояние, состояния целей и шаги.
-// При продолжении первый шаг каждой цели — как обычное «Continue» (перепроверка её оптимума,
-// счётчики сходимости заново), дальше — снова поочерёдно
-async function runSequence(task, baseParams, paramOverrides, settingsOverrides, simulate, onProgress, resume = null) {
-    const steps = resume ? [...resume.steps] : []; // посчитанные шаги: номер, параметры, метрики, сводка
-    let current = null; // { goal, index }
-    const onStructuredLog = (stepMode, text, snapshot) => {
-        if (snapshot.candidateParams && Number.isFinite(snapshot.currentStepVisual) && !snapshot.isFinalReportMarker) {
-            steps.push({ step: snapshot.currentStepVisual, status: snapshot.status, params: snapshot.candidateParams, technicalMetrics: snapshot.technicalMetrics, summary: snapshot.evaluationSummary });
+    // Общий кэш расчётов: ключ параметров → { step, params, values (все метрики), constraints, ok }
+    const cache = resume ? new Map(resume.cache) : new Map();
+    const order = resume ? [...resume.order] : []; // ключи успешных расчётов по порядку
+    let lastStep = resume ? resume.lastStep : 0;
+    // ключ → результат расчёта (для replay другим целям; при «Continue» — из прошлого запуска, в памяти потока)
+    const results = resume?.results ? new Map(resume.results) : new Map();
+    const posted = new Set(resume ? resume.posted : []);
+    const goals = task.goals.map((g, index) => ({
+        ...g, index, sub: g.task,
+        state: resume?.goals?.[index]?.state || null,
+        seen: resume?.goals?.[index]?.seen || 0,
+        own: 0, done: false, result: null, continueTurn: Boolean(resume)
+    }));
+    let current = null;
+
+    const sharedSimulate = (args) => {
+        const vals = Object.fromEntries(names.map((n, i) => [n, getPath(args, paths[i])]));
+        const key = keyOf(vals);
+        if (results.has(key)) return results.get(key);
+        const res = simulate(args);
+        const ctx = createProfileContext(res);
+        const statusType = res?.status?.type;
+        const ok = Boolean(res?.temperatureProfile) && statusType !== "error" && statusType !== "abort";
+        // значения всех метрик — по задачам целей (у каждой своя цель) и общей задаче (остальные метрики)
+        const values = {};
+        let constraints = [];
+        if (ok) {
+            const main = task.evaluateResult(res, args, ctx);
+            values[main.objective.name] = main.objective.value;
+            for (const c of main.constraints || []) values[c.name] = c.value;
+            constraints = main.constraints || [];
+            for (const g of goals) {
+                const v = g.sub.evaluateResult(res, args, ctx)?.objective?.value;
+                if (Number.isFinite(v)) values[g.metric] = v;
+            }
         }
-        postLog(stepMode, text, { ...snapshot, goal: current?.goal });
+        lastStep++;
+        results.set(key, res);
+        cache.set(key, { step: lastStep, params: vals, values, constraints, ok });
+        // расчёт с ранним обрывом (по метрике своей цели) другим целям не передаётся
+        if (ok) order.push(key);
+        return res;
     };
-    // расчёт завершён (с предупреждениями модели или без) и все ограничения выполнены
-    const feasible = (st) => (st.status === "SUCCESS" || st.status === "WARN") && Number.isFinite(st.summary?.objective?.value)
-        && (st.summary.constraints || []).every((c) => c.feasible !== false);
-    const bestFor = (goal) => {
-        const sign = goal === "max" ? 1 : -1;
-        return steps.filter(feasible).reduce((a, st) => (!a || sign * st.summary.objective.value > sign * a.summary.objective.value ? st : a), null);
-    };
-    const subtasks = task.sequence.map((id) => resolveOptimizerTask(id, baseParams, paramOverrides, settingsOverrides));
-    const initPoints = subtasks[0].budget.initPoints;
-    const total = (resume ? resume.shared.currentExecutionCount : initPoints) + subtasks.reduce((sum, t) => sum + t.budget.iterations, 0);
-    const goals = subtasks.map((sub, index) => ({ sub, index, state: resume?.goals?.[index]?.state || null, own: 0, done: false, result: null, continueTurn: Boolean(resume) }));
 
-    // Состояние цели перед её шагом: общее + своё; лучшая точка — с учётом шагов другой цели
-    const stateFor = (g, shared) => {
-        const goal = g.sub.goal, sign = goal === "max" ? 1 : -1, none = goal === "max" ? -Infinity : Infinity;
-        const own = g.state || {
-            goalDirection: goal, leaderConverged: false, searchRegions: undefined, convergence: {},
-            gBestMetrics: null, gBestPhysical: null, gBestLoad: none, gBestConstraints: null,
-            lastSignificantBestLoad: none, significantBestStep: null, lastEvaluatedBestStepNumber: null,
-            fallbackMetrics: null, fallbackPhysical: null, fallbackLoad: none, fallbackConstraints: null, fallbackViolation: Infinity, fallbackObjective: none
-        };
-        const best = bestFor(goal);
-        const better = best && (!own.gBestMetrics || sign * best.summary.objective.value > sign * own.gBestLoad);
-        return {
-            ...shared,
-            ...own,
-            // первый шаг цели после «Continue» — как обычное продолжение (перепроверка, счётчики заново)
-            restoreConvergence: !g.continueTurn,
-            ...(better ? {
-                gBestMetrics: best.technicalMetrics,
-                gBestPhysical: best.params,
-                gBestLoad: best.summary.objective.value,
-                gBestConstraints: (best.summary.constraints || []).map((c) => ({ name: c.name, value: c.value ?? null, min: c.min ?? null, max: c.max ?? null, violation: 0, feasible: true })),
-                lastEvaluatedBestStepNumber: best.step,
-                ...(own.significantBestStep == null ? { lastSignificantBestLoad: best.summary.objective.value, significantBestStep: best.step } : {})
-            } : {})
-        };
+    // Строка журнала — одна на расчёт (повторы того же расчёта у других целей не показываются):
+    // номер — общий, значения — все метрики
+    const summaryFor = (entry, goal) => ({
+        objective: { name: objectiveName, value: entry.values[objectiveName] ?? null, goal: goal?.goal || task.goal, unit: task.metricsInfo?.[objectiveName]?.unit },
+        constraints: [
+            ...metricNames.filter((n) => n !== objectiveName && !entry.constraints.some((c) => c.name === n))
+                .map((n) => ({ name: n, value: entry.values[n] ?? null, feasible: true })),
+            ...entry.constraints
+        ]
+    });
+    const onStructuredLog = (stepMode, text, snapshot) => {
+        const isStep = snapshot.candidateParams && Number.isFinite(snapshot.currentStepVisual) && !snapshot.isFinalReportMarker;
+        if (!isStep) {
+            postLog(stepMode, text, { ...snapshot, goal: current?.label });
+            return;
+        }
+        const key = keyOf(snapshot.candidateParams);
+        const entry = cache.get(key);
+        if (!entry || posted.has(key)) return;
+        posted.add(key);
+        postLog(stepMode, text, { ...snapshot, currentStepVisual: entry.step, bestStepNumber: null, evaluationSummary: entry.ok ? summaryFor(entry, current) : snapshot.evaluationSummary, goal: current?.label });
     };
-    const step = async (g, shared, iterations) => {
-        current = { goal: g.sub.goal, index: g.index };
-        const result = await optimizeForMaxSpeed(baseParams, simulate, {
+
+    const feasible = (e) => e.ok && (e.constraints || []).every((c) => c.feasible !== false);
+    const bestFor = (g) => {
+        const sign = g.goal === "max" ? 1 : -1;
+        let best = null;
+        for (const e of cache.values()) {
+            const v = e.values[g.metric];
+            if (feasible(e) && Number.isFinite(v) && (!best || sign * v > sign * best.values[g.metric])) best = e;
+        }
+        return best;
+    };
+    const total = (resume ? lastStep : task.budget.initPoints) + goals.reduce((sum, g) => sum + g.sub.budget.iterations, 0);
+
+    const step = async (g, iterations) => {
+        current = g;
+        // точки, посчитанные другими целями с прошлого шага этой цели
+        const replay = order.slice(g.seen).map((k) => cache.get(k).params);
+        const result = await optimizeForMaxSpeed(baseParams, sharedSimulate, {
             task: { ...g.sub, budget: { ...g.sub.budget, iterations } },
-            resumeState: shared ? stateFor(g, shared) : null,
+            resumeState: g.state ? { ...g.state, restoreConvergence: !g.continueTurn } : null,
+            replay,
             shouldStop: () => stopRequested,
-            onProgress: (percent, count, _total, snapshot) => onProgress(percent, count, total, { ...snapshot, goal: g.sub.goal, goalIndex: g.index, goalCount: goals.length }),
+            onProgress: (percent, _count, _total, snapshot) => onProgress(percent, lastStep + 1, total, { ...snapshot, currentStepVisual: lastStep + 1, goal: g.label, goalIndex: g.index, goalCount: goals.length }),
             onStructuredLog
         });
+        g.seen = order.length;
         g.result = result;
+        g.state = result.resumeState;
         g.continueTurn = false;
-        g.state = pick(result.resumeState, GOAL_STATE_KEYS);
         if (result.metrics?.stoppedEarly) g.done = true;
-        return omit(result.resumeState, GOAL_STATE_KEYS);
     };
 
-    // стартовые точки — первая цель (при продолжении они уже есть)
-    let shared = resume ? resume.shared : await step(goals[0], null, initPoints);
-    goals[0].done = false;
+    if (!resume) {
+        // стартовые точки — первая цель
+        await step(goals[0], task.budget.initPoints);
+        goals[0].done = false;
+    }
     while (!stopRequested && goals.some((g) => !g.done)) {
         for (const g of goals) {
             if (g.done || stopRequested) continue;
-            shared = await step(g, shared, 1);
+            await step(g, 1);
             g.own++;
             if (g.own >= g.sub.budget.iterations) g.done = true;
         }
     }
 
-    // Итог каждой цели — лучшая допустимая точка среди всех шагов запуска
+    // Итог каждой цели — лучший допустимый расчёт запуска по её метрике
     const extremes = goals.map((g) => {
-        const best = bestFor(g.sub.goal);
-        const m = g.result?.metrics || {};
-        return best
-            ? { goal: g.sub.goal, label: g.sub.label, candidateParams: best.params, value: best.summary.objective.value, step: best.step }
-            : { goal: g.sub.goal, label: g.sub.label, candidateParams: g.result?.optimalLimits || null, value: m.achievedValue ?? null, step: m.bestStepNumber ?? null };
+        const best = bestFor(g);
+        return { goal: g.goal, metric: g.metric, label: g.label, candidateParams: best ? best.params : null, value: best ? best.values[g.metric] : null, step: best ? best.step : null };
     });
-    const last = goals[goals.length - 1].result || goals[0].result;
-    const steps_ = steps.length ? Math.max(...steps.map((st) => st.step)) : 0;
+    const last = goals.map((g) => g.result).filter(Boolean).pop();
     return {
         ...last,
-        metrics: { ...(last?.metrics || {}), searchStepsMade: steps_ },
+        metrics: { ...(last?.metrics || {}), searchStepsMade: lastStep },
         extremes,
-        resumeState: { composite: { shared, goals: goals.map((g) => ({ state: g.state })), steps } }
+        resumeState: { multiGoal: { cache: [...cache], results, order, lastStep, posted: [...posted], goals: goals.map((g) => ({ state: g.state, seen: g.seen })) } }
     };
 }
 
@@ -189,8 +220,8 @@ async function run(command, data) {
         });
     };
 
-    const result = task.sequence
-        ? await runSequence(task, baseParams, paramOverrides, data.options?.settingsOverrides || null, simulate, onProgress, resumeState?.composite || null)
+    const result = task.goals
+        ? await runGoals(task, baseParams, simulate, onProgress, resumeState?.multiGoal || null)
         : await optimizeForMaxSpeed(baseParams, simulate, {
             task,
             resumeState,
@@ -206,7 +237,7 @@ async function run(command, data) {
 
     const finalMessage = stopRequested
         ? "Optimization stopped by user. Best parameters found so far are selected."
-        : task.sequence
+        : task.goals
             ? "Optimization completed for each goal. Choose which parameters to apply."
             : metrics.isFallbackActivated
             ? "No configuration satisfied all constraints. The least-violating parameters are selected."

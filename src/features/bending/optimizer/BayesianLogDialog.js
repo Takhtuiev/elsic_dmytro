@@ -26,7 +26,6 @@ import {
     DEFAULT_TASK_ID,
     getAdaptiveOptimizerBudget,
     getApplicableTasks,
-    OPTIMIZER_TASKS,
     resolveOptimizerTask
 } from "./optimizer.config";
 import { downloadDiagnosticLog } from "./optimizerDiagnostics";
@@ -79,11 +78,21 @@ const MODE_META = {
     SYSTEM: { label: "SYS", color: "#6fb3ff" }
 };
 // Составная задача: цель шага — стрелка и цвет (линии лучшего, точки графика, метка режима)
-const GOAL_META = {
-    max: { arrow: "▲", color: "#ef8a5b", label: "max" },
-    min: { arrow: "▼", color: "#4c8dff", label: "min" }
+const GOAL_PALETTE = ["#ef8a5b", "#4c8dff", "#e7c35a", "#5fd3a1", "#b392f0", "#56c2c9"];
+// goal — подпись цели ("max T"), goals — цели задачи (task.goals): стрелка по направлению, цвет по номеру
+const goalMeta = (goal, goals) => {
+    const i = Array.isArray(goals) ? goals.findIndex((g) => g.label === goal) : -1;
+    if (i < 0) return null;
+    const g = goals[i];
+    return { arrow: g.goal === "max" ? "▲" : "▼", color: GOAL_PALETTE[i % GOAL_PALETTE.length], label: g.label, goal: g.goal, metric: g.metric };
 };
-const goalMeta = (goal) => GOAL_META[goal] || null;
+// Значение метрики в сводке шага (цель или ограничение)
+const summaryValue = (summary, name) => {
+    if (!summary) return null;
+    if (summary.objective?.name === name) return summary.objective?.value ?? null;
+    const c = (summary.constraints || []).find((x) => x.name === name);
+    return c ? c.value : null;
+};
 
 const modeMeta = (stepMode) => MODE_META[String(stepMode || "SYSTEM").toUpperCase().split("_")[0]] || MODE_META.SYSTEM;
 
@@ -328,7 +337,9 @@ const ConvergenceChart = memo(function ConvergenceChart({ points, goal, goals = 
             }
             return path.join("");
         };
-        const paths = (goals || [goal]).map((g) => ({ goal: g, d: bestPath(g), color: goals ? goalMeta(g)?.color || C.ok : C.ok }));
+        const paths = goals
+            ? goals.map((g) => ({ key: g.label, d: bestPath(g.goal), color: g.color }))
+            : [{ key: goal, d: bestPath(goal), color: C.ok }];
         const ticks = [0, 0.5, 1].map((f) => {
             const tv = lo + padY + f * (hi - lo - 2 * padY);
             const v = useLog ? 10 ** tv : tv;
@@ -366,10 +377,10 @@ const ConvergenceChart = memo(function ConvergenceChart({ points, goal, goals = 
                     <text x={model.m.l + model.plotW} y={height - 4} textAnchor="end" fill={C.textMute} fontSize="9" fontFamily={MONO}>
                         #{model.sMax}{model.useLog ? " · log" : ""}
                     </text>
-                    {model.paths.map((pa) => <path key={pa.goal} d={pa.d} fill="none" stroke={pa.color} strokeWidth="1.5" />)}
+                    {model.paths.map((pa) => <path key={pa.key} d={pa.d} fill="none" stroke={pa.color} strokeWidth="1.5" />)}
                     {model.valid.map((p) => {
                         const isBestPoint = bestSteps ? bestSteps.includes(p.step) : p.step === bestStep;
-                        const pointColor = goals ? goalMeta(p.goal)?.color || C.accent : C.accent;
+                        const pointColor = goals ? p.color || C.accent : C.accent;
                         return (
                             <circle
                                 key={p.step}
@@ -404,7 +415,7 @@ const ConvergenceChart = memo(function ConvergenceChart({ points, goal, goals = 
 // ============================================================================
 
 // Результат одной точки: метрики с пределами, параметры, данные решателя (лидер; у составной задачи — по цели)
-const ResultDetails = ({ task, summary, params, tm, goal, isFinal }) => {
+const ResultDetails = ({ task, summary, params, tm, goal, metric = null, isFinal }) => {
     const columns = taskMetricColumns(task);
     const values = stepMetricValues(summary, task?.spec?.objective?.name);
     const goalLabel = goal === "max" ? "max" : "min";
@@ -440,7 +451,7 @@ const ResultDetails = ({ task, summary, params, tm, goal, isFinal }) => {
                                 <React.Fragment key={col.name}>
                                     <Typography sx={{ color: C.textDim, fontSize: FS.sm, whiteSpace: "nowrap" }}>
                                         {col.label}
-                                        {col.isObjective && <Box component="span" sx={{ color: C.accent, ml: 0.5, fontSize: FS.xs, fontWeight: 700 }}>{goalLabel.toUpperCase()}</Box>}
+                                        {(metric ? col.name === metric : col.isObjective) && <Box component="span" sx={{ color: C.accent, ml: 0.5, fontSize: FS.xs, fontWeight: 700 }}>{goalLabel.toUpperCase()}</Box>}
                                         {bound !== "—" && <Box component="span" sx={{ ...NUM, display: { xs: "block", sm: "none" }, color: C.textMute, fontSize: FS.xs }}>{bound}</Box>}
                                     </Typography>
                                     <Typography sx={{ ...NUM, textAlign: "right", fontSize: FS.lg, fontWeight: 700, color: v.feasible ? C.text : C.err, overflowWrap: "anywhere" }}>
@@ -531,9 +542,9 @@ const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, best
                     {/* Свёрнутый вид: главные метрики в строку */}
                     {/* Составная задача: лучшее по каждой цели в строку */}
                     {!open && extremes && extremes.map((e) => (
-                        <Box key={e.goal} component="span" sx={{ ...NUM, fontSize: FS.sm, ml: 1, whiteSpace: "nowrap" }}>
-                            <Box component="span" sx={{ color: goalMeta(e.goal)?.color, fontWeight: 700 }}>{goalMeta(e.goal)?.arrow} {e.goal} </Box>
-                            <Box component="span" sx={{ color: C.text, fontWeight: 700 }}>{Number.isFinite(e.value) ? formatMetricValue(e.value, task?.metricsInfo?.[task?.spec?.objective?.name]?.resolution) : "—"}</Box>
+                        <Box key={e.label} component="span" sx={{ ...NUM, fontSize: FS.sm, ml: 1, whiteSpace: "nowrap" }}>
+                            <Box component="span" sx={{ color: goalMeta(e.label, task?.goals)?.color, fontWeight: 700 }}>{goalMeta(e.label, task?.goals)?.arrow} {e.label} </Box>
+                            <Box component="span" sx={{ color: C.text, fontWeight: 700 }}>{Number.isFinite(e.value) ? formatMetricValue(e.value, task?.metricsInfo?.[e.metric]?.resolution) : "—"}</Box>
                             {e.step != null && <Box component="span" sx={{ color: C.textMute }}> #{e.step}</Box>}
                         </Box>
                     ))}
@@ -557,14 +568,14 @@ const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, best
             {open && summary && (
                 <Box sx={{ px: 1.25, py: 1 }}>
                     {extremes ? extremes.map((e, i) => (
-                        <Box key={e.goal} sx={{ mt: i > 0 ? 1.25 : 0, pt: i > 0 ? 1 : 0, borderTop: i > 0 ? `1px solid ${C.borderStrong}` : "none" }}>
+                        <Box key={e.label} sx={{ mt: i > 0 ? 1.25 : 0, pt: i > 0 ? 1 : 0, borderTop: i > 0 ? `1px solid ${C.borderStrong}` : "none" }}>
                             <Box sx={{ display: "flex", alignItems: "baseline", gap: 1, mb: 0.5, flexWrap: "wrap" }}>
-                                <Typography sx={{ color: goalMeta(e.goal)?.color, fontSize: FS.md, fontWeight: 800 }}>{goalMeta(e.goal)?.arrow} {String(e.goal).toUpperCase()}</Typography>
-                                {e.label && <Typography sx={{ color: C.textMute, fontSize: FS.xs }}>{e.label}</Typography>}
+                                <Typography sx={{ color: goalMeta(e.label, task?.goals)?.color, fontSize: FS.md, fontWeight: 800 }}>{goalMeta(e.label, task?.goals)?.arrow} {e.label}</Typography>
+                                <Typography sx={{ color: C.textMute, fontSize: FS.xs }}>{e.goal} {task?.metricsInfo?.[e.metric]?.label || e.metric}</Typography>
                                 {e.step != null && <Typography sx={{ ...NUM, color: C.textDim, fontSize: FS.sm, ml: "auto" }}>step #{e.step}</Typography>}
                             </Box>
                             <ResultDetails task={task} summary={e.log?.evaluationSummary || null} params={e.candidateParams || e.log?.candidateParams || null}
-                                tm={e.log?.technicalMetrics || null} goal={e.goal} isFinal={false} />
+                                tm={e.log?.technicalMetrics || null} goal={e.goal} metric={e.metric} isFinal={false} />
                         </Box>
                     )) : (
                         <ResultDetails task={task} summary={summary} params={bestLog?.candidateParams || null}
@@ -581,7 +592,7 @@ const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, best
 // ============================================================================
 
 const LogRow = memo(function LogRow({ log, expanded, onToggle, task, columns, gridTemplate, isBest, compact }) {
-    const goal = goalMeta(log.goal);
+    const goal = goalMeta(log.goal, task?.goals);
     const isStep = Boolean(log.candidateParams) && !log.isFinalReportMarker;
     const hasDetails = Boolean(log.candidateParams);
     const mode = modeMeta(log.stepMode);
@@ -751,8 +762,8 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
     const columns = useMemo(() => taskMetricColumns(activeTask), [activeTask]);
     const objectiveInfo = columns.find((c) => c.isObjective) || metricInfo(activeTask, activeTask.spec?.objective?.name);
     // Составная задача: цели подряд ("max", "min") — по задачам последовательности
-    const goals = useMemo(() => (Array.isArray(activeTask.sequence)
-        ? activeTask.sequence.map((id) => OPTIMIZER_TASKS[id]?.goal).filter(Boolean)
+    const goals = useMemo(() => (Array.isArray(activeTask.goals)
+        ? activeTask.goals.map((g, i) => ({ ...g, ...goalMeta(g.label, activeTask.goals), index: i }))
         : null), [activeTask]);
 
     // --- Состояние прогона ---
@@ -941,14 +952,18 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
         return { evaluated: stepLogs.length, feasible, infeasible, aborted, errors, avgSimMs: stepLogs.length ? simMs / stepLogs.length : null };
     }, [stepLogs]);
 
-    const chartPoints = useMemo(() => stepLogs
-        .filter((l) => l.type !== "abort" && l.type !== "error" && Number.isFinite(l.evaluationSummary?.objective?.value))
+    // Точки графика сходимости для метрики (без имени — цель задачи); цвет точки — цель, чей это шаг
+    const pointsFor = useCallback((metric) => stepLogs
+        .filter((l) => l.type !== "abort" && l.type !== "error" && Number.isFinite(metric ? summaryValue(l.evaluationSummary, metric) : l.evaluationSummary?.objective?.value))
         .map((l) => ({
             step: l.currentStepVisual,
-            value: l.evaluationSummary.objective.value,
+            value: metric ? summaryValue(l.evaluationSummary, metric) : l.evaluationSummary.objective.value,
             feasible: (l.evaluationSummary.constraints || []).every((c) => c.feasible !== false),
-            goal: l.goal || null
-        })), [stepLogs]);
+            color: goalMeta(l.goal, activeTask.goals)?.color || null
+        })), [stepLogs, activeTask]);
+    const chartPoints = useMemo(() => pointsFor(null), [pointsFor]);
+    // несколько целей: по графику на метрику, на нём — линии её целей
+    const chartMetrics = useMemo(() => (goals ? [...new Set(goals.map((g) => g.metric))] : null), [goals]);
 
     const bestStepLog = useMemo(() => {
         if (bestStepNumber === null) return null;
@@ -967,13 +982,14 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
         if (!goals) return null;
         const withLog = (e) => ({ ...e, log: stepLogs.find((l) => l.currentStepVisual === e.step) || null });
         if (bestLog?.isFinalReportMarker && Array.isArray(bestLog.extremes)) return bestLog.extremes.map(withLog);
-        return goals.map((goal) => {
-            const sign = goal === "max" ? 1 : -1;
+        return goals.map((g) => {
+            const sign = g.goal === "max" ? 1 : -1;
+            const val = (l) => summaryValue(l.evaluationSummary, g.metric);
             const best = stepLogs
-                .filter((l) => l.type !== "abort" && l.type !== "error" && Number.isFinite(l.evaluationSummary?.objective?.value)
+                .filter((l) => l.type !== "abort" && l.type !== "error" && Number.isFinite(val(l))
                     && (l.evaluationSummary.constraints || []).every((c) => c.feasible !== false))
-                .reduce((a, l) => (!a || sign * l.evaluationSummary.objective.value > sign * a.evaluationSummary.objective.value ? l : a), null);
-            return { goal, value: best ? best.evaluationSummary.objective.value : null, step: best ? best.currentStepVisual : null, candidateParams: best ? best.candidateParams : null, log: best };
+                .reduce((a, l) => (!a || sign * val(l) > sign * val(a) ? l : a), null);
+            return { goal: g.goal, metric: g.metric, label: g.label, value: best ? val(best) : null, step: best ? best.currentStepVisual : null, candidateParams: best ? best.candidateParams : null, log: best };
         });
     }, [goals, bestLog, stepLogs]);
     const bestSteps = useMemo(() => (extremes ? extremes.map((e) => e.step).filter((v) => v != null) : null), [extremes]);
@@ -1156,18 +1172,18 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
                 <Typography sx={{ ...NUM, color: C.accent, fontSize: FS.sm, fontWeight: 700 }}>
                     {goals
                         ? goals.map((g, i) => (
-                            <React.Fragment key={g}>
-                                {i > 0 && " & "}
-                                <Box component="span" sx={{ color: goalMeta(g)?.color }}>{goalMeta(g)?.arrow} {g}</Box>
+                            <React.Fragment key={g.label}>
+                                {i > 0 && ", "}
+                                <Box component="span" sx={{ color: g.color, whiteSpace: "nowrap" }}>{g.arrow} {g.goal} {activeTask.metricsInfo?.[g.metric]?.label || g.metric}</Box>
                             </React.Fragment>
                         ))
-                        : goalLabel}{" "}{objectiveInfo.label}{objectiveInfo.unit ? ` [${objectiveInfo.unit}]` : ""}
+                        : <>{goalLabel} {objectiveInfo.label}{objectiveInfo.unit ? ` [${objectiveInfo.unit}]` : ""}</>}
                 </Typography>
                 {goals && isRunning && liveGoal && (
                     <>
                         <Typography sx={{ color: C.textMute, fontSize: FS.sm }}>Now</Typography>
-                        <Typography sx={{ ...NUM, fontSize: FS.sm, fontWeight: 700, color: goalMeta(liveGoal.goal)?.color }}>
-                            {goalMeta(liveGoal.goal)?.arrow} {liveGoal.goal}
+                        <Typography sx={{ ...NUM, fontSize: FS.sm, fontWeight: 700, color: goalMeta(liveGoal.goal, activeTask.goals)?.color }}>
+                            {goalMeta(liveGoal.goal, activeTask.goals)?.arrow} {liveGoal.goal}
                             <Box component="span" sx={{ color: C.textMute, fontWeight: 400 }}> · goals take turns, each sees all steps</Box>
                         </Typography>
                     </>
@@ -1214,7 +1230,7 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
             right={
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, fontSize: FS.xs, color: C.textDim }}>
                     {goals && goals.map((g) => (
-                        <span key={g}><Box component="span" sx={{ color: goalMeta(g)?.color }}>━</Box> best {g}</span>
+                        <span key={g.label}><Box component="span" sx={{ color: g.color }}>━</Box> {g.label}</span>
                     ))}
                     <span><Box component="span" sx={{ color: C.accent }}>●</Box> feasible</span>
                     <span><Box component="span" sx={{ color: C.warn }}>○</Box> infeasible</span>
@@ -1228,16 +1244,35 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
             }
             bodySx={{ px: 0.75, py: 0.75 }}
         >
-            <ConvergenceChart
-                points={chartPoints}
-                goal={activeTask.goal}
-                goals={goals}
-                unit={objectiveInfo.unit}
-                resolution={objectiveInfo.resolution}
-                bestStep={bestStepNumber}
-                bestSteps={bestSteps}
-                height={isMobile ? 150 : 180}
-            />
+            {chartMetrics ? chartMetrics.map((metric) => {
+                const info = activeTask.metricsInfo?.[metric] || {};
+                const metricGoals = goals.filter((g) => g.metric === metric);
+                return (
+                    <Box key={metric} sx={{ "& + &": { mt: 0.5 } }}>
+                        {chartMetrics.length > 1 && (
+                            <Typography sx={{ color: C.textMute, fontSize: FS.xs, px: 0.5 }}>{info.label || metric}{info.unit ? ` [${info.unit}]` : ""}</Typography>
+                        )}
+                        <ConvergenceChart
+                            points={pointsFor(metric)}
+                            goal={metricGoals[0]?.goal}
+                            goals={metricGoals}
+                            unit={info.unit}
+                            resolution={info.resolution}
+                            bestSteps={extremes ? extremes.filter((e) => e.metric === metric).map((e) => e.step).filter((v) => v != null) : null}
+                            height={isMobile ? 130 : (chartMetrics.length > 1 ? 140 : 180)}
+                        />
+                    </Box>
+                );
+            }) : (
+                <ConvergenceChart
+                    points={chartPoints}
+                    goal={activeTask.goal}
+                    unit={objectiveInfo.unit}
+                    resolution={objectiveInfo.resolution}
+                    bestStep={bestStepNumber}
+                    height={isMobile ? 150 : 180}
+                />
+            )}
         </Panel>
     );
 
@@ -1366,9 +1401,9 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
                         {runStatus === "idle" ? "Start" : "Run again"}
                     </Button>
                     {hasResult && Array.isArray(bestLog?.extremes) && bestLog.extremes.length > 0 ? bestLog.extremes.map((e) => (
-                        <Button key={e.goal} variant="contained" onClick={() => applyParameters(e.candidateParams)} startIcon={<CheckIcon />} disabled={!e.candidateParams}
+                        <Button key={e.label} variant="contained" onClick={() => applyParameters(e.candidateParams)} startIcon={<CheckIcon />} disabled={!e.candidateParams}
                                 sx={{ ...btnSx, flex: { xs: "1 1 100%", md: "none" }, bgcolor: C.ok, color: "#fff", boxShadow: "none", "&:hover": { bgcolor: "#249e63" } }}>
-                            Apply {e.goal}
+                            Apply {e.label}
                         </Button>
                     )) : hasResult && (
                         <Button variant="contained" onClick={() => applyParameters()} startIcon={<CheckIcon />} disabled={!bestLog?.candidateParams}
