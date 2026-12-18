@@ -539,15 +539,7 @@ const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, best
                             <Box component="span" sx={{ color: C.text, fontSize: FS.lg, fontWeight: 800, lineHeight: 1.2 }}>#{bestStepNumber}</Box>
                         </Box>
                     )}
-                    {/* Свёрнутый вид: главные метрики в строку */}
-                    {/* Составная задача: лучшее по каждой цели в строку */}
-                    {!open && extremes && extremes.map((e) => (
-                        <Box key={e.label} component="span" sx={{ ...NUM, fontSize: FS.sm, ml: 1, whiteSpace: "nowrap" }}>
-                            <Box component="span" sx={{ color: goalMeta(e.label, task?.goals)?.color, fontWeight: 700 }}>{goalMeta(e.label, task?.goals)?.arrow} {e.label} </Box>
-                            <Box component="span" sx={{ color: C.text, fontWeight: 700 }}>{Number.isFinite(e.value) ? formatMetricValue(e.value, task?.metricsInfo?.[e.metric]?.resolution) : "—"}</Box>
-                            {e.step != null && <Box component="span" sx={{ color: C.textMute }}> #{e.step}</Box>}
-                        </Box>
-                    ))}
+                    {/* Свёрнутый вид: главные метрики в строку (несколько целей — таблицей под заголовком) */}
                     {!open && !extremes && summary && columns.map((col) => {
                         const v = values[col.name];
                         if (!v) return null;
@@ -565,6 +557,31 @@ const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, best
                 </Box>
             }
         >
+            {/* Несколько целей, свёрнуто: строка на цель — цель, достигнутое значение, параметры, шаг */}
+            {!open && extremes && (
+                <Box sx={{ px: 1.25, py: 0.5, display: "grid", gridTemplateColumns: "auto auto minmax(0, 1fr) auto", columnGap: 1.5, rowGap: "1px", alignItems: "baseline" }}>
+                    {extremes.map((e) => {
+                        const meta = goalMeta(e.label, task?.goals);
+                        const info = task?.metricsInfo?.[e.metric] || {};
+                        return (
+                            <React.Fragment key={e.label}>
+                                <Typography sx={{ ...NUM, color: meta?.color, fontSize: FS.sm, fontWeight: 700, whiteSpace: "nowrap" }}>{meta?.arrow} {e.label}</Typography>
+                                <Typography sx={{ ...NUM, color: C.text, fontSize: FS.sm, fontWeight: 700, textAlign: "right", whiteSpace: "nowrap" }}>
+                                    {Number.isFinite(e.value) ? formatMetricValue(e.value, info.resolution) : "—"}
+                                    {info.unit && <Box component="span" sx={{ color: C.textMute, fontWeight: 400 }}>{NBSP}{info.unit}</Box>}
+                                </Typography>
+                                <Typography sx={{ ...NUM, color: C.textDim, fontSize: FS.sm, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                    {Object.entries(e.candidateParams || {}).map(([k, v]) => {
+                                        const cfg = task?.parameters?.[k];
+                                        return `${cfg?.label || k} ${formatParamValue(k, v, task?.parameters)}${cfg?.unit ? NBSP + cfg.unit : ""}`;
+                                    }).join(", ")}
+                                </Typography>
+                                <Typography sx={{ ...NUM, color: C.textMute, fontSize: FS.xs, whiteSpace: "nowrap" }}>{e.step != null ? `#${e.step}` : ""}</Typography>
+                            </React.Fragment>
+                        );
+                    })}
+                </Box>
+            )}
             {open && summary && (
                 <Box sx={{ px: 1.25, py: 1 }}>
                     {extremes ? extremes.map((e, i) => (
