@@ -326,7 +326,7 @@ const PHASE_VIEWS = [
     { key: "pmin", pick: (r) => r.peakSurface?.min },
     { key: "pmax", pick: (r) => r.peakSurface?.max }
 ];
-const PhaseCell = ({ value, phase, selected, onClick, title, tone }) => (
+const PhaseCell = ({ value, selected, onClick, title, tone }) => (
     <ButtonBase
         onClick={onClick}
         title={title}
@@ -341,11 +341,6 @@ const PhaseCell = ({ value, phase, selected, onClick, title, tone }) => (
     >
         {value}
         {tone === "error" && <WarningAmberIcon sx={{ fontSize: "0.9rem", ml: 0.25 }} />}
-        {phase != null && (
-            <Box component="span" sx={{ fontWeight: 400, fontSize: "0.66rem", color: "text.secondary", ml: 0.75 }}>
-                @ {formatTime(phase)}
-            </Box>
-        )}
     </ButtonBase>
 );
 
@@ -371,7 +366,7 @@ const PhaseRangePanel = ({ phaseRange, view, onChange, mean, decompositionC }) =
     const limit = Number(decompositionC);
     const rows = [
         { label: "Heating time", min: t.min, max: t.max, kMin: "tmin", kMax: "tmax", fmt: (v) => formatTime(v), mean: mean?.timeS },
-        p?.min && p?.max && { label: "Peak surface T", min: p.min, max: p.max, kMin: "pmin", kMax: "pmax", fmt: (v) => `${v.toFixed(1)} °C`, mean: mean?.peakC, limit }
+        p?.min && p?.max && { label: "Hot surface T", min: p.min, max: p.max, kMin: "pmin", kMax: "pmax", fmt: (v) => `${v.toFixed(1)} °C`, mean: mean?.peakC, limit }
     ].filter(Boolean);
     const extreme = (row, pt, k) => {
         const over = Number.isFinite(row.limit) && pt.value > row.limit;
@@ -379,7 +374,6 @@ const PhaseRangePanel = ({ phaseRange, view, onChange, mean, decompositionC }) =
             <PhaseCell
                 key={k}
                 value={row.fmt(pt.value)}
-                phase={pt.phase}
                 tone={over ? "error" : undefined}
                 selected={view === k}
                 onClick={() => onChange(view === k ? null : k)}
@@ -396,7 +390,14 @@ const PhaseRangePanel = ({ phaseRange, view, onChange, mean, decompositionC }) =
                 <Box sx={{ display: "flex", alignItems: "center" }}>
                     {meanOk
                         ? <PhaseCell
-                            value={`${formatTime(mean.timeS)}${Number.isFinite(mean.peakC) ? ` · ${mean.peakC.toFixed(1)} °C` : ""}`}
+                            value={<>
+                                <Box component="span" sx={{ fontWeight: 400, fontSize: "0.7rem", color: "text.secondary", mr: 0.5 }}>heating</Box>
+                                {formatTime(mean.timeS)}
+                                {Number.isFinite(mean.peakC) && <>
+                                    <Box component="span" sx={{ fontWeight: 400, fontSize: "0.7rem", color: "text.secondary", ml: 1.25, mr: 0.5 }}>hot surface</Box>
+                                    {mean.peakC.toFixed(1)} °C
+                                </>}
+                            </>}
                             selected={view == null} onClick={() => onChange(null)}
                             title="Main result: heaters at the mean regulator temperature, without oscillation — practically the average over all phases. Heating time · peak surface temperature. Click to show its charts." />
                         : caption("—")}
