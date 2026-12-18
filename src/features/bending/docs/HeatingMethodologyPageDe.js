@@ -180,6 +180,15 @@ const sections = [
                     Oberer und unterer Heizkörper schwanken jeweils eigen; der gemeinsame Phasenversatz der Maschine
                     bestimmt, wann die Platte in den Reglerzyklus gelangt.
                 </Formula>
+                <P>
+                    In der Produktion ist dieser Zeitpunkt zufällig. Deshalb durchläuft das Programm nach der
+                    Hauptrechnung (mit der Phase aus den Maschineneinstellungen) im Hintergrund den ganzen Reglerzyklus:
+                    8 gleichmäßige Punkte über die Periode (gemeinsames Vielfaches der Perioden von oberem und unterem
+                    Heizkörper), danach um den besten Punkt jedes Extremums eine Suche mit dem Goldenen Schnitt bis auf
+                    1 s Phase. Ergebnis ist der Bereich der Heizzeit und der Spitzentemperatur der Oberfläche am Ende
+                    der Heizung von der günstigsten bis zur ungünstigsten Phase. Überschreitet die Oberfläche bei
+                    ungünstiger Phase die Zersetzungstemperatur des Werkstoffs, erscheint eine Warnung.
+                </P>
             </>
         )
     },

@@ -1,9 +1,41 @@
 /* eslint-disable no-restricted-globals */
 import { prepareGeometryData } from "./prepareGeometryData";
 import {simulate2DHeating} from "./heating2DModel";
+import { computePhaseRange } from "./phaseRange";
+
+// Диапазон по фазе регулятора считается после основного расчёта, по шагу с паузами: новое сообщение
+// (новые параметры или отмена) его прерывает — worker не пересоздаётся, кэш сеток сохраняется.
+// phaseToken — номер текущего обхода; устаревший обход ничего не отправляет
+let phaseToken = 0;
+
+const runPhaseRange = async (profile, requestId) => {
+    const token = ++phaseToken;
+    const alive = () => token === phaseToken;
+    try {
+        const range = await computePhaseRange(profile, {
+            shouldStop: () => !alive(),
+            onProgress: (done, total) => {
+                if (alive()) self.postMessage({ type: "PHASE_PROGRESS", requestId, done, total });
+            }
+        });
+        if (alive() && range !== undefined) self.postMessage({ type: "PHASE_RESULT", requestId, range });
+    } catch (error) {
+        if (alive()) self.postMessage({ type: "PHASE_ERROR", requestId, error: error.message });
+    }
+};
 
 self.onmessage = (event) => {
-    const { profile } = event.data;
+    const { type, profile, requestId } = event.data;
+    if (type === "PHASE_CANCEL") {
+        phaseToken++;
+        return;
+    }
+    if (type === "PHASE_RANGE") {
+        runPhaseRange(profile, requestId);
+        return;
+    }
+    // основной расчёт прерывает обход фазы (если он идёт)
+    phaseToken++;
 
     if (!profile?.thickness || !profile?.material || !profile?.machine || !profile.simulation) {
         self.postMessage({ type: "SUCCESS", result2D: null, geometryData: null });

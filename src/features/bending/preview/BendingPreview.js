@@ -317,6 +317,45 @@ const Stat = ({ label, value, unit, note, sub, subTitle, tone, emphasis, hero, s
 );
 
 // Число в подписи под значением: тем же размером и серым, как вся строка, но жирнее
+// Диапазон по фазе регулятора (фоновый обход после расчёта): время нагрева и пиковая температура
+// поверхности в конце нагрева — от лучшей до худшей фазы; пока считается — прогресс
+const PhaseRangeRow = ({ phaseRange }) => {
+    if (!phaseRange || phaseRange.status === "none") return null;
+    const label = <Box component="span" sx={{ color: "text.secondary" }}>PID phase</Box>;
+    if (phaseRange.status === "running") {
+        const pct = phaseRange.total ? Math.min(100, (100 * (phaseRange.done || 0)) / phaseRange.total) : null;
+        return (
+            <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 0.75, mx: 1.5, fontSize: "0.75rem" }}>
+                {label}
+                <Typography component="span" sx={{ fontSize: "0.75rem", color: "text.secondary" }}>range by phase…</Typography>
+                <LinearProgress variant={pct == null ? "indeterminate" : "determinate"} value={pct ?? 0} sx={{ flexGrow: 1, maxWidth: 160, height: 3, borderRadius: 1 }} />
+            </Box>
+        );
+    }
+    if (phaseRange.status === "error") {
+        return <Typography sx={{ mt: 0.75, mx: 1.5, fontSize: "0.75rem", color: "text.secondary" }}>PID phase range: not available ({phaseRange.error})</Typography>;
+    }
+    const r = phaseRange.range;
+    const t = r?.heatingTime, p = r?.peakSurface;
+    if (!t?.min || !t?.max) return null;
+    return (
+        <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 2, rowGap: 0.25, mt: 0.75, mx: 1.5, fontSize: "0.78rem" }}
+             title={`Phase of the regulator cycle when the sheet enters the machine is random in production. Searched over the whole cycle (${Math.round(r.period)} s), ${r.runs} simulations.`}>
+            {label}
+            <span>
+                heating <SubNum>{t.min.value.toFixed(1)}–{t.max.value.toFixed(1)} s</SubNum>
+                <Box component="span" sx={{ color: "text.secondary" }}> (at {t.min.phase} / {t.max.phase} s)</Box>
+            </span>
+            {p?.min && p?.max && (
+                <span>
+                    surface peak <SubNum>{p.min.value.toFixed(1)}–{p.max.value.toFixed(1)} °C</SubNum>
+                    <Box component="span" sx={{ color: "text.secondary" }}> (max: {p.max.side}, at {p.max.phase} s)</Box>
+                </span>
+            )}
+        </Box>
+    );
+};
+
 const SubNum = ({ children }) => (
     <Box component="span" sx={{ fontWeight: 600 }}>{children}</Box>
 );
@@ -521,7 +560,11 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
     }, [profile?.thickness, profile?.material, machine, profile?.simulation]);
 
     const thicknessError = Number(profile?.thickness) > 0 ? null : "Thickness must be greater than 0 mm";
-    const { result2D, isCalculating, progress } = useHeatingSimulation(physicsProfile, thicknessError);
+    const { result2D, isCalculating, progress, phaseRange } = useHeatingSimulation(physicsProfile, thicknessError);
+    // худшая фаза: пиковая температура поверхности выше температуры разложения материала
+    const phasePeakMax = phaseRange?.status === "done" ? phaseRange.range?.peakSurface?.max : null;
+    const decompositionC = profile?.material?.decompositionTemp;
+    const phaseOverheat = phasePeakMax && Number.isFinite(Number(decompositionC)) && phasePeakMax.value > Number(decompositionC) ? phasePeakMax : null;
 
     const themeColors = useMemo(() => extractThemeColors(theme.palette), [theme.palette]);
     const layerColors = useMemo(() => getLayerColors(themeColors), [themeColors]);
@@ -738,7 +781,13 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
                             ].filter(Boolean).join(" · ") || undefined}
                         />
                     </StatPanel>
+                    <PhaseRangeRow phaseRange={phaseRange} />
 
+                    {phaseOverheat && (
+                        <Notice type="warn">
+                            At an unfavourable PID phase ({phaseOverheat.phase} s) the {phaseOverheat.side} surface reaches {phaseOverheat.value.toFixed(1)} °C — above the decomposition temperature {decompositionC} °C.
+                        </Notice>
+                    )}
                     {status?.type && status.type !== "ok" && status.message && (
                         <Notice type={status.type}>{status.message}</Notice>
                     )}
