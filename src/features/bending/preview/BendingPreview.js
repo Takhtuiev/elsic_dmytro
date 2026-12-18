@@ -349,7 +349,8 @@ const PhaseCell = ({ value, selected, onClick, title, tone }) => (
 const PhaseRangePanel = ({ phaseRange, view, onChange, mean, decompositionC }) => {
     if (!phaseRange || phaseRange.status === "none" || phaseRange.status === "error") return null;
     const caption = (text, sx) => <Typography noWrap sx={{ fontSize: "0.7rem", color: "text.secondary", ...sx }}>{text}</Typography>;
-    const frameSx = (theme) => ({ mx: 1.5, mt: 1, px: 1.25, py: 0.75, borderRadius: 1, border: "1px solid", borderColor: theme.palette.divider });
+    // часть панели показателей нагрева: на всю ширину её сетки, отделена линией
+    const frameSx = (theme) => ({ gridColumn: "1 / -1", pt: 1, borderTop: "1px solid", borderColor: theme.palette.divider });
     if (phaseRange.status !== "done") {
         const pct = phaseRange.total ? Math.min(100, (100 * (phaseRange.done || 0)) / phaseRange.total) : 0;
         return (
@@ -866,9 +867,9 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
                                 governingBend && `bend ${governingBend.index + 1}: ${Math.round(180 - governingBend.angle)}°, r ${toolRadius} mm`
                             ].filter(Boolean).join(" · ") || undefined}
                         />
+                        <PhaseRangePanel phaseRange={phaseRange} view={phaseView} onChange={setPhaseView}
+                                         mean={meanResult} decompositionC={decompositionC} />
                     </StatPanel>
-                    <PhaseRangePanel phaseRange={phaseRange} view={phaseView} onChange={setPhaseView}
-                                     mean={meanResult} decompositionC={decompositionC} />
 
                     {phaseOverheat && (
                         <Notice type="warn">
