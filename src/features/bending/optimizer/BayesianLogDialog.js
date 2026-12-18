@@ -382,9 +382,6 @@ const ConvergenceChart = memo(function ConvergenceChart({
                         </g>
                     )}
                     {yLabel && <text x={model.m.l} y={model.m.t - 1} fill={C.textMute} fontSize="9" fontFamily={MONO}>{yLabel}</text>}
-                    {hoveredStep != null && !hover && hoveredStep >= model.sMin && hoveredStep <= model.sMax && (
-                        <line x1={model.x(hoveredStep)} x2={model.x(hoveredStep)} y1={model.m.t} y2={model.m.t + model.plotH} stroke={C.accent} strokeDasharray="3 3" />
-                    )}
                     {model.ticks.map((t, i) => (
                         <g key={i}>
                             <line x1={model.m.l} x2={model.m.l + model.plotW} y1={t.py} y2={t.py} stroke={C.border} strokeDasharray="2 4" />
@@ -412,7 +409,11 @@ const ConvergenceChart = memo(function ConvergenceChart({
                             />
                         );
                     })}
-                    {hover && <line x1={model.x(hover.step)} x2={model.x(hover.step)} y1={model.m.t} y2={model.m.t + model.plotH} stroke={C.borderStrong} />}
+                    {/* точка под курсором или строки журнала под курсором — кольцом */}
+                    {(() => {
+                        const p = hover || (hoveredStep != null ? model.valid.find((q) => q.step === hoveredStep) : null);
+                        return p ? <circle cx={model.x(p.step)} cy={model.y(p.value)} r={6} fill="none" stroke={C.accent} strokeWidth="1.6" /> : null;
+                    })()}
                 </svg>
             )}
             {hover && model && (
