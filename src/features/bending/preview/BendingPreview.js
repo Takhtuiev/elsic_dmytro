@@ -331,12 +331,14 @@ const PhaseCell = ({ value, selected, onClick, title, tone }) => (
         onClick={onClick}
         title={title}
         sx={(theme) => ({
-            justifyContent: "flex-start", px: 1, py: 0.25, borderRadius: 1, minWidth: 0, whiteSpace: "nowrap",
+            justifyContent: "center", px: 1.25, py: 0.375, borderRadius: 1, minWidth: 0, width: "100%", whiteSpace: "nowrap",
             ...NUMERIC_SX, fontSize: "0.82rem", fontWeight: 600, color: tone ? `${tone}.main` : "text.primary",
             border: "1px solid",
-            borderColor: selected ? theme.palette.primary.main : "transparent",
-            bgcolor: selected ? alpha(theme.palette.primary.main, 0.08) : "transparent",
-            "&:hover": { bgcolor: alpha(theme.palette.primary.main, selected ? 0.12 : 0.05) }
+            borderColor: selected ? theme.palette.primary.main : theme.palette.divider,
+            bgcolor: selected ? alpha(theme.palette.primary.main, 0.1) : alpha(theme.palette.text.primary, 0.03),
+            boxShadow: selected ? `inset 0 0 0 1px ${theme.palette.primary.main}` : "none",
+            transition: "background-color 120ms, border-color 120ms",
+            "&:hover": { borderColor: theme.palette.primary.main, bgcolor: alpha(theme.palette.primary.main, selected ? 0.14 : 0.06) }
         })}
     >
         {value}
@@ -381,39 +383,38 @@ const PhaseRangePanel = ({ phaseRange, view, onChange, mean, decompositionC }) =
             />
         );
     };
-    const dash = <Typography component="span" sx={{ fontSize: "0.8rem", color: "text.secondary", mx: 0.25 }}>–</Typography>;
     const meanOk = Number.isFinite(mean?.timeS);
     return (
         <Box sx={frameSx} title={`Phase of the regulator cycle when the sheet enters is random. Searched over the whole cycle (${formatTime(r.period)}), ${r.runs} simulations.`}>
-            <Box sx={{ display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 1.25, rowGap: 0.125, alignItems: "center" }}>
-                {caption("Base: mean heaters", { fontSize: "0.72rem" })}
-                <Box sx={{ display: "flex", alignItems: "center" }}>
+            <Box sx={{ display: "grid", gridTemplateColumns: "auto 8.5rem 1.25rem 8.5rem 1fr", columnGap: 0.5, rowGap: 0.5, alignItems: "center" }}>
+                {caption("Base: mean heaters", { fontSize: "0.72rem", pr: 1 })}
+                <Box sx={{ gridColumn: "2 / span 3" }}>
                     {meanOk
                         ? <PhaseCell
                             value={<>
                                 <Box component="span" sx={{ fontWeight: 400, fontSize: "0.7rem", color: "text.secondary", mr: 0.5 }}>heating</Box>
                                 {formatTime(mean.timeS)}
                                 {Number.isFinite(mean.peakC) && <>
-                                    <Box component="span" sx={{ fontWeight: 400, fontSize: "0.7rem", color: "text.secondary", ml: 1.25, mr: 0.5 }}>hot surface</Box>
+                                    <Box component="span" sx={{ fontWeight: 400, fontSize: "0.7rem", color: "text.secondary", ml: 1.5, mr: 0.5 }}>hot surface</Box>
                                     {mean.peakC.toFixed(1)} °C
                                 </>}
                             </>}
                             selected={view == null} onClick={() => onChange(null)}
-                            title="Main result: heaters at the mean regulator temperature, without oscillation — practically the average over all phases. Heating time · peak surface temperature. Click to show its charts." />
+                            title="Main result: heaters at the mean regulator temperature, without oscillation — practically the average over all phases. Click to show its charts." />
                         : caption("—")}
                 </Box>
+                <span />
                 {rows.map((row) => (
                     <React.Fragment key={row.label}>
-                        {caption(`${row.label} by phase`, { fontSize: "0.72rem" })}
-                        <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap" }}>
-                            {extreme(row, row.min, row.kMin)}
-                            {dash}
-                            {extreme(row, row.max, row.kMax)}
-                        </Box>
+                        {caption(`${row.label} by phase`, { fontSize: "0.72rem", pr: 1 })}
+                        {extreme(row, row.min, row.kMin)}
+                        <Typography sx={{ fontSize: "0.8rem", color: "text.secondary", textAlign: "center" }}>–</Typography>
+                        {extreme(row, row.max, row.kMax)}
+                        <span />
                     </React.Fragment>
                 ))}
             </Box>
-            {caption("Charts show the framed value · click a value to see charts at its phase", { fontSize: "0.66rem", mt: 0.25 })}
+            {caption("Highlighted button — shown in the charts · click another to recalculate the charts", { fontSize: "0.66rem", mt: 0.5 })}
         </Box>
     );
 };
