@@ -51,8 +51,11 @@ const GOAL_STATE_KEYS = [
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => k in obj).map((k) => [k, obj[k]]));
 const omit = (obj, keys) => Object.fromEntries(Object.entries(obj).filter(([k]) => !keys.includes(k)));
 
-async function runSequence(task, baseParams, paramOverrides, settingsOverrides, simulate, onProgress) {
-    const steps = []; // посчитанные шаги: номер, параметры, метрики, сводка
+// resume — состояние прошлого запуска (кнопка «Continue»): общее состояние, состояния целей и шаги.
+// При продолжении первый шаг каждой цели — как обычное «Continue» (перепроверка её оптимума,
+// счётчики сходимости заново), дальше — снова поочерёдно
+async function runSequence(task, baseParams, paramOverrides, settingsOverrides, simulate, onProgress, resume = null) {
+    const steps = resume ? [...resume.steps] : []; // посчитанные шаги: номер, параметры, метрики, сводка
     let current = null; // { goal, index }
     const onStructuredLog = (stepMode, text, snapshot) => {
         if (snapshot.candidateParams && Number.isFinite(snapshot.currentStepVisual) && !snapshot.isFinalReportMarker) {
@@ -69,8 +72,8 @@ async function runSequence(task, baseParams, paramOverrides, settingsOverrides, 
     };
     const subtasks = task.sequence.map((id) => resolveOptimizerTask(id, baseParams, paramOverrides, settingsOverrides));
     const initPoints = subtasks[0].budget.initPoints;
-    const total = initPoints + subtasks.reduce((sum, t) => sum + t.budget.iterations, 0);
-    const goals = subtasks.map((sub, index) => ({ sub, index, state: null, own: 0, done: false, result: null }));
+    const total = (resume ? resume.shared.currentExecutionCount : initPoints) + subtasks.reduce((sum, t) => sum + t.budget.iterations, 0);
+    const goals = subtasks.map((sub, index) => ({ sub, index, state: resume?.goals?.[index]?.state || null, own: 0, done: false, result: null, continueTurn: Boolean(resume) }));
 
     // Состояние цели перед её шагом: общее + своё; лучшая точка — с учётом шагов другой цели
     const stateFor = (g, shared) => {
@@ -86,7 +89,8 @@ async function runSequence(task, baseParams, paramOverrides, settingsOverrides, 
         return {
             ...shared,
             ...own,
-            restoreConvergence: true,
+            // первый шаг цели после «Continue» — как обычное продолжение (перепроверка, счётчики заново)
+            restoreConvergence: !g.continueTurn,
             ...(better ? {
                 gBestMetrics: best.technicalMetrics,
                 gBestPhysical: best.params,
@@ -107,13 +111,14 @@ async function runSequence(task, baseParams, paramOverrides, settingsOverrides, 
             onStructuredLog
         });
         g.result = result;
+        g.continueTurn = false;
         g.state = pick(result.resumeState, GOAL_STATE_KEYS);
         if (result.metrics?.stoppedEarly) g.done = true;
         return omit(result.resumeState, GOAL_STATE_KEYS);
     };
 
-    // стартовые точки — первая цель
-    let shared = await step(goals[0], null, initPoints);
+    // стартовые точки — первая цель (при продолжении они уже есть)
+    let shared = resume ? resume.shared : await step(goals[0], null, initPoints);
     goals[0].done = false;
     while (!stopRequested && goals.some((g) => !g.done)) {
         for (const g of goals) {
@@ -134,7 +139,12 @@ async function runSequence(task, baseParams, paramOverrides, settingsOverrides, 
     });
     const last = goals[goals.length - 1].result || goals[0].result;
     const steps_ = steps.length ? Math.max(...steps.map((st) => st.step)) : 0;
-    return { ...last, metrics: { ...(last?.metrics || {}), searchStepsMade: steps_ }, extremes, resumeState: null };
+    return {
+        ...last,
+        metrics: { ...(last?.metrics || {}), searchStepsMade: steps_ },
+        extremes,
+        resumeState: { composite: { shared, goals: goals.map((g) => ({ state: g.state })), steps } }
+    };
 }
 
 async function run(command, data) {
@@ -180,7 +190,7 @@ async function run(command, data) {
     };
 
     const result = task.sequence
-        ? await runSequence(task, baseParams, paramOverrides, data.options?.settingsOverrides || null, simulate, onProgress)
+        ? await runSequence(task, baseParams, paramOverrides, data.options?.settingsOverrides || null, simulate, onProgress, resumeState?.composite || null)
         : await optimizeForMaxSpeed(baseParams, simulate, {
             task,
             resumeState,

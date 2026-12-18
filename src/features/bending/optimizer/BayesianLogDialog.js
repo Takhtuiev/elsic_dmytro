@@ -1355,7 +1355,7 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
                     <Button variant="text" onClick={onClose} sx={{ ...btnSx, color: C.textDim, mr: { md: "auto" }, order: { xs: 3, md: 0 } }}>
                         {hasResult ? "Discard & close" : "Close"}
                     </Button>
-                    {hasResult && !activeTask.sequence && (
+                    {hasResult && (
                         <Button variant="outlined" onClick={resume} startIcon={<ReplayIcon />}
                                 sx={{ ...btnSx, flex: { xs: 1, md: "none" }, color: C.accent, borderColor: "rgba(76,141,255,0.5)" }}>
                             Continue (+{budget.totalIterations})
