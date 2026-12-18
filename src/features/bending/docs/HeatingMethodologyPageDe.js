@@ -181,14 +181,19 @@ const sections = [
                     bestimmt, wann die Platte in den Reglerzyklus gelangt.
                 </Formula>
                 <P>
-                    In der Produktion ist dieser Zeitpunkt zufällig. Deshalb durchläuft das Programm nach der
-                    Hauptrechnung (mit der Phase aus den Maschineneinstellungen) im Hintergrund den ganzen Reglerzyklus:
+                    In der Produktion ist dieser Zeitpunkt zufällig. Deshalb wird die Hauptrechnung mit der mittleren
+                    Heizkörpertemperatur ohne Schwankungen geführt: Ihr Ergebnis stimmt praktisch mit dem Mittel über
+                    alle Phasen überein (an der Maschine der Linie 1 bei 2–8 mm Dicke innerhalb von 0,5 s Heizzeit und
+                    0,4 K Spitzentemperatur), da die Nichtlinearität der Strahlung bei einer Amplitude von einigen
+                    zehn Grad das Mittel kaum verschiebt. Danach durchläuft das Programm im Hintergrund den ganzen
+                    Reglerzyklus mit Schwankungen:
                     8 gleichmäßige Punkte über die Periode (gemeinsames Vielfaches der Perioden von oberem und unterem
                     Heizkörper), danach um den besten Punkt jedes Extremums eine Suche mit dem Goldenen Schnitt bis auf
                     1 s Phase. Ergebnis ist der Bereich der Heizzeit und der Höchsttemperatur der Oberfläche während
                     der gesamten Heizung (nicht nur an ihrem Ende: bei schwankenden Heizkörpern kann die Oberfläche
                     die verbotene Zone durchlaufen und bis zum Ende wieder abkühlen) von der günstigsten bis zur ungünstigsten Phase. Überschreitet die Oberfläche bei
-                    ungünstiger Phase die Zersetzungstemperatur des Werkstoffs, erscheint eine Warnung.
+                    ungünstiger Phase die Zersetzungstemperatur des Werkstoffs, erscheint eine Warnung. Alle Diagramme
+                    lassen sich für die Phase jedes gefundenen Extremfalls neu berechnen.
                 </P>
             </>
         )

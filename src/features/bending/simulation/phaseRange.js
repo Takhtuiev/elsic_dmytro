@@ -24,6 +24,17 @@ const GOALS = [
     { key: "peakSurface", sign: 1 }, { key: "peakSurface", sign: -1 }
 ];
 
+// Станок с ТЭНами на средней температуре регулятора (без колебаний): результат практически совпадает
+// со средним по всем фазам (нелинейность излучения при амплитуде в десятки градусов почти не сдвигает
+// среднее), но не зависит от фазы, которую на производстве не задать
+export function meanHeaterMachine(machine) {
+    if (!machine?.heaters) return machine;
+    return {
+        ...machine,
+        heaters: machine.heaters.map((h) => (h?.pid ? { ...h, pid: { ...h.pid, amplitudeC: 0 } } : h))
+    };
+}
+
 export function phaseRangeTotal(machine) {
     const period = getPidPhaseRangeSeconds({ machine });
     return SCAN_POINTS + GOALS.length * goldenSteps(2 * period / SCAN_POINTS);

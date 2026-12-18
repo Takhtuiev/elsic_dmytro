@@ -268,6 +268,7 @@ export const buildHeaterDynamicsChart = (
     machineName,
     pidPhaseOffsetSeconds = 0
 ) => {
+    // null — ТЭНы на средней температуре: запись со станка привязана к фазе и не сравнима
     const defaultAxes = {
         // данные нагревателей заканчиваются вместе с нагревом — отметка его конца совпала бы с рамкой
         x: { unit: "s", lines: [], ranges: [] },
@@ -290,7 +291,7 @@ export const buildHeaterDynamicsChart = (
 
     const heaterGraphs = rawData.graphsHeaterRaw.map((g) => ({ ...g, ...styleMap[g.typeKey] }));
 
-    const config = MACHINE_CHARTS[machineName];
+    const config = pidPhaseOffsetSeconds === null ? null : MACHINE_CHARTS[machineName];
     if (!config) {
         return { graphs: heaterGraphs, axes: defaultAxes };
     }

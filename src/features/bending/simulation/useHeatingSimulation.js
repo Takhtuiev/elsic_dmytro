@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { meanHeaterMachine } from "./phaseRange";
 
 // Пауза после последнего изменения перед запуском расчёта: при наборе числа
 // не запускается симуляция на каждую цифру
@@ -9,8 +10,9 @@ const DEBOUNCE_MS = 250;
 // Свободный worker используется снова: код уже скомпилирован, а кэши модели (доли излучения короба,
 // изломы) заполнены — повторный расчёт в 2–3 раза быстрее первого. Если worker ещё считает прежние
 // параметры, он останавливается и создаётся новый (расчёт внутри worker не прерывается иначе)
-// phaseOverride — фаза регулятора (с) только для просмотра результата при ней (кнопки диапазона по фазе):
-// пересчитывается основной расчёт, настройки станка и найденный диапазон не меняются
+// Основной расчёт — при средней температуре ТЭНов (без колебаний регулятора): это среднее по фазам.
+// phaseOverride — фаза регулятора (с) для просмотра результата при ней (кнопки диапазона по фазе):
+// пересчитывается основной расчёт, найденный диапазон не меняется
 export const useHeatingSimulation = (physicsProfile, validationError, phaseOverride = null) => {
     const [result2D, setResult2D] = useState(null);
     const [isCalculating, setIsCalculating] = useState(false);
@@ -46,7 +48,7 @@ export const useHeatingSimulation = (physicsProfile, validationError, phaseOverr
         const rangeKnown = rangeForRef.current === physicsProfile;
         if (!rangeKnown) setPhaseRange(null);
         const runProfile = phaseOverride == null
-            ? physicsProfile
+            ? { ...physicsProfile, machine: meanHeaterMachine(physicsProfile.machine) }
             : { ...physicsProfile, machine: { ...physicsProfile.machine, pidPhaseOffsetSeconds: phaseOverride } };
         let isCancelled = false;
         const requestId = ++requestRef.current;

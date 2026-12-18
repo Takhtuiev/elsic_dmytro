@@ -327,7 +327,7 @@ const PHASE_VIEWS = [
     { key: "pmax", label: "Max peak T", pick: (r) => r.peakSurface?.max }
 ];
 
-const PhaseViewSwitch = ({ range, view, onChange, setPhase }) => {
+const PhaseViewSwitch = ({ range, view, onChange, machinePhase }) => {
     const options = PHASE_VIEWS.map((v) => ({ ...v, point: v.pick(range) })).filter((v) => v.point);
     if (!options.length) return null;
     return (
@@ -336,9 +336,14 @@ const PhaseViewSwitch = ({ range, view, onChange, setPhase }) => {
             <ToggleButtonGroup size="small" exclusive value={view ?? "set"}
                                onChange={(_, v) => v && onChange(v === "set" ? null : v)}
                                sx={{ "& .MuiToggleButton-root": { py: 0.25, px: 1, fontSize: "0.72rem", textTransform: "none", lineHeight: 1.3 } }}>
-                <ToggleButton value="set" title="PID phase from the machine settings">
-                    Machine phase{Number.isFinite(setPhase) ? ` (${formatTime(setPhase)})` : ""}
+                <ToggleButton value="set" title="Heaters at the mean regulator temperature, without oscillation: practically the average over all phases">
+                    Mean
                 </ToggleButton>
+                {Number.isFinite(machinePhase) && (
+                    <ToggleButton value="machine" title="PID phase from the machine settings">
+                        Machine phase · {formatTime(machinePhase)}
+                    </ToggleButton>
+                )}
                 {options.map((v) => (
                     <ToggleButton key={v.key} value={v.key}
                                   title={`Recalculate all charts at PID phase ${formatTime(v.point.phase)}: ${v.key[0] === "t" ? `heating ${formatTime(v.point.value)}` : `peak ${v.point.value.toFixed(1)} °C (${v.point.side})`}`}>
@@ -346,11 +351,7 @@ const PhaseViewSwitch = ({ range, view, onChange, setPhase }) => {
                     </ToggleButton>
                 ))}
             </ToggleButtonGroup>
-            {view && (
-                <Typography component="span" sx={{ fontSize: "0.72rem", color: "warning.main" }}>
-                    view only — the machine setting is not changed
-                </Typography>
-            )}
+
         </Box>
     );
 };
@@ -601,11 +602,14 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
     const [phaseView, setPhaseView] = useState(null);
     useEffect(() => { setPhaseView(null); }, [physicsProfile]);
     const [lastRange, setLastRange] = useState(null);
+    const machinePhaseRaw = profile?.machine?.pidPhaseOffsetSeconds;
+    const machinePhase = machinePhaseRaw !== "" && machinePhaseRaw != null && Number.isFinite(Number(machinePhaseRaw)) ? Number(machinePhaseRaw) : null;
     const viewPoint = phaseView && lastRange ? PHASE_VIEWS.find((v) => v.key === phaseView)?.pick(lastRange) : null;
-    const phaseOverride = viewPoint ? viewPoint.phase : null;
+    // null — средняя температура ТЭНов (основной расчёт)
+    const phaseOverride = phaseView === "machine" && machinePhase != null ? machinePhase : (viewPoint ? viewPoint.phase : null);
     const { result2D, isCalculating, progress, phaseRange } = useHeatingSimulation(physicsProfile, thicknessError, phaseOverride);
     useEffect(() => { setLastRange(phaseRange?.status === "done" ? phaseRange.range : null); }, [phaseRange]);
-    const shownPhase = phaseOverride ?? profile?.machine?.pidPhaseOffsetSeconds;
+    const shownPhase = phaseOverride;
     // худшая фаза: пиковая температура поверхности выше температуры разложения материала
     const phasePeakMax = phaseRange?.status === "done" ? phaseRange.range?.peakSurface?.max : null;
     const decompositionC = profile?.material?.decompositionTemp;
@@ -794,7 +798,10 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
                         <Stat
                             label="Heating time"
                             value={isNum(result2D?.heatingTimeSeconds) ? formatTime(result2D.heatingTimeSeconds) : null}
-                            sub={isNum(heatingDeltaT) ? <>ΔT = <SubNum>{heatingDeltaT.toFixed(1)} °C</SubNum></> : undefined}
+                            sub={<>
+                                {isNum(heatingDeltaT) && <>ΔT = <SubNum>{heatingDeltaT.toFixed(1)} °C</SubNum> · </>}
+                                {phaseOverride == null ? "mean heaters" : `PID phase ${formatTime(phaseOverride)}`}
+                            </>}
                             tone={status?.type === "error" ? "error" : undefined}
                             hero
                         />
@@ -829,7 +836,7 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
                     <PhaseRangeRow phaseRange={phaseRange} />
                     {phaseRange?.status === "done" && phaseRange.range && (
                         <PhaseViewSwitch range={phaseRange.range} view={phaseView} onChange={setPhaseView}
-                                         setPhase={profile?.machine?.pidPhaseOffsetSeconds} />
+                                         machinePhase={machinePhase} />
                     )}
 
                     {phaseOverheat && (
