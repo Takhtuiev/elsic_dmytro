@@ -13,6 +13,7 @@
  * temperatureProfile: координаты по ширине общие; у 'heating' (конец нагрева) и 'pause' (момент гибки)
  * свои координаты по толщине.
  */
+import { formatTime } from "../ui/formatters";
 
 // ===========================================================================
 // 1. КОНСТАНТЫ И ПАРАМЕТРЫ КОНФИГУРАЦИИ
@@ -3745,7 +3746,7 @@ export function simulate2DHeating(args) {
     if (status?.type === "warn" && Number.isFinite(heatingPeak.K) && heatingPeak.K >= decompTempK) {
         status = {
             type: "warn",
-            message: `Degradation! The ${heatingPeak.side} surface reaches ${(heatingPeak.K - 273.15).toFixed(1)} °C at ${heatingPeak.timeS.toFixed(0)} s of heating — above the decomposition temperature ${material.decompositionTemp} °C.`
+            message: `Degradation! The ${heatingPeak.side} surface reaches ${(heatingPeak.K - 273.15).toFixed(1)} °C at ${formatTime(heatingPeak.timeS)} of heating — above the decomposition temperature ${material.decompositionTemp} °C.`
         };
     }
     const accuracyMetrics = buildAccuracyMetrics(cfg.mode, maxLinearResidual, maxPicardConvergenceErrorC, gridErrorResult(), cfgGiven.errorTargetK);

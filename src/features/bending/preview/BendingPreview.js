@@ -340,16 +340,16 @@ const PhaseRangeRow = ({ phaseRange }) => {
     if (!t?.min || !t?.max) return null;
     return (
         <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 2, rowGap: 0.25, mt: 0.75, mx: 1.5, fontSize: "0.78rem" }}
-             title={`Phase of the regulator cycle when the sheet enters the machine is random in production. Searched over the whole cycle (${Math.round(r.period)} s), ${r.runs} simulations.`}>
+             title={`Phase of the regulator cycle when the sheet enters the machine is random in production. Searched over the whole cycle (${formatTime(r.period)}), ${r.runs} simulations.`}>
             {label}
             <span>
-                heating <SubNum>{t.min.value.toFixed(1)}–{t.max.value.toFixed(1)} s</SubNum>
-                <Box component="span" sx={{ color: "text.secondary" }}> (at {t.min.phase} / {t.max.phase} s)</Box>
+                heating <SubNum>{formatTime(t.min.value)} – {formatTime(t.max.value)}</SubNum>
+                <Box component="span" sx={{ color: "text.secondary" }}> (at phase {formatTime(t.min.phase)} / {formatTime(t.max.phase)})</Box>
             </span>
             {p?.min && p?.max && (
                 <span>
                     peak during heating <SubNum>{p.min.value.toFixed(1)}–{p.max.value.toFixed(1)} °C</SubNum>
-                    <Box component="span" sx={{ color: "text.secondary" }}> (max: {p.max.side}, at {p.max.phase} s)</Box>
+                    <Box component="span" sx={{ color: "text.secondary" }}> (max: {p.max.side}, at phase {formatTime(p.max.phase)})</Box>
                 </span>
             )}
         </Box>
@@ -785,7 +785,7 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
 
                     {phaseOverheat && (
                         <Notice type="warn">
-                            At an unfavourable PID phase ({phaseOverheat.phase} s) the {phaseOverheat.side} surface reaches {phaseOverheat.value.toFixed(1)} °C{Number.isFinite(phaseOverheat.time) ? ` at ${phaseOverheat.time.toFixed(0)} s of heating` : ""} — above the decomposition temperature {decompositionC} °C.
+                            At an unfavourable PID phase ({formatTime(phaseOverheat.phase)}) the {phaseOverheat.side} surface reaches {phaseOverheat.value.toFixed(1)} °C{Number.isFinite(phaseOverheat.time) ? ` at ${formatTime(phaseOverheat.time)} of heating` : ""} — above the decomposition temperature {decompositionC} °C.
                         </Notice>
                     )}
                     {status?.type && status.type !== "ok" && status.message && (
