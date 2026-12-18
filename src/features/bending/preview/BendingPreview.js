@@ -387,22 +387,28 @@ const PhaseRangePanel = ({ phaseRange, view, onChange, mean, decompositionC }) =
             />
         );
     };
+    const dash = <Typography component="span" sx={{ fontSize: "0.8rem", color: "text.secondary", mx: 0.25 }}>–</Typography>;
+    const meanOk = Number.isFinite(mean?.timeS);
     return (
         <Box sx={frameSx} title={`Phase of the regulator cycle when the sheet enters is random. Searched over the whole cycle (${formatTime(r.period)}), ${r.runs} simulations.`}>
-            <Box sx={{ display: "grid", gridTemplateColumns: "auto repeat(3, minmax(0, 1fr))", columnGap: 0.5, rowGap: 0.125, alignItems: "center" }}>
-                {caption("PID phase", { fontSize: "0.72rem", pr: 1.25 })}
-                {caption("min", { px: 1 })}
-                {caption("mean", { px: 1 })}
-                {caption("max", { px: 1 })}
+            <Box sx={{ display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 1.25, rowGap: 0.125, alignItems: "center" }}>
+                {caption("Base: mean heaters", { fontSize: "0.72rem" })}
+                <Box sx={{ display: "flex", alignItems: "center" }}>
+                    {meanOk
+                        ? <PhaseCell
+                            value={`${formatTime(mean.timeS)}${Number.isFinite(mean.peakC) ? ` · ${mean.peakC.toFixed(1)} °C` : ""}`}
+                            selected={view == null} onClick={() => onChange(null)}
+                            title="Main result: heaters at the mean regulator temperature, without oscillation — practically the average over all phases. Heating time · peak surface temperature. Click to show its charts." />
+                        : caption("—")}
+                </Box>
                 {rows.map((row) => (
                     <React.Fragment key={row.label}>
-                        {caption(row.label, { fontSize: "0.72rem", pr: 1.25 })}
-                        {extreme(row, row.min, row.kMin)}
-                        {Number.isFinite(row.mean)
-                            ? <PhaseCell value={row.fmt(row.mean)} selected={view == null} onClick={() => onChange(null)}
-                                         title="Heaters at the mean regulator temperature, without oscillation (main result): practically the average over all phases. Click to show its charts." />
-                            : <span />}
-                        {extreme(row, row.max, row.kMax)}
+                        {caption(`${row.label} by phase`, { fontSize: "0.72rem" })}
+                        <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap" }}>
+                            {extreme(row, row.min, row.kMin)}
+                            {dash}
+                            {extreme(row, row.max, row.kMax)}
+                        </Box>
                     </React.Fragment>
                 ))}
             </Box>
