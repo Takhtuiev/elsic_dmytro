@@ -401,7 +401,17 @@ const ParamChart = memo(function ParamChart({ points, xMin, xMax, xLabel, xUnit,
                     px: 0.75, py: 0.25, bgcolor: C.raised, border: `1px solid ${C.borderStrong}`, borderRadius: "4px",
                     pointerEvents: "none", ...NUM, fontSize: FS.xs, color: C.text, whiteSpace: "nowrap"
                 }}>
-                    #{hover.step} · {xLabel} {fmtX(hover.x)} → {yName ? `${yName} ` : ""}{formatMetricValue(hover.y, resolution)}{yUnit ? `${NBSP}${yUnit}` : ""}
+                    #{hover.step}
+                    {(hover.metrics && hover.metrics.length > 0
+                        ? hover.metrics
+                        : [{ label: yName, value: hover.y, unit: yUnit, resolution }]
+                    ).map((mt) => (
+                        <React.Fragment key={mt.label || "y"}>
+                            {" · "}{mt.label ? `${mt.label} ` : ""}
+                            <Box component="span" sx={{ fontWeight: 700 }}>{formatMetricValue(mt.value, mt.resolution)}</Box>
+                            {mt.unit ? `${NBSP}${mt.unit}` : ""}
+                        </React.Fragment>
+                    ))}
                     {!hover.feasible && <Box component="span" sx={{ color: C.warn }}> · infeasible</Box>}
                 </Box>
             )}
@@ -1366,7 +1376,10 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
                         x: Number(l.candidateParams?.[xParamKey]),
                         y: summaryValue(l.evaluationSummary, metric),
                         feasible: (l.evaluationSummary?.constraints || []).every((c) => c.feasible !== false),
-                        color: goalMeta(l.goal, activeTask.goals)?.color || null
+                        color: goalMeta(l.goal, activeTask.goals)?.color || null,
+                        // подсказка: значения метрик задачи (цели и ограничения), не параметр оси
+                        metrics: columns.map((c) => ({ label: c.label, value: summaryValue(l.evaluationSummary, c.name), unit: c.unit, resolution: c.resolution }))
+                            .filter((mt) => Number.isFinite(mt.value))
                     }));
                 const markers = extremes
                     ? extremes.filter((e) => e.metric === metric).map((e) => {
