@@ -708,39 +708,61 @@ const LogRow = memo(function LogRow({ log, expanded, onToggle, task, columns, gr
     );
 });
 
+// Раскрытая строка журнала: три блока рядом — результаты шага (все метрики), параметры, решатель
 function StepDetails({ log, task }) {
     const tm = log.technicalMetrics;
     const it = tm?.iterations;
     const acc = tm?.accuracy;
+    const goal = goalMeta(log.goal, task?.goals);
+    const metricRows = taskMetricColumns(task)
+        .map((col) => ({ ...col, value: summaryValue(log.evaluationSummary, col.name) }))
+        .filter((r) => r.value !== null && r.value !== undefined);
+    const errorParts = acc && Number.isFinite(acc.errorBoundC)
+        ? [["time", acc.timeIntegrationErrorC], ["thickness", acc.spatialGridErrorXC], ["width", acc.spatialGridErrorYC], ["Picard", acc.picardConvergenceErrorC]]
+            .map(([n, v]) => `${n}${NBSP}${Number.isFinite(v) ? Math.abs(v).toFixed(3) : "—"}`).join(" · ")
+        : null;
+    const section = (title, children) => (
+        <Box sx={{ minWidth: 0 }}>
+            <Typography sx={{ ...headTitleSx, color: C.textMute, mb: 0.25 }}>{title}</Typography>
+            {children}
+        </Box>
+    );
     return (
-        <Box sx={{ mx: 1, mb: 0.75, mt: 0.25, px: 1.25, py: 0.75, bgcolor: C.raised, borderLeft: `2px solid ${C.accent}`, borderRadius: "3px" }}>
+        <Box sx={{ mx: 1, mb: 0.75, mt: 0.25, px: 1.25, py: 0.75, bgcolor: C.raised, borderLeft: `2px solid ${goal?.color || C.accent}`, borderRadius: "3px" }}>
             {(log.type === "abort" || log.type === "error") && (
                 <Typography sx={{ color: C.err, fontSize: FS.sm, fontWeight: 600, mb: 0.5 }}>
                     {cleanText(log.message) || "Simulation problem encountered. Candidate discarded."}
                 </Typography>
             )}
-            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, columnGap: 3 }}>
-                <Box>
-                    {Object.entries(log.candidateParams).map(([name, value]) => {
-                        const cfg = task?.parameters?.[name];
-                        return <KV key={name} label={cfg?.label || name} value={`${formatParamValue(name, value, task?.parameters)}${cfg?.unit ? `${NBSP}${cfg.unit}` : ""}`} strong />;
-                    })}
-                </Box>
-                <Box>
-                    {Number.isFinite(tm?.calculationTimeMs) && <KV label="Simulation time" value={`${tm.calculationTimeMs.toFixed(1)}${NBSP}ms`} color={C.textDim} />}
-                    {Number.isFinite(it?.totalTimeSteps) && (
-                        <KV label="Solver steps" value={`${it.totalTimeSteps}${it.rejectedTimeSteps ? ` (${it.rejectedTimeSteps} rejected)` : ""}`} color={it.rejectedTimeSteps ? C.warn : C.textDim} />
-                    )}
-                    {Number.isFinite(it?.totalPicardIterations) && <KV label="Picard iterations" value={it.totalPicardIterations} color={C.textDim} />}
-                    {Number.isFinite(tm?.cpuWorkloadUnits) && <KV label="Load" value={`${formatMetricValue(tm.cpuWorkloadUnits, 1)}${NBSP}ops`} color={C.textDim} />}
-                    {Number.isFinite(acc?.errorBoundC) && (
+            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(auto-fit, minmax(220px, 300px))" }, columnGap: 4, rowGap: 1 }}>
+                {metricRows.length > 0 && section("Results", metricRows.map((r) => {
+                    const isGoalMetric = goal ? r.name === goal.metric : r.isObjective;
+                    return (
                         <KV
-                            label="Error: time / thickness / width / Picard"
-                            value={[acc.timeIntegrationErrorC, acc.spatialGridErrorXC, acc.spatialGridErrorYC, acc.picardConvergenceErrorC].map((v) => (Number.isFinite(v) ? Math.abs(v).toFixed(3) : "—")).join(" / ")}
-                            color={C.textDim}
+                            key={r.name}
+                            label={<>{r.label}{isGoalMetric && goal && <Box component="span" sx={{ color: goal.color, fontWeight: 700, ml: 0.5 }}>{goal.arrow} {goal.label}</Box>}</>}
+                            value={`${formatMetricValue(r.value, r.resolution)}${r.unit ? `${NBSP}${r.unit}` : ""}`}
+                            color={isGoalMetric ? (goal?.color || C.accent) : C.text}
+                            strong={isGoalMetric}
                         />
-                    )}
-                </Box>
+                    );
+                }))}
+                {section("Parameters", Object.entries(log.candidateParams).map(([name, value]) => {
+                    const cfg = task?.parameters?.[name];
+                    return <KV key={name} label={cfg?.label || name} value={`${formatParamValue(name, value, task?.parameters)}${cfg?.unit ? `${NBSP}${cfg.unit}` : ""}`} strong />;
+                }))}
+                {tm && section("Solver", (
+                    <>
+                        {Number.isFinite(tm?.calculationTimeMs) && <KV label="Simulation time" value={`${tm.calculationTimeMs.toFixed(1)}${NBSP}ms`} color={C.textDim} />}
+                        {Number.isFinite(it?.totalTimeSteps) && (
+                            <KV label="Solver steps" value={`${it.totalTimeSteps}${it.rejectedTimeSteps ? ` (${it.rejectedTimeSteps} rejected)` : ""}`} color={it.rejectedTimeSteps ? C.warn : C.textDim} />
+                        )}
+                        {Number.isFinite(it?.totalPicardIterations) && <KV label="Picard iterations" value={it.totalPicardIterations} color={C.textDim} />}
+                        {Number.isFinite(tm?.cpuWorkloadUnits) && <KV label="Load" value={`${formatMetricValue(tm.cpuWorkloadUnits, 1)}${NBSP}ops`} color={C.textDim} />}
+                        {errorParts && <KV label="Error bound" value={`${acc.errorBoundC.toFixed(3)}${NBSP}K`} color={C.textDim} />}
+                        {errorParts && <Typography sx={{ ...NUM, color: C.textMute, fontSize: FS.xs, textAlign: "right" }}>{errorParts}</Typography>}
+                    </>
+                ))}
             </Box>
         </Box>
     );
