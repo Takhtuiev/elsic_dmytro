@@ -31,6 +31,8 @@ const postLog = (stepMode, text, snapshot) => {
             isFinalReportMarker: Boolean(snapshot.isFinalReportMarker),
             // составная задача: результат каждой задачи последовательности
             extremes: snapshot.extremes || null,
+            // составная задача: цель, которую ищет этот шаг ("max" / "min")
+            goal: snapshot.goal || null,
             finalMetricsCache: snapshot.finalMetricsCache || null
         }
     });
@@ -42,23 +44,29 @@ const postLog = (stepMode, text, snapshot) => {
 // и признаки сходимости — заново (они строились вокруг прежней цели)
 async function runSequence(task, baseParams, paramOverrides, settingsOverrides, simulate, onProgress) {
     const steps = []; // посчитанные шаги: номер, параметры, метрики, сводка
+    let current = null; // { goal, index }
     const onStructuredLog = (stepMode, text, snapshot) => {
         if (snapshot.candidateParams && Number.isFinite(snapshot.currentStepVisual) && !snapshot.isFinalReportMarker) {
             steps.push({ step: snapshot.currentStepVisual, status: snapshot.status, params: snapshot.candidateParams, technicalMetrics: snapshot.technicalMetrics, summary: snapshot.evaluationSummary });
         }
-        postLog(stepMode, text, snapshot);
+        postLog(stepMode, text, { ...snapshot, goal: current?.goal });
+    };
+    const feasible = (st) => st.status === "SUCCESS" && Number.isFinite(st.summary?.objective?.value)
+        && (st.summary.constraints || []).every((c) => c.feasible !== false);
+    const bestFor = (goal) => {
+        const sign = goal === "max" ? 1 : -1;
+        return steps.filter(feasible).reduce((a, st) => (!a || sign * st.summary.objective.value > sign * a.summary.objective.value ? st : a), null);
     };
     const subtasks = task.sequence.map((id) => resolveOptimizerTask(id, baseParams, paramOverrides, settingsOverrides));
     const total = subtasks.reduce((sum, t) => sum + t.budget.iterations, 0);
     const extremes = [];
     let state = null, last = null;
-    for (const sub of subtasks) {
+    for (const [index, sub] of subtasks.entries()) {
         if (stopRequested && last) break;
+        current = { goal: sub.goal, index };
         if (state) {
-            const goal = sub.goal, sign = goal === "max" ? 1 : -1;
-            const feasible = (st) => st.status === "SUCCESS" && Number.isFinite(st.summary?.objective?.value)
-                && (st.summary.constraints || []).every((c) => c.feasible !== false);
-            const best = steps.filter(feasible).reduce((a, st) => (!a || sign * st.summary.objective.value > sign * a.summary.objective.value ? st : a), null);
+            const goal = sub.goal;
+            const best = bestFor(goal);
             const none = goal === "max" ? -Infinity : Infinity;
             state = {
                 ...state,
@@ -80,12 +88,20 @@ async function runSequence(task, baseParams, paramOverrides, settingsOverrides, 
             task: sub,
             resumeState: state,
             shouldStop: () => stopRequested,
-            onProgress: (percent, count, _total, snapshot) => onProgress(percent, count, total, snapshot),
+            onProgress: (percent, count, _total, snapshot) => onProgress(percent, count, total, { ...snapshot, goal: sub.goal, goalIndex: index, goalCount: subtasks.length }),
             onStructuredLog
         });
         state = last.resumeState;
         const m = last.metrics || {};
         extremes.push({ goal: sub.goal, label: sub.label, candidateParams: last.optimalLimits, value: m.achievedValue ?? null, step: m.bestStepNumber ?? null });
+    }
+    // Итог каждой цели — лучшая допустимая точка среди всех шагов запуска (следующий поиск может
+    // случайно найти лучшую точку для прежней цели)
+    for (const e of extremes) {
+        const best = bestFor(e.goal), sign = e.goal === "max" ? 1 : -1;
+        if (best && !(Number.isFinite(e.value) && sign * e.value >= sign * best.summary.objective.value)) {
+            Object.assign(e, { candidateParams: best.params, value: best.summary.objective.value, step: best.step });
+        }
     }
     return { ...last, extremes, resumeState: null };
 }
@@ -125,7 +141,10 @@ async function run(command, data) {
             totalIterations,
             currentParams: snapshot.candidateParams,
             technicalMetrics: snapshot.technicalMetrics,
-            bestStepNumber: snapshot.bestStepNumber
+            bestStepNumber: snapshot.bestStepNumber,
+            goal: snapshot.goal || null,
+            goalIndex: snapshot.goalIndex ?? null,
+            goalCount: snapshot.goalCount ?? null
         });
     };
 
