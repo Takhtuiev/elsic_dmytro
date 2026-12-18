@@ -414,7 +414,6 @@ const PhaseRangePanel = ({ phaseRange, view, onChange, mean, decompositionC }) =
                     </React.Fragment>
                 ))}
             </Box>
-            {caption("Highlighted button — shown in the charts · click another to recalculate the charts", { fontSize: "0.66rem", mt: 0.5 })}
         </Box>
     );
 };
