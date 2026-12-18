@@ -3431,6 +3431,10 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
     let infeasibleRefViolation = conv.infeasibleRefViolation ?? fallbackViolation;
     // остановка по сходимости или по недопустимости (а не по бюджету)
     let stoppedEarly = null;
+    // Ожидаемое улучшение лучшего кандидата последнего шага в разрешениях цели (EI в единицах метрики,
+    // делённое на её различимое улучшение): «сколько различимых улучшений обещает следующий шаг».
+    // Сравнимо между целями с разными метриками — по нему поиск нескольких целей решает, чей шаг
+    let expectedGain = null;
     const infeasiblePatience = 8 + 2 * numParams;
     // Остановка по сходимости: регион-лидер сжался до одной ячейки и не улучшается,
     // а модель нигде (включая глобальные кандидаты) не видит заметного улучшения
@@ -4170,6 +4174,9 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         }
         // Максимум латентного EI по пулу — для критериев сходимости
         const bestPoolAcquisition = scored.reduce((m, e) => Math.max(m, e.latentAcquisition), -Infinity);
+        expectedGain = Number.isFinite(bestPoolAcquisition) && objectiveTolerance > 0
+            ? bestPoolAcquisition * refObjScale / objectiveTolerance
+            : null;
 
         if (!hasFeasibleResult && numConstraints > 0) {
             const violationImproved =
@@ -4458,6 +4465,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         },
         diagnosticLogText: diag.getText(),
         resumeState: {
+            expectedGain,
             convergence: { consecutiveMatrixFailures, stepsWithoutGlobalImprovement, lowEIConsecutiveCount, infeasibleStallCount, infeasibleRefViolation },
             diagnosticLines: diag.getLines(),
             goalDirection,

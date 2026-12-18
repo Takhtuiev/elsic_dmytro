@@ -39,10 +39,10 @@ const postLog = (stepMode, text, snapshot) => {
 };
 
 // Задача с несколькими целями (task.goals): параметры одни, у каждой цели своя метрика и направление.
-// У каждой цели свой байесовский поиск (своя модель по своей метрике); цели делают шаги по очереди.
+// У каждой цели свой байесовский поиск (своя модель по своей метрике); шаг получает цель, обещающая больше различимых улучшений.
 // Расчёты общие: каждый расчёт оценивается по всем метрикам, а точку, посчитанную одной целью,
-// остальные получают готовой (replay — регистрируется как наблюдение без нового расчёта). Сошедшаяся
-// цель выбывает. Стартовые точки — общие, их считает первая цель
+// остальные получают готовой (replay — регистрируется как наблюдение без нового расчёта). Чей шаг —
+// по ожидаемому улучшению целей; сошедшаяся цель выбывает. Стартовые точки — общие, их считает первая цель
 // resume — состояние прошлого запуска («Continue»): первый шаг каждой цели — как обычное продолжение
 async function runGoals(task, baseParams, simulate, onProgress, resume = null) {
     const names = Object.keys(task.parameters);
@@ -155,13 +155,15 @@ async function runGoals(task, baseParams, simulate, onProgress, resume = null) {
         await step(goals[0], task.budget.initPoints);
         goals[0].done = false;
     }
+    // Следующий шаг — цели, которая обещает больше различимых улучшений (ожидаемое улучшение её лучшего
+    // кандидата на её прошлом шаге, в разрешениях её метрики). Цель без оценки (ещё не делала своего
+    // шага) — первой; при равенстве — у которой меньше своих шагов
+    const priority = (g) => (Number.isFinite(g.state?.expectedGain) ? g.state.expectedGain : Infinity);
     while (!stopRequested && goals.some((g) => !g.done)) {
-        for (const g of goals) {
-            if (g.done || stopRequested) continue;
-            await step(g, 1);
-            g.own++;
-            if (g.own >= g.sub.budget.iterations) g.done = true;
-        }
+        const g = goals.filter((x) => !x.done).reduce((a, x) => (priority(x) > priority(a) || (priority(x) === priority(a) && x.own < a.own) ? x : a));
+        await step(g, 1);
+        g.own++;
+        if (g.own >= g.sub.budget.iterations) g.done = true;
     }
 
     // Итог каждой цели — лучший допустимый расчёт запуска по её метрике
