@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Box, IconButton, LinearProgress, ToggleButton, ToggleButtonGroup, Typography, useTheme } from "@mui/material";
+import { Box, ButtonBase, IconButton, LinearProgress, Typography, useTheme } from "@mui/material";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import { alpha } from "@mui/material/styles";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
@@ -316,78 +316,112 @@ const Stat = ({ label, value, unit, note, sub, subTitle, tone, emphasis, hero, s
     </Box>
 );
 
-// Число в подписи под значением: тем же размером и серым, как вся строка, но жирнее
-// Диапазон по фазе регулятора (фоновый обход после расчёта): время нагрева и пиковая температура
-// поверхности в конце нагрева — от лучшей до худшей фазы; пока считается — прогресс
-// Варианты просмотра: при фазе из настроек станка и при фазах экстремумов (пересчёт всех графиков)
+// Крайние случаи по фазе регулятора: строка — величина, столбцы — min / max. Каждое значение — кнопка:
+// все графики пересчитываются при фазе этого случая; «Mean» — основной расчёт (средняя температура ТЭНов)
 const PHASE_VIEWS = [
-    { key: "tmin", label: "Min time", pick: (r) => r.heatingTime?.min },
-    { key: "tmax", label: "Max time", pick: (r) => r.heatingTime?.max },
-    { key: "pmin", label: "Min peak T", pick: (r) => r.peakSurface?.min },
-    { key: "pmax", label: "Max peak T", pick: (r) => r.peakSurface?.max }
+    { key: "tmin", pick: (r) => r.heatingTime?.min },
+    { key: "tmax", pick: (r) => r.heatingTime?.max },
+    { key: "pmin", pick: (r) => r.peakSurface?.min },
+    { key: "pmax", pick: (r) => r.peakSurface?.max }
 ];
 
-const PhaseViewSwitch = ({ range, view, onChange }) => {
-    const options = PHASE_VIEWS.map((v) => ({ ...v, point: v.pick(range) })).filter((v) => v.point);
-    if (!options.length) return null;
-    return (
-        <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, mt: 0.75, mx: 1.5 }}>
-            <Typography component="span" sx={{ fontSize: "0.75rem", color: "text.secondary" }}>Charts at</Typography>
-            <ToggleButtonGroup size="small" exclusive value={view ?? "set"}
-                               onChange={(_, v) => v && onChange(v === "set" ? null : v)}
-                               sx={{ "& .MuiToggleButton-root": { py: 0.25, px: 1, fontSize: "0.72rem", textTransform: "none", lineHeight: 1.3 } }}>
-                <ToggleButton value="set" title="Heaters at the mean regulator temperature, without oscillation: practically the average over all phases">
-                    Mean
-                </ToggleButton>
-                {options.map((v) => (
-                    <ToggleButton key={v.key} value={v.key}
-                                  title={`Recalculate all charts at PID phase ${formatTime(v.point.phase)}: ${v.key[0] === "t" ? `heating ${formatTime(v.point.value)}` : `peak ${v.point.value.toFixed(1)} °C (${v.point.side})`}`}>
-                        {v.label} · {formatTime(v.point.phase)}
-                    </ToggleButton>
-                ))}
-            </ToggleButtonGroup>
+const PHASE_ROWS = [
+    { label: "Heating time", keys: ["tmin", "tmax"], format: (p) => formatTime(p.value) },
+    { label: "Peak surface T", keys: ["pmin", "pmax"], format: (p) => `${p.value.toFixed(1)} °C`, side: true }
+];
 
+const PhaseCell = ({ point, selected, onClick, format, side }) => (
+    <ButtonBase
+        onClick={onClick}
+        title="Recalculate all charts at this PID phase"
+        sx={(theme) => ({
+            display: "flex", flexDirection: "column", alignItems: "flex-start", justifyContent: "center",
+            px: 1, py: 0.5, borderRadius: 1, minWidth: 0,
+            border: "1px solid",
+            borderColor: selected ? theme.palette.primary.main : "transparent",
+            bgcolor: selected ? alpha(theme.palette.primary.main, 0.08) : "transparent",
+            "&:hover": { bgcolor: alpha(theme.palette.primary.main, selected ? 0.12 : 0.05) }
+        })}
+    >
+        <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.85rem", fontWeight: 600, lineHeight: 1.3 }}>
+            {format(point)}
+        </Typography>
+        <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.68rem", color: "text.secondary", lineHeight: 1.3 }}>
+            phase {formatTime(point.phase)}{side && point.side ? ` · ${point.side}` : ""}
+        </Typography>
+    </ButtonBase>
+);
+
+const PhaseRangePanel = ({ phaseRange, view, onChange }) => {
+    if (!phaseRange || phaseRange.status === "none") return null;
+    const title = (
+        <Typography sx={{ fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.4 }}>
+            Range by PID phase
+        </Typography>
+    );
+    const frame = (children, hint) => (
+        <Box title={hint} sx={(theme) => ({ mx: 1.5, mt: 1, px: 1.25, py: 1, borderRadius: 1, border: "1px solid", borderColor: theme.palette.divider })}>
+            {children}
         </Box>
     );
-};
-
-const PhaseRangeRow = ({ phaseRange }) => {
-    if (!phaseRange || phaseRange.status === "none") return null;
-    const label = <Box component="span" sx={{ color: "text.secondary" }}>PID phase</Box>;
     if (phaseRange.status === "running") {
         const pct = phaseRange.total ? Math.min(100, (100 * (phaseRange.done || 0)) / phaseRange.total) : null;
-        return (
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 0.75, mx: 1.5, fontSize: "0.75rem" }}>
-                {label}
-                <Typography component="span" sx={{ fontSize: "0.75rem", color: "text.secondary" }}>range by phase…</Typography>
-                <LinearProgress variant={pct == null ? "indeterminate" : "determinate"} value={pct ?? 0} sx={{ flexGrow: 1, maxWidth: 160, height: 3, borderRadius: 1 }} />
+        return frame(
+            <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+                {title}
+                <LinearProgress variant={pct == null ? "indeterminate" : "determinate"} value={pct ?? 0}
+                                sx={{ flexGrow: 1, maxWidth: 200, height: 3, borderRadius: 1 }} />
             </Box>
         );
     }
     if (phaseRange.status === "error") {
-        return <Typography sx={{ mt: 0.75, mx: 1.5, fontSize: "0.75rem", color: "text.secondary" }}>PID phase range: not available ({phaseRange.error})</Typography>;
+        return frame(<>{title}<Typography sx={{ fontSize: "0.75rem", color: "text.secondary" }}>not available ({phaseRange.error})</Typography></>);
     }
     const r = phaseRange.range;
-    const t = r?.heatingTime, p = r?.peakSurface;
-    if (!t?.min || !t?.max) return null;
-    return (
-        <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 2, rowGap: 0.25, mt: 0.75, mx: 1.5, fontSize: "0.78rem" }}
-             title={`Phase of the regulator cycle when the sheet enters the machine is random in production. Searched over the whole cycle (${formatTime(r.period)}), ${r.runs} simulations.`}>
-            {label}
-            <span>
-                heating <SubNum>{formatTime(t.min.value)} – {formatTime(t.max.value)}</SubNum>
-                <Box component="span" sx={{ color: "text.secondary" }}> (at phase {formatTime(t.min.phase)} / {formatTime(t.max.phase)})</Box>
-            </span>
-            {p?.min && p?.max && (
-                <span>
-                    peak during heating <SubNum>{p.min.value.toFixed(1)}–{p.max.value.toFixed(1)} °C</SubNum>
-                    <Box component="span" sx={{ color: "text.secondary" }}> (max: {p.max.side}, at phase {formatTime(p.max.phase)})</Box>
-                </span>
-            )}
-        </Box>
+    if (!r?.heatingTime?.min || !r?.heatingTime?.max) return null;
+    const points = Object.fromEntries(PHASE_VIEWS.map((v) => [v.key, v.pick(r)]));
+    const head = (text) => (
+        <Typography sx={{ fontSize: "0.68rem", color: "text.secondary", px: 1 }}>{text}</Typography>
+    );
+    return frame(
+        <>
+            <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, mb: 0.5 }}>
+                {title}
+                <ButtonBase
+                    onClick={() => onChange(null)}
+                    title="Heaters at the mean regulator temperature, without oscillation: practically the average over all phases"
+                    sx={(theme) => ({
+                        px: 1, py: 0.25, borderRadius: 1, fontSize: "0.72rem", border: "1px solid",
+                        borderColor: view == null ? theme.palette.primary.main : theme.palette.divider,
+                        bgcolor: view == null ? alpha(theme.palette.primary.main, 0.08) : "transparent",
+                        color: view == null ? "primary.main" : "text.secondary"
+                    })}
+                >
+                    Charts: mean heaters
+                </ButtonBase>
+            </Box>
+            <Box sx={{ display: "grid", gridTemplateColumns: "auto minmax(0, 1fr) minmax(0, 1fr)", columnGap: 1, rowGap: 0.25, alignItems: "center" }}>
+                <span />
+                {head("min")}
+                {head("max")}
+                {PHASE_ROWS.map((row) => (
+                    <React.Fragment key={row.label}>
+                        <Typography noWrap sx={{ fontSize: "0.75rem", color: "text.secondary", pr: 1 }}>{row.label}</Typography>
+                        {row.keys.map((k) => (points[k]
+                            ? <PhaseCell key={k} point={points[k]} format={row.format} side={row.side}
+                                         selected={view === k} onClick={() => onChange(view === k ? null : k)} />
+                            : <span key={k}>—</span>))}
+                    </React.Fragment>
+                ))}
+            </Box>
+            <Typography sx={{ fontSize: "0.66rem", color: "text.secondary", mt: 0.5 }}>
+                Click a value to recalculate all charts at its phase · whole cycle {formatTime(r.period)}, {r.runs} simulations
+            </Typography>
+        </>
     );
 };
 
+// Число в подписи под значением: тем же размером и серым, как вся строка, но жирнее
 const SubNum = ({ children }) => (
     <Box component="span" sx={{ fontWeight: 600 }}>{children}</Box>
 );
@@ -826,10 +860,7 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
                             ].filter(Boolean).join(" · ") || undefined}
                         />
                     </StatPanel>
-                    <PhaseRangeRow phaseRange={phaseRange} />
-                    {phaseRange?.status === "done" && phaseRange.range && (
-                        <PhaseViewSwitch range={phaseRange.range} view={phaseView} onChange={setPhaseView} />
-                    )}
+                    <PhaseRangePanel phaseRange={phaseRange} view={phaseView} onChange={setPhaseView} />
 
                     {phaseOverheat && (
                         <Notice type="warn">
