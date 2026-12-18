@@ -298,7 +298,7 @@ function KV({ label, value, color = C.text, strong = false }) {
 // connect — соединять точки линией (только при одном параметре: при нескольких точки — проекция,
 // одно значение параметра встречается с разными значениями других). Широкий диапазон параметра —
 // логарифмическая ось; limits — предел метрики (горизонтальная линия)
-const ParamChart = memo(function ParamChart({ points, xMin, xMax, xLabel, xUnit, yLabel, resolution, markers, height, hoveredStep, onHoverStep, onClickStep, connect = true, limits = null }) {
+const ParamChart = memo(function ParamChart({ points, xMin, xMax, xLabel, xUnit, yLabel, yName = null, yUnit = null, resolution, markers, height, hoveredStep, onHoverStep, onClickStep, connect = true, limits = null }) {
     const [ref, width] = useElementWidth();
     const [hover, setHover] = useState(null);
 
@@ -397,11 +397,12 @@ const ParamChart = memo(function ParamChart({ points, xMin, xMax, xLabel, xUnit,
             )}
             {hover && model && (
                 <Box sx={{
-                    position: "absolute", top: 2, left: Math.min(Math.max(model.m.l, model.x(hover.x) + 8), Math.max(model.m.l, width - 190)),
+                    position: "absolute", top: 2, left: Math.min(Math.max(model.m.l, model.x(hover.x) + 8), Math.max(model.m.l, width - 300)),
                     px: 0.75, py: 0.25, bgcolor: C.raised, border: `1px solid ${C.borderStrong}`, borderRadius: "4px",
                     pointerEvents: "none", ...NUM, fontSize: FS.xs, color: C.text, whiteSpace: "nowrap"
                 }}>
-                    #{hover.step} · {fmtX(hover.x)} → {formatMetricValue(hover.y, resolution)}
+                    #{hover.step} · {xLabel} {fmtX(hover.x)} → {yName ? `${yName} ` : ""}{formatMetricValue(hover.y, resolution)}{yUnit ? `${NBSP}${yUnit}` : ""}
+                    {!hover.feasible && <Box component="span" sx={{ color: C.warn }}> · infeasible</Box>}
                 </Box>
             )}
         </Box>
@@ -1385,6 +1386,8 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
                             xLabel={xCfg?.label || xParamKey}
                             xUnit={xCfg?.unit}
                             yLabel={`${info.label || metric}${info.unit ? `, ${info.unit}` : ""}`}
+                            yName={info.label || metric}
+                            yUnit={info.unit}
                             resolution={info.resolution}
                             markers={markers}
                             connect={paramKeys.length === 1}
