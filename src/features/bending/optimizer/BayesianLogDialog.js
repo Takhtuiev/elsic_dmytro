@@ -846,8 +846,12 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
     const budget = useMemo(() => getAdaptiveOptimizerBudget(activeTask), [activeTask]);
     const columns = useMemo(() => taskMetricColumns(activeTask), [activeTask]);
     const objectiveInfo = columns.find((c) => c.isObjective) || metricInfo(activeTask, activeTask.spec?.objective?.name);
-    // параметры задачи — по графику «результат от параметра» на каждый
-    const paramKeys = Object.keys(activeTask.parameters || {});
+    // параметры задачи; ось X графика — выбранный параметр (при нескольких — переключатель)
+    const paramKeys = useMemo(() => Object.keys(activeTask.parameters || {}), [activeTask]);
+    const [xParamKey, setXParamKey] = useState(paramKeys[0] || null);
+    useEffect(() => {
+        if (!paramKeys.includes(xParamKey)) setXParamKey(paramKeys[0] || null);
+    }, [paramKeys, xParamKey]);
     // Составная задача: цели подряд ("max", "min") — по задачам последовательности
     const goals = useMemo(() => (Array.isArray(activeTask.goals)
         ? activeTask.goals.map((g, i) => ({ ...g, ...goalMeta(g.label, activeTask.goals), index: i }))
@@ -1325,64 +1329,72 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
         />
     );
 
-    // Результат от параметров: строка графиков на метрику, в строке — по графику на параметр.
-    // Метки — найденные экстремумы целей (у задачи с одной целью — лучшая точка); предел метрики — линией
-    const panelMetrics = chartMetrics || columns.map((c) => c.name);
-    const paramPanel = paramKeys.length > 0 && (
+    // Результат от параметра: график на метрику цели (одна цель — один график; ограничения — не отдельным
+    // графиком: недопустимые точки пустые). Ось X — параметр; при нескольких параметрах — переключатель
+    const panelMetrics = chartMetrics || [activeTask.spec?.objective?.name].filter(Boolean);
+    const xCfg = xParamKey ? activeTask.parameters[xParamKey] : null;
+    const paramPanel = xParamKey && panelMetrics.length > 0 && (
         <Panel
-            title={paramKeys.length === 1 ? `Result vs ${activeTask.parameters[paramKeys[0]]?.label || paramKeys[0]}` : "Result vs parameters"}
+            title={`Result vs ${paramKeys.length === 1 ? (xCfg?.label || xParamKey) : "parameter"}`}
             sx={{ flexShrink: 0 }}
-            right={goals && (
-                <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, fontSize: FS.xs, color: C.textDim }}>
-                    {goals.map((g) => <span key={g.label}><Box component="span" sx={{ color: g.color }}>●</Box> {g.label}</span>)}
+            right={
+                <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, flexWrap: "wrap", fontSize: FS.xs }}>
+                    {paramKeys.length > 1 && paramKeys.map((key) => {
+                        const active = key === xParamKey;
+                        return (
+                            <Box key={key} component="button" type="button" onClick={() => setXParamKey(key)}
+                                 sx={{
+                                     font: "inherit", fontSize: FS.xs, cursor: "pointer", px: 0.75, py: "1px", borderRadius: "4px",
+                                     border: `1px solid ${active ? C.accent : C.border}`, bgcolor: active ? C.accentSoft : "transparent",
+                                     color: active ? C.text : C.textDim, fontWeight: active ? 700 : 500
+                                 }}>
+                                {activeTask.parameters[key]?.label || key}
+                            </Box>
+                        );
+                    })}
+                    {goals && goals.map((g) => <Box key={g.label} component="span" sx={{ color: C.textDim, ml: 0.75 }}><Box component="span" sx={{ color: g.color }}>●</Box> {g.label}</Box>)}
                 </Box>
-            )}
+            }
             bodySx={{ px: 0.75, py: 0.75 }}
         >
-            {panelMetrics.map((metric) => {
+            {panelMetrics.map((metric, i) => {
                 const info = activeTask.metricsInfo?.[metric] || {};
+                const pts = stepLogs
+                    .filter((l) => l.type !== "abort" && l.type !== "error")
+                    .map((l) => ({
+                        step: l.currentStepVisual,
+                        x: Number(l.candidateParams?.[xParamKey]),
+                        y: summaryValue(l.evaluationSummary, metric),
+                        feasible: (l.evaluationSummary?.constraints || []).every((c) => c.feasible !== false),
+                        color: goalMeta(l.goal, activeTask.goals)?.color || null
+                    }));
+                const markers = extremes
+                    ? extremes.filter((e) => e.metric === metric).map((e) => {
+                        const meta = goalMeta(e.label, activeTask.goals);
+                        return { x: Number(e.candidateParams?.[xParamKey]), y: e.value, goal: e.goal, label: e.label, arrow: meta?.arrow, color: meta?.color };
+                    })
+                    : (bestStepLog ? [{
+                        x: Number(bestStepLog.candidateParams?.[xParamKey]), y: summaryValue(bestStepLog.evaluationSummary, metric),
+                        goal: activeTask.goal, label: "best", arrow: "★", color: C.ok
+                    }] : []);
                 return (
-                    <Box key={metric} sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", columnGap: 1, "& + &": { mt: 0.75, pt: 0.75, borderTop: `1px solid ${C.border}` } }}>
-                        {paramKeys.map((key) => {
-                            const cfg = activeTask.parameters[key];
-                            const pts = stepLogs
-                                .filter((l) => l.type !== "abort" && l.type !== "error")
-                                .map((l) => ({
-                                    step: l.currentStepVisual,
-                                    x: Number(l.candidateParams?.[key]),
-                                    y: summaryValue(l.evaluationSummary, metric),
-                                    feasible: (l.evaluationSummary?.constraints || []).every((c) => c.feasible !== false),
-                                    color: goalMeta(l.goal, activeTask.goals)?.color || null
-                                }));
-                            const markers = extremes
-                                ? extremes.filter((e) => e.metric === metric).map((e) => {
-                                    const meta = goalMeta(e.label, activeTask.goals);
-                                    return { x: Number(e.candidateParams?.[key]), y: e.value, goal: e.goal, label: e.label, arrow: meta?.arrow, color: meta?.color };
-                                })
-                                : (bestStepLog ? [{
-                                    x: Number(bestStepLog.candidateParams?.[key]), y: summaryValue(bestStepLog.evaluationSummary, metric),
-                                    goal: activeTask.goal, label: "best", arrow: "★", color: C.ok
-                                }] : []);
-                            return (
-                                <ParamChart
-                                    key={key}
-                                    points={pts}
-                                    xMin={cfg?.min}
-                                    xMax={cfg?.max}
-                                    xLabel={cfg?.label || key}
-                                    xUnit={cfg?.unit}
-                                    yLabel={`${info.label || metric}${info.unit ? `, ${info.unit}` : ""}`}
-                                    resolution={info.resolution}
-                                    markers={markers}
-                                    connect={paramKeys.length === 1}
-                                    limits={{ min: info.min, max: info.max }}
-                                    height={isMobile ? 160 : (panelMetrics.length > 1 ? 170 : 210)}
-                                    hoveredStep={hoveredStep}
-                                    onHoverStep={setHoveredStep}
-                                    onClickStep={openStep}
-                                />
-                            );
-                        })}
+                    <Box key={metric} sx={{ mt: i > 0 ? 0.75 : 0, pt: i > 0 ? 0.75 : 0, borderTop: i > 0 ? `1px solid ${C.border}` : "none" }}>
+                        <ParamChart
+                            points={pts}
+                            xMin={xCfg?.min}
+                            xMax={xCfg?.max}
+                            xLabel={xCfg?.label || xParamKey}
+                            xUnit={xCfg?.unit}
+                            yLabel={`${info.label || metric}${info.unit ? `, ${info.unit}` : ""}`}
+                            resolution={info.resolution}
+                            markers={markers}
+                            connect={paramKeys.length === 1}
+                            limits={{ min: info.min, max: info.max }}
+                            height={isMobile ? 170 : (panelMetrics.length > 1 ? 180 : 220)}
+                            hoveredStep={hoveredStep}
+                            onHoverStep={setHoveredStep}
+                            onClickStep={openStep}
+                        />
                     </Box>
                 );
             })}
