@@ -403,36 +403,11 @@ const ConvergenceChart = memo(function ConvergenceChart({ points, goal, goals = 
 // ЛИДЕР
 // ============================================================================
 
-// Составная задача: результат каждой задачи — значение цели, параметры, шаг
-const ExtremesTable = ({ task, extremes }) => {
-    const objective = task?.spec?.objective?.name;
-    const info = task?.metricsInfo?.[objective] || {};
-    return (
-        <Box sx={{ display: "grid", gridTemplateColumns: "auto auto minmax(0, 1fr) auto", columnGap: 1.25, rowGap: 0.5, alignItems: "baseline", mb: 1, pb: 1, borderBottom: `1px solid ${C.border}` }}>
-            {extremes.map((e) => (
-                <React.Fragment key={e.goal}>
-                    <Typography sx={{ color: goalMeta(e.goal)?.color || C.accent, fontSize: FS.sm, fontWeight: 700 }}>{goalMeta(e.goal)?.arrow} {String(e.goal).toUpperCase()}</Typography>
-                    <Typography sx={{ ...NUM, fontSize: FS.lg, fontWeight: 700, color: C.text }}>
-                        {Number.isFinite(e.value) ? formatMetricValue(e.value, info.resolution) : "—"}{info.unit ? `${NBSP}${info.unit}` : ""}
-                    </Typography>
-                    <Typography sx={{ ...NUM, fontSize: FS.sm, color: C.textDim }}>
-                        {Object.entries(e.candidateParams || {}).map(([k, v]) => `${task?.parameters?.[k]?.label || k} ${v}${task?.parameters?.[k]?.unit ? NBSP + task.parameters[k].unit : ""}`).join(", ")}
-                    </Typography>
-                    <Typography sx={{ ...NUM, fontSize: FS.xs, color: C.textMute }}>{e.step != null ? `step #${e.step}` : ""}</Typography>
-                </React.Fragment>
-            ))}
-        </Box>
-    );
-};
-
-const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, bestStepNumber, isFinal, open, onToggle, extremes = null }) {
-    const summary = bestLog?.evaluationSummary || null;
+// Результат одной точки: метрики с пределами, параметры, данные решателя (лидер; у составной задачи — по цели)
+const ResultDetails = ({ task, summary, params, tm, goal, isFinal }) => {
     const columns = taskMetricColumns(task);
     const values = stepMetricValues(summary, task?.spec?.objective?.name);
-    const goalLabel = task?.goal === "max" ? "max" : "min";
-    const allFeasible = (summary?.constraints || []).every((c) => c.feasible !== false);
-
-    const tm = bestStepLog?.technicalMetrics || bestLog?.technicalMetrics;
+    const goalLabel = goal === "max" ? "max" : "min";
     const acc = tm?.accuracy;
     const it = tm?.iterations;
     const shownValues = Object.values(values).map((v) => v.value);
@@ -451,6 +426,76 @@ const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, best
         errorParts && !isShown(acc.errorBoundC) && ["Error bound", acc.errorBoundC.toFixed(3)],
         errorParts && ["Error components", errorParts]
     ].filter(Boolean) : [];
+
+    return (
+        <>
+                    {/* Метрики: подпись | значение | предел | статус */}
+                    {/* Узкий экран: предел — под подписью, чтобы значению хватало ширины */}
+                    <Box sx={{ display: "grid", gridTemplateColumns: { xs: "auto minmax(0, 1fr) 14px", sm: "auto minmax(0, 1fr) auto 14px" }, columnGap: 1.25, rowGap: 0.5, alignItems: "baseline" }}>
+                        {columns.map((col) => {
+                            const v = values[col.name];
+                            if (!v) return null;
+                            const bound = formatBound(v.min ?? task?.metricsInfo?.[col.name]?.min, v.max ?? task?.metricsInfo?.[col.name]?.max, col.resolution);
+                            return (
+                                <React.Fragment key={col.name}>
+                                    <Typography sx={{ color: C.textDim, fontSize: FS.sm, whiteSpace: "nowrap" }}>
+                                        {col.label}
+                                        {col.isObjective && <Box component="span" sx={{ color: C.accent, ml: 0.5, fontSize: FS.xs, fontWeight: 700 }}>{goalLabel.toUpperCase()}</Box>}
+                                        {bound !== "—" && <Box component="span" sx={{ ...NUM, display: { xs: "block", sm: "none" }, color: C.textMute, fontSize: FS.xs }}>{bound}</Box>}
+                                    </Typography>
+                                    <Typography sx={{ ...NUM, textAlign: "right", fontSize: FS.lg, fontWeight: 700, color: v.feasible ? C.text : C.err, overflowWrap: "anywhere" }}>
+                                        {formatMetricValue(v.value, col.resolution)}
+                                        {col.unit && <Box component="span" sx={{ color: C.textMute, fontSize: FS.xs, fontWeight: 500 }}>{NBSP}{col.unit}</Box>}
+                                    </Typography>
+                                    <Typography sx={{ ...NUM, display: { xs: "none", sm: "block" }, color: C.textMute, fontSize: FS.xs, whiteSpace: "nowrap" }}>{bound !== "—" ? bound : ""}</Typography>
+                                    <Typography sx={{ fontSize: FS.sm, fontWeight: 700, color: v.feasible ? C.ok : C.err }}>{bound !== "—" ? (v.feasible ? "✓" : "✗") : ""}</Typography>
+                                </React.Fragment>
+                            );
+                        })}
+                    </Box>
+
+                    {params && (
+                        <Box sx={{ mt: 1, pt: 0.75, borderTop: `1px solid ${C.border}` }}>
+                            <Typography sx={{ ...headTitleSx, color: C.textMute, mb: 0.25 }}>Parameters</Typography>
+                            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "auto minmax(0, 1fr)", sm: "auto minmax(0, 1fr) auto" }, columnGap: 1.25, rowGap: "2px", alignItems: "baseline" }}>
+                                {Object.entries(params).map(([name, value]) => {
+                                    const cfg = task?.parameters?.[name];
+                                    const rangeText = formatParamRange(name, cfg, task?.parameters);
+                                    return (
+                                        <React.Fragment key={name}>
+                                            <Typography component="span" sx={{ color: C.textDim, fontSize: FS.sm }}>
+                                                {cfg?.label || name}
+                                                {rangeText && <Box component="span" sx={{ ...NUM, display: { xs: "block", sm: "none" }, color: C.textMute, fontSize: FS.xs }}>{rangeText}</Box>}
+                                            </Typography>
+                                            <Typography component="span" sx={{ ...NUM, color: C.text, fontSize: FS.sm, fontWeight: 700, textAlign: "right", overflowWrap: "anywhere" }}>
+                                                {formatParamValue(name, value, task?.parameters)}
+                                                {cfg?.unit ? `${NBSP}${cfg.unit}` : ""}
+                                            </Typography>
+                                            <Typography component="span" sx={{ ...NUM, display: { xs: "none", sm: "block" }, color: C.textMute, fontSize: FS.xs, whiteSpace: "nowrap" }}>
+                                                {rangeText}
+                                            </Typography>
+                                        </React.Fragment>
+                                    );
+                                })}
+                            </Box>
+                        </Box>
+                    )}
+
+                    {solverRows.length > 0 && (
+                        <Box sx={{ mt: 0.75, pt: 0.75, borderTop: `1px solid ${C.border}` }}>
+                            <Typography sx={{ ...headTitleSx, color: C.textMute, mb: 0.25 }}>Solver</Typography>
+                            {solverRows.map(([label, value]) => <KV key={label} label={label} value={value} color={C.textDim} />)}
+                        </Box>
+                    )}
+        </>
+    );
+};
+
+const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, bestStepNumber, isFinal, open, onToggle, extremes = null }) {
+    const summary = bestLog?.evaluationSummary || null;
+    const columns = taskMetricColumns(task);
+    const values = stepMetricValues(summary, task?.spec?.objective?.name);
+    const allFeasible = (summary?.constraints || []).every((c) => c.feasible !== false);
 
     const title = extremes
         ? (isFinal ? "Final results" : "Leaders")
@@ -511,66 +556,19 @@ const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, best
         >
             {open && summary && (
                 <Box sx={{ px: 1.25, py: 1 }}>
-                    {extremes && extremes.length > 0 && (
-                        <ExtremesTable task={task} extremes={extremes} />
-                    )}
-                    {/* Метрики: подпись | значение | предел | статус */}
-                    {/* Узкий экран: предел — под подписью, чтобы значению хватало ширины */}
-                    <Box sx={{ display: "grid", gridTemplateColumns: { xs: "auto minmax(0, 1fr) 14px", sm: "auto minmax(0, 1fr) auto 14px" }, columnGap: 1.25, rowGap: 0.5, alignItems: "baseline" }}>
-                        {columns.map((col) => {
-                            const v = values[col.name];
-                            if (!v) return null;
-                            const bound = formatBound(v.min ?? task?.metricsInfo?.[col.name]?.min, v.max ?? task?.metricsInfo?.[col.name]?.max, col.resolution);
-                            return (
-                                <React.Fragment key={col.name}>
-                                    <Typography sx={{ color: C.textDim, fontSize: FS.sm, whiteSpace: "nowrap" }}>
-                                        {col.label}
-                                        {col.isObjective && <Box component="span" sx={{ color: C.accent, ml: 0.5, fontSize: FS.xs, fontWeight: 700 }}>{goalLabel.toUpperCase()}</Box>}
-                                        {bound !== "—" && <Box component="span" sx={{ ...NUM, display: { xs: "block", sm: "none" }, color: C.textMute, fontSize: FS.xs }}>{bound}</Box>}
-                                    </Typography>
-                                    <Typography sx={{ ...NUM, textAlign: "right", fontSize: FS.lg, fontWeight: 700, color: v.feasible ? C.text : C.err, overflowWrap: "anywhere" }}>
-                                        {formatMetricValue(v.value, col.resolution)}
-                                        {col.unit && <Box component="span" sx={{ color: C.textMute, fontSize: FS.xs, fontWeight: 500 }}>{NBSP}{col.unit}</Box>}
-                                    </Typography>
-                                    <Typography sx={{ ...NUM, display: { xs: "none", sm: "block" }, color: C.textMute, fontSize: FS.xs, whiteSpace: "nowrap" }}>{bound !== "—" ? bound : ""}</Typography>
-                                    <Typography sx={{ fontSize: FS.sm, fontWeight: 700, color: v.feasible ? C.ok : C.err }}>{bound !== "—" ? (v.feasible ? "✓" : "✗") : ""}</Typography>
-                                </React.Fragment>
-                            );
-                        })}
-                    </Box>
-
-                    {bestLog?.candidateParams && (
-                        <Box sx={{ mt: 1, pt: 0.75, borderTop: `1px solid ${C.border}` }}>
-                            <Typography sx={{ ...headTitleSx, color: C.textMute, mb: 0.25 }}>Parameters</Typography>
-                            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "auto minmax(0, 1fr)", sm: "auto minmax(0, 1fr) auto" }, columnGap: 1.25, rowGap: "2px", alignItems: "baseline" }}>
-                                {Object.entries(bestLog.candidateParams).map(([name, value]) => {
-                                    const cfg = task?.parameters?.[name];
-                                    const rangeText = formatParamRange(name, cfg, task?.parameters);
-                                    return (
-                                        <React.Fragment key={name}>
-                                            <Typography component="span" sx={{ color: C.textDim, fontSize: FS.sm }}>
-                                                {cfg?.label || name}
-                                                {rangeText && <Box component="span" sx={{ ...NUM, display: { xs: "block", sm: "none" }, color: C.textMute, fontSize: FS.xs }}>{rangeText}</Box>}
-                                            </Typography>
-                                            <Typography component="span" sx={{ ...NUM, color: C.text, fontSize: FS.sm, fontWeight: 700, textAlign: "right", overflowWrap: "anywhere" }}>
-                                                {formatParamValue(name, value, task?.parameters)}
-                                                {cfg?.unit ? `${NBSP}${cfg.unit}` : ""}
-                                            </Typography>
-                                            <Typography component="span" sx={{ ...NUM, display: { xs: "none", sm: "block" }, color: C.textMute, fontSize: FS.xs, whiteSpace: "nowrap" }}>
-                                                {rangeText}
-                                            </Typography>
-                                        </React.Fragment>
-                                    );
-                                })}
+                    {extremes ? extremes.map((e, i) => (
+                        <Box key={e.goal} sx={{ mt: i > 0 ? 1.25 : 0, pt: i > 0 ? 1 : 0, borderTop: i > 0 ? `1px solid ${C.borderStrong}` : "none" }}>
+                            <Box sx={{ display: "flex", alignItems: "baseline", gap: 1, mb: 0.5, flexWrap: "wrap" }}>
+                                <Typography sx={{ color: goalMeta(e.goal)?.color, fontSize: FS.md, fontWeight: 800 }}>{goalMeta(e.goal)?.arrow} {String(e.goal).toUpperCase()}</Typography>
+                                {e.label && <Typography sx={{ color: C.textMute, fontSize: FS.xs }}>{e.label}</Typography>}
+                                {e.step != null && <Typography sx={{ ...NUM, color: C.textDim, fontSize: FS.sm, ml: "auto" }}>step #{e.step}</Typography>}
                             </Box>
+                            <ResultDetails task={task} summary={e.log?.evaluationSummary || null} params={e.candidateParams || e.log?.candidateParams || null}
+                                tm={e.log?.technicalMetrics || null} goal={e.goal} isFinal={false} />
                         </Box>
-                    )}
-
-                    {solverRows.length > 0 && (
-                        <Box sx={{ mt: 0.75, pt: 0.75, borderTop: `1px solid ${C.border}` }}>
-                            <Typography sx={{ ...headTitleSx, color: C.textMute, mb: 0.25 }}>Solver</Typography>
-                            {solverRows.map(([label, value]) => <KV key={label} label={label} value={value} color={C.textDim} />)}
-                        </Box>
+                    )) : (
+                        <ResultDetails task={task} summary={summary} params={bestLog?.candidateParams || null}
+                            tm={bestStepLog?.technicalMetrics || bestLog?.technicalMetrics || null} goal={task?.goal} isFinal={isFinal} />
                     )}
                 </Box>
             )}
@@ -967,14 +965,15 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
     // Составная задача: лучшее по каждой цели — по ходу расчёта из шагов, по завершении — итог
     const extremes = useMemo(() => {
         if (!goals) return null;
-        if (bestLog?.isFinalReportMarker && Array.isArray(bestLog.extremes)) return bestLog.extremes;
+        const withLog = (e) => ({ ...e, log: stepLogs.find((l) => l.currentStepVisual === e.step) || null });
+        if (bestLog?.isFinalReportMarker && Array.isArray(bestLog.extremes)) return bestLog.extremes.map(withLog);
         return goals.map((goal) => {
             const sign = goal === "max" ? 1 : -1;
             const best = stepLogs
                 .filter((l) => l.type !== "abort" && l.type !== "error" && Number.isFinite(l.evaluationSummary?.objective?.value)
                     && (l.evaluationSummary.constraints || []).every((c) => c.feasible !== false))
                 .reduce((a, l) => (!a || sign * l.evaluationSummary.objective.value > sign * a.evaluationSummary.objective.value ? l : a), null);
-            return { goal, value: best ? best.evaluationSummary.objective.value : null, step: best ? best.currentStepVisual : null, candidateParams: best ? best.candidateParams : null };
+            return { goal, value: best ? best.evaluationSummary.objective.value : null, step: best ? best.currentStepVisual : null, candidateParams: best ? best.candidateParams : null, log: best };
         });
     }, [goals, bestLog, stepLogs]);
     const bestSteps = useMemo(() => (extremes ? extremes.map((e) => e.step).filter((v) => v != null) : null), [extremes]);
