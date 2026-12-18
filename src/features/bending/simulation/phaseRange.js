@@ -15,7 +15,8 @@ const SCAN_POINTS = 8;
 // стоит тысячные доли кельвина, на два порядка меньше погрешности расчёта
 const PHASE_RESOLUTION_S = 1;
 const GOLDEN = (Math.sqrt(5) - 1) / 2;
-const goldenSteps = (bracket) => (bracket > PHASE_RESOLUTION_S ? Math.ceil(Math.log(bracket / PHASE_RESOLUTION_S) / Math.log(1 / GOLDEN)) + 1 : 0);
+// число вычислений золотого сечения: две начальные точки и по одной на каждое сужение вилки в 1/GOLDEN раз
+const goldenSteps = (bracket) => (bracket > PHASE_RESOLUTION_S ? 2 + Math.ceil(Math.log(bracket / PHASE_RESOLUTION_S) / Math.log(1 / GOLDEN)) : 2);
 
 // Экстремумы: время нагрева (min, max) и пиковая температура за весь нагрев — максимум по сечению,
 // у верхней или нижней поверхности (min, max)
@@ -52,7 +53,15 @@ export async function computePhaseRange(profile, { onProgress, shouldStop = () =
         const r = Math.round((((ph % period) + period) % period) / PHASE_RESOLUTION_S) * PHASE_RESOLUTION_S;
         return r >= period ? 0 : r;
     };
+    // прогресс — по шагам обхода (повтор фазы из кэша — тоже шаг), их число известно заранее
+    let steps = 0;
     const evaluate = async (rawPhase) => {
+        const point = await evaluatePhase(rawPhase);
+        steps++;
+        onProgress?.(Math.min(steps, total), total);
+        return point;
+    };
+    const evaluatePhase = async (rawPhase) => {
         const phase = wrap(rawPhase);
         if (cache.has(phase)) return cache.get(phase);
         if (shouldStop()) throw new Error("stopped");
@@ -76,7 +85,6 @@ export async function computePhaseRange(profile, { onProgress, shouldStop = () =
             peakTime: res?.heatingPeakTemperature?.timeSeconds
         };
         cache.set(phase, point);
-        onProgress?.(cache.size, total);
         // уступить очередь сообщений (новые параметры — прервать обход)
         await new Promise((r) => setTimeout(r, 0));
         return point;
