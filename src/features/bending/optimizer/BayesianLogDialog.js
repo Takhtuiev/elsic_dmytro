@@ -868,8 +868,8 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
     const [totalBudget, setTotalBudget] = useState(budget.totalIterations);
     const [timer, setTimer] = useState({ startedAt: null, baseSeconds: 0 });
     const [hasResult, setHasResult] = useState(false);
-    // Лидер во время расчёта свёрнут (видна строка с главным), по завершении раскрыт
-    const [leaderOpen, setLeaderOpen] = useState(true);
+    // Лидер свёрнут (видна строка с главным или таблица целей); раскрывается только по клику
+    const [leaderOpen, setLeaderOpen] = useState(false);
     // меню «Apply» (несколько целей): элемент, к которому оно привязано
     const [applyAnchor, setApplyAnchor] = useState(null);
     // шаг под курсором — общий для графиков и журнала (подсветка точки и строки)
@@ -946,7 +946,6 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
             }
             setLive(null);
             setHasResult(true);
-            setLeaderOpen(true);
             setRunStatus("done");
             pauseTimer();
             return;
