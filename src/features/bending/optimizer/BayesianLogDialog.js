@@ -708,7 +708,8 @@ const LogRow = memo(function LogRow({ log, expanded, onToggle, task, columns, gr
     );
 });
 
-// Раскрытая строка журнала: три блока рядом — результаты шага (все метрики), параметры, решатель
+// Раскрытая строка журнала: строка на блок (результаты — все метрики, параметры, решатель); значения в
+// строке идут подряд и переносятся по ширине — компактно, подпись блока слева
 function StepDetails({ log, task }) {
     const tm = log.technicalMetrics;
     const it = tm?.iterations;
@@ -717,52 +718,56 @@ function StepDetails({ log, task }) {
     const metricRows = taskMetricColumns(task)
         .map((col) => ({ ...col, value: summaryValue(log.evaluationSummary, col.name) }))
         .filter((r) => r.value !== null && r.value !== undefined);
-    const errorParts = acc && Number.isFinite(acc.errorBoundC)
-        ? [["time", acc.timeIntegrationErrorC], ["thickness", acc.spatialGridErrorXC], ["width", acc.spatialGridErrorYC], ["Picard", acc.picardConvergenceErrorC]]
-            .map(([n, v]) => `${n}${NBSP}${Number.isFinite(v) ? Math.abs(v).toFixed(3) : "—"}`).join(" · ")
-        : null;
-    const section = (title, children) => (
-        <Box sx={{ minWidth: 0 }}>
-            <Typography sx={{ ...headTitleSx, color: C.textMute, mb: 0.25 }}>{title}</Typography>
-            {children}
+    // элемент строки: подпись серым, значение — жирным (цвет — по смыслу)
+    const item = (key, label, value, color = C.text, prefix = null) => (
+        <Box key={key} component="span" sx={{ whiteSpace: "nowrap" }}>
+            {prefix}
+            {label && <Box component="span" sx={{ color: C.textDim }}>{label} </Box>}
+            <Box component="span" sx={{ ...NUM, color, fontWeight: 700 }}>{value}</Box>
         </Box>
     );
+    const row = (title, items) => (
+        <>
+            <Typography sx={{ ...headTitleSx, color: C.textMute, lineHeight: 1.7 }}>{title}</Typography>
+            <Box sx={{ display: "flex", flexWrap: "wrap", columnGap: 2, rowGap: 0.25, fontSize: FS.sm, lineHeight: 1.7, minWidth: 0 }}>{items}</Box>
+        </>
+    );
+    const solverItems = tm ? [
+        Number.isFinite(tm.calculationTimeMs) && item("ms", null, `${tm.calculationTimeMs.toFixed(1)}${NBSP}ms`, C.textDim),
+        Number.isFinite(it?.totalTimeSteps) && item("steps", null, `${it.totalTimeSteps} steps${it.rejectedTimeSteps ? ` (${it.rejectedTimeSteps} rejected)` : ""}`, it.rejectedTimeSteps ? C.warn : C.textDim),
+        Number.isFinite(it?.totalPicardIterations) && item("picard", null, `${it.totalPicardIterations} Picard`, C.textDim),
+        Number.isFinite(tm.cpuWorkloadUnits) && item("load", null, `${formatMetricValue(tm.cpuWorkloadUnits, 1)}${NBSP}ops`, C.textDim),
+        acc && Number.isFinite(acc.errorBoundC) && (
+            <Box key="err" component="span" sx={{ whiteSpace: "nowrap" }}>
+                <Box component="span" sx={{ color: C.textDim }}>error </Box>
+                <Box component="span" sx={{ ...NUM, color: C.textDim, fontWeight: 700 }}>{acc.errorBoundC.toFixed(3)}{NBSP}K</Box>
+                <Box component="span" sx={{ ...NUM, color: C.textMute }}>
+                    {" ("}{[["time", acc.timeIntegrationErrorC], ["thickness", acc.spatialGridErrorXC], ["width", acc.spatialGridErrorYC], ["Picard", acc.picardConvergenceErrorC]]
+                        .map(([n, v]) => `${n} ${Number.isFinite(v) ? Math.abs(v).toFixed(3) : "—"}`).join(" · ")}{")"}
+                </Box>
+            </Box>
+        )
+    ].filter(Boolean) : [];
     return (
-        <Box sx={{ mx: 1, mb: 0.75, mt: 0.25, px: 1.25, py: 0.75, bgcolor: C.raised, borderLeft: `2px solid ${goal?.color || C.accent}`, borderRadius: "3px" }}>
+        <Box sx={{ mx: 1, mb: 0.75, mt: 0.25, px: 1.25, py: 0.5, bgcolor: C.raised, borderLeft: `2px solid ${goal?.color || C.accent}`, borderRadius: "3px" }}>
             {(log.type === "abort" || log.type === "error") && (
                 <Typography sx={{ color: C.err, fontSize: FS.sm, fontWeight: 600, mb: 0.5 }}>
                     {cleanText(log.message) || "Simulation problem encountered. Candidate discarded."}
                 </Typography>
             )}
-            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(auto-fit, minmax(220px, 300px))" }, columnGap: 4, rowGap: 1 }}>
-                {metricRows.length > 0 && section("Results", metricRows.map((r) => {
+            <Box sx={{ display: "grid", gridTemplateColumns: "auto minmax(0, 1fr)", columnGap: 1.5, alignItems: "baseline" }}>
+                {metricRows.length > 0 && row("Results", metricRows.map((r) => {
                     const isGoalMetric = goal ? r.name === goal.metric : r.isObjective;
-                    return (
-                        <KV
-                            key={r.name}
-                            label={<>{r.label}{isGoalMetric && goal && <Box component="span" sx={{ color: goal.color, fontWeight: 700, ml: 0.5 }}>{goal.arrow} {goal.label}</Box>}</>}
-                            value={`${formatMetricValue(r.value, r.resolution)}${r.unit ? `${NBSP}${r.unit}` : ""}`}
-                            color={isGoalMetric ? (goal?.color || C.accent) : C.text}
-                            strong={isGoalMetric}
-                        />
-                    );
+                    const marker = isGoalMetric && goal
+                        ? <Box component="span" sx={{ color: goal.color, fontWeight: 700, mr: 0.5 }}>{goal.arrow} {goal.label}</Box>
+                        : null;
+                    return item(r.name, r.label, `${formatMetricValue(r.value, r.resolution)}${r.unit ? `${NBSP}${r.unit}` : ""}`, isGoalMetric ? (goal?.color || C.accent) : C.text, marker);
                 }))}
-                {section("Parameters", Object.entries(log.candidateParams).map(([name, value]) => {
+                {row("Params", Object.entries(log.candidateParams).map(([name, value]) => {
                     const cfg = task?.parameters?.[name];
-                    return <KV key={name} label={cfg?.label || name} value={`${formatParamValue(name, value, task?.parameters)}${cfg?.unit ? `${NBSP}${cfg.unit}` : ""}`} strong />;
+                    return item(name, cfg?.label || name, `${formatParamValue(name, value, task?.parameters)}${cfg?.unit ? `${NBSP}${cfg.unit}` : ""}`);
                 }))}
-                {tm && section("Solver", (
-                    <>
-                        {Number.isFinite(tm?.calculationTimeMs) && <KV label="Simulation time" value={`${tm.calculationTimeMs.toFixed(1)}${NBSP}ms`} color={C.textDim} />}
-                        {Number.isFinite(it?.totalTimeSteps) && (
-                            <KV label="Solver steps" value={`${it.totalTimeSteps}${it.rejectedTimeSteps ? ` (${it.rejectedTimeSteps} rejected)` : ""}`} color={it.rejectedTimeSteps ? C.warn : C.textDim} />
-                        )}
-                        {Number.isFinite(it?.totalPicardIterations) && <KV label="Picard iterations" value={it.totalPicardIterations} color={C.textDim} />}
-                        {Number.isFinite(tm?.cpuWorkloadUnits) && <KV label="Load" value={`${formatMetricValue(tm.cpuWorkloadUnits, 1)}${NBSP}ops`} color={C.textDim} />}
-                        {errorParts && <KV label="Error bound" value={`${acc.errorBoundC.toFixed(3)}${NBSP}K`} color={C.textDim} />}
-                        {errorParts && <Typography sx={{ ...NUM, color: C.textMute, fontSize: FS.xs, textAlign: "right" }}>{errorParts}</Typography>}
-                    </>
-                ))}
+                {solverItems.length > 0 && row("Solver", solverItems)}
             </Box>
         </Box>
     );
