@@ -5,6 +5,7 @@ import {
     Dialog,
     IconButton,
     LinearProgress,
+    Menu,
     MenuItem,
     TextField,
     Tooltip,
@@ -502,7 +503,7 @@ const ResultDetails = ({ task, summary, params, tm, goal, metric = null, isFinal
     );
 };
 
-const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, bestStepNumber, isFinal, open, onToggle, extremes = null }) {
+const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, bestStepNumber, isFinal, open, onToggle, extremes = null, onApply = null }) {
     const summary = bestLog?.evaluationSummary || null;
     const columns = taskMetricColumns(task);
     const values = stepMetricValues(summary, task?.spec?.objective?.name);
@@ -559,7 +560,7 @@ const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, best
         >
             {/* Несколько целей, свёрнуто: строка на цель — цель, достигнутое значение, параметры, шаг */}
             {!open && extremes && (
-                <Box sx={{ px: 1.25, py: 0.5, display: "grid", gridTemplateColumns: "auto auto minmax(0, 1fr) auto", columnGap: 1.5, rowGap: "1px", alignItems: "baseline" }}>
+                <Box sx={{ px: 1.25, py: 0.5, display: "grid", gridTemplateColumns: onApply ? "auto auto minmax(0, 1fr) auto auto" : "auto auto minmax(0, 1fr) auto", columnGap: 1.5, rowGap: "1px", alignItems: "center" }}>
                     {extremes.map((e) => {
                         const meta = goalMeta(e.label, task?.goals);
                         const info = task?.metricsInfo?.[e.metric] || {};
@@ -577,6 +578,12 @@ const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, best
                                     }).join(", ")}
                                 </Typography>
                                 <Typography sx={{ ...NUM, color: C.textMute, fontSize: FS.xs, whiteSpace: "nowrap" }}>{e.step != null ? `#${e.step}` : ""}</Typography>
+                                {onApply && (
+                                    <Button size="small" onClick={(ev) => { ev.stopPropagation(); onApply(e.candidateParams); }} disabled={!e.candidateParams}
+                                            sx={{ textTransform: "none", fontSize: FS.xs, fontWeight: 700, minWidth: 0, px: 0.75, py: 0, color: C.ok }}>
+                                        Apply
+                                    </Button>
+                                )}
                             </React.Fragment>
                         );
                     })}
@@ -590,6 +597,12 @@ const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, best
                                 <Typography sx={{ color: goalMeta(e.label, task?.goals)?.color, fontSize: FS.md, fontWeight: 800 }}>{goalMeta(e.label, task?.goals)?.arrow} {e.label}</Typography>
                                 <Typography sx={{ color: C.textMute, fontSize: FS.xs }}>{e.goal} {task?.metricsInfo?.[e.metric]?.label || e.metric}</Typography>
                                 {e.step != null && <Typography sx={{ ...NUM, color: C.textDim, fontSize: FS.sm, ml: "auto" }}>step #{e.step}</Typography>}
+                                {onApply && (
+                                    <Button size="small" onClick={() => onApply(e.candidateParams)} disabled={!e.candidateParams}
+                                            sx={{ textTransform: "none", fontSize: FS.xs, fontWeight: 700, minWidth: 0, px: 0.75, py: 0, color: C.ok }}>
+                                        Apply
+                                    </Button>
+                                )}
                             </Box>
                             <ResultDetails task={task} summary={e.log?.evaluationSummary || null} params={e.candidateParams || e.log?.candidateParams || null}
                                 tm={e.log?.technicalMetrics || null} goal={e.goal} metric={e.metric} isFinal={false} />
@@ -840,6 +853,8 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
     const [hasResult, setHasResult] = useState(false);
     // Лидер во время расчёта свёрнут (видна строка с главным), по завершении раскрыт
     const [leaderOpen, setLeaderOpen] = useState(true);
+    // меню «Apply» (несколько целей): элемент, к которому оно привязано
+    const [applyAnchor, setApplyAnchor] = useState(null);
 
     const isRunning = runStatus === "running" || runStatus === "stopping";
 
@@ -1290,6 +1305,7 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
             open={leaderOpen}
             onToggle={toggleLeader}
             extremes={extremes}
+            onApply={hasResult && extremes ? applyParameters : null}
         />
     );
 
@@ -1472,12 +1488,42 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
                             sx={{ ...btnSx, flex: { xs: 1, md: "none" }, ...(hasResult ? { color: C.text, borderColor: C.borderStrong } : { bgcolor: C.accent, color: "#fff", boxShadow: "none" }) }}>
                         {runStatus === "idle" ? "Start" : "Run again"}
                     </Button>
-                    {hasResult && Array.isArray(bestLog?.extremes) && bestLog.extremes.length > 0 ? bestLog.extremes.map((e) => (
-                        <Button key={e.label} variant="contained" onClick={() => applyParameters(e.candidateParams)} startIcon={<CheckIcon />} disabled={!e.candidateParams}
-                                sx={{ ...btnSx, flex: { xs: "1 1 100%", md: "none" }, bgcolor: C.ok, color: "#fff", boxShadow: "none", "&:hover": { bgcolor: "#249e63" } }}>
-                            Apply {e.label}
-                        </Button>
-                    )) : hasResult && (
+                    {hasResult && Array.isArray(extremes) && extremes.length > 0 ? (
+                        <>
+                            <Button variant="contained" onClick={(ev) => setApplyAnchor(ev.currentTarget)} startIcon={<CheckIcon />} endIcon={<KeyboardArrowDownIcon />}
+                                    sx={{ ...btnSx, flex: { xs: "1 1 100%", md: "none" }, bgcolor: C.ok, color: "#fff", boxShadow: "none", "&:hover": { bgcolor: "#249e63" } }}>
+                                Apply
+                            </Button>
+                            <Menu
+                                anchorEl={applyAnchor}
+                                open={Boolean(applyAnchor)}
+                                onClose={() => setApplyAnchor(null)}
+                                anchorOrigin={{ vertical: "top", horizontal: "right" }}
+                                transformOrigin={{ vertical: "bottom", horizontal: "right" }}
+                                slotProps={{ paper: { sx: { bgcolor: C.panel, color: C.text, border: `1px solid ${C.border}` } } }}
+                            >
+                                {extremes.map((e) => {
+                                    const meta = goalMeta(e.label, activeTask.goals);
+                                    const info = activeTask.metricsInfo?.[e.metric] || {};
+                                    return (
+                                        <MenuItem key={e.label} disabled={!e.candidateParams} onClick={() => { setApplyAnchor(null); applyParameters(e.candidateParams); }}
+                                                  sx={{ ...NUM, fontSize: FS.md, gap: 1.25 }}>
+                                            <Box component="span" sx={{ color: meta?.color, fontWeight: 700, minWidth: 64 }}>{meta?.arrow} {e.label}</Box>
+                                            <Box component="span" sx={{ fontWeight: 700 }}>
+                                                {Number.isFinite(e.value) ? formatMetricValue(e.value, info.resolution) : "—"}{info.unit ? `${NBSP}${info.unit}` : ""}
+                                            </Box>
+                                            <Box component="span" sx={{ color: C.textDim }}>
+                                                {Object.entries(e.candidateParams || {}).map(([k, v]) => {
+                                                    const cfg = activeTask.parameters?.[k];
+                                                    return `${cfg?.label || k} ${formatParamValue(k, v, activeTask.parameters)}${cfg?.unit ? NBSP + cfg.unit : ""}`;
+                                                }).join(", ")}
+                                            </Box>
+                                        </MenuItem>
+                                    );
+                                })}
+                            </Menu>
+                        </>
+                    ) : hasResult && (
                         <Button variant="contained" onClick={() => applyParameters()} startIcon={<CheckIcon />} disabled={!bestLog?.candidateParams}
                                 sx={{ ...btnSx, flex: { xs: "1 1 100%", md: "none" }, bgcolor: C.ok, color: "#fff", boxShadow: "none", "&:hover": { bgcolor: "#249e63" } }}>
                             Apply parameters
