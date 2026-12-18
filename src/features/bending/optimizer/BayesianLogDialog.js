@@ -503,6 +503,14 @@ const ResultDetails = ({ task, summary, params, tm, goal, metric = null, isFinal
     );
 };
 
+// Маленькая кнопка «Apply» в строке результата: рамка и фон цвета применения
+const ROW_APPLY_SX = {
+    textTransform: "none", fontSize: FS.xs, fontWeight: 700, minWidth: 0, lineHeight: 1.4,
+    px: 1, py: "1px", color: C.ok, bgcolor: C.okSoft, border: `1px solid ${C.ok}`, borderRadius: "4px",
+    "&:hover": { bgcolor: "rgba(43,182,115,0.28)" },
+    "&.Mui-disabled": { color: C.textMute, borderColor: C.border, bgcolor: "transparent" }
+};
+
 const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, bestStepNumber, isFinal, open, onToggle, extremes = null, onApply = null }) {
     const summary = bestLog?.evaluationSummary || null;
     const columns = taskMetricColumns(task);
@@ -580,7 +588,7 @@ const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, best
                                 <Typography sx={{ ...NUM, color: C.textMute, fontSize: FS.xs, whiteSpace: "nowrap" }}>{e.step != null ? `#${e.step}` : ""}</Typography>
                                 {onApply && (
                                     <Button size="small" onClick={(ev) => { ev.stopPropagation(); onApply(e.candidateParams); }} disabled={!e.candidateParams}
-                                            sx={{ textTransform: "none", fontSize: FS.xs, fontWeight: 700, minWidth: 0, px: 0.75, py: 0, color: C.ok }}>
+                                            sx={ROW_APPLY_SX}>
                                         Apply
                                     </Button>
                                 )}
@@ -599,7 +607,7 @@ const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, best
                                 {e.step != null && <Typography sx={{ ...NUM, color: C.textDim, fontSize: FS.sm, ml: "auto" }}>step #{e.step}</Typography>}
                                 {onApply && (
                                     <Button size="small" onClick={() => onApply(e.candidateParams)} disabled={!e.candidateParams}
-                                            sx={{ textTransform: "none", fontSize: FS.xs, fontWeight: 700, minWidth: 0, px: 0.75, py: 0, color: C.ok }}>
+                                            sx={ROW_APPLY_SX}>
                                         Apply
                                     </Button>
                                 )}
@@ -1507,7 +1515,10 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
                                     const info = activeTask.metricsInfo?.[e.metric] || {};
                                     return (
                                         <MenuItem key={e.label} disabled={!e.candidateParams} onClick={() => { setApplyAnchor(null); applyParameters(e.candidateParams); }}
-                                                  sx={{ ...NUM, fontSize: FS.md, gap: 1.25 }}>
+                                                  sx={{
+                                                      ...NUM, fontSize: FS.md, gap: 1.25,
+                                                      "&:hover, &.Mui-focusVisible": { bgcolor: "rgba(76,141,255,0.22)", outline: `1px solid ${C.accent}`, outlineOffset: -1 }
+                                                  }}>
                                             <Box component="span" sx={{ color: meta?.color, fontWeight: 700, minWidth: 64 }}>{meta?.arrow} {e.label}</Box>
                                             <Box component="span" sx={{ fontWeight: 700 }}>
                                                 {Number.isFinite(e.value) ? formatMetricValue(e.value, info.resolution) : "—"}{info.unit ? `${NBSP}${info.unit}` : ""}
