@@ -294,7 +294,10 @@ function KV({ label, value, color = C.text, strong = false }) {
 // ГРАФИК СХОДИМОСТИ
 // ============================================================================
 
-const ConvergenceChart = memo(function ConvergenceChart({ points, goal, goals = null, unit, resolution, bestStep, bestSteps = null, height }) {
+const ConvergenceChart = memo(function ConvergenceChart({
+    points, goal, goals = null, unit, resolution, bestStep, bestSteps = null, height,
+    showPoints = true, initSteps = 0, yLabel = null, hoveredStep = null, onHoverStep = null, onClickStep = null
+}) {
     const [ref, width] = useElementWidth();
     const [hover, setHover] = useState(null);
 
@@ -321,7 +324,7 @@ const ConvergenceChart = memo(function ConvergenceChart({ points, goal, goals = 
         hi += padY;
         sMax = Math.max(sMax, 2);
         sMin = Math.min(sMin, 1);
-        const m = { l: 52, r: 8, t: 8, b: 18 };
+        const m = { l: 52, r: 8, t: 12, b: 18 };
         const plotW = Math.max(10, width - m.l - m.r);
         const plotH = height - m.t - m.b;
         const x = (s) => m.l + ((s - sMin) / Math.max(1, sMax - sMin)) * plotW;
@@ -357,8 +360,10 @@ const ConvergenceChart = memo(function ConvergenceChart({ points, goal, goals = 
             const d = Math.abs(model.x(p.step) - mx);
             if (d < dist) { dist = d; nearest = p; }
         }
-        setHover(dist < 20 ? nearest : null);
-    }, [model]);
+        const h = dist < 20 ? nearest : null;
+        setHover(h);
+        onHoverStep?.(h ? h.step : null);
+    }, [model, onHoverStep]);
 
     return (
         <Box ref={ref} sx={{ position: "relative", width: "100%", height }}>
@@ -367,7 +372,19 @@ const ConvergenceChart = memo(function ConvergenceChart({ points, goal, goals = 
                     Appears after the first evaluations
                 </Box>
             ) : (
-                <svg width={width} height={height} onMouseMove={onMove} onMouseLeave={() => setHover(null)} style={{ display: "block" }}>
+                <svg width={width} height={height} onMouseMove={onMove} onMouseLeave={() => { setHover(null); onHoverStep?.(null); }}
+                     onClick={() => hover && onClickStep?.(hover.step)} style={{ display: "block", cursor: hover && onClickStep ? "pointer" : "default" }}>
+                    {/* стартовые точки — серая полоса */}
+                    {initSteps > 0 && model.sMax > model.sMin && (
+                        <g>
+                            <rect x={model.x(model.sMin)} y={model.m.t} width={Math.max(0, model.x(Math.min(initSteps + 0.5, model.sMax)) - model.x(model.sMin))} height={model.plotH} fill="rgba(255,255,255,0.04)" />
+                            <text x={model.x(model.sMin) + 3} y={model.m.t + 9} fill={C.textMute} fontSize="9" fontFamily={MONO}>init</text>
+                        </g>
+                    )}
+                    {yLabel && <text x={model.m.l} y={model.m.t - 1} fill={C.textMute} fontSize="9" fontFamily={MONO}>{yLabel}</text>}
+                    {hoveredStep != null && !hover && hoveredStep >= model.sMin && hoveredStep <= model.sMax && (
+                        <line x1={model.x(hoveredStep)} x2={model.x(hoveredStep)} y1={model.m.t} y2={model.m.t + model.plotH} stroke={C.accent} strokeDasharray="3 3" />
+                    )}
                     {model.ticks.map((t, i) => (
                         <g key={i}>
                             <line x1={model.m.l} x2={model.m.l + model.plotW} y1={t.py} y2={t.py} stroke={C.border} strokeDasharray="2 4" />
@@ -378,8 +395,9 @@ const ConvergenceChart = memo(function ConvergenceChart({ points, goal, goals = 
                     <text x={model.m.l + model.plotW} y={height - 4} textAnchor="end" fill={C.textMute} fontSize="9" fontFamily={MONO}>
                         #{model.sMax}{model.useLog ? " · log" : ""}
                     </text>
+                    <text x={model.m.l + model.plotW / 2} y={height - 4} textAnchor="middle" fill={C.textMute} fontSize="9" fontFamily={MONO}>step</text>
                     {model.paths.map((pa) => <path key={pa.key} d={pa.d} fill="none" stroke={pa.color} strokeWidth="1.5" />)}
-                    {model.valid.map((p) => {
+                    {model.valid.filter((p) => showPoints || (bestSteps ? bestSteps.includes(p.step) : p.step === bestStep) || p.step === hoveredStep).map((p) => {
                         const isBestPoint = bestSteps ? bestSteps.includes(p.step) : p.step === bestStep;
                         const pointColor = goals ? p.color || C.accent : C.accent;
                         return (
@@ -405,6 +423,108 @@ const ConvergenceChart = memo(function ConvergenceChart({ points, goal, goals = 
                 }}>
                     #{hover.step} · {formatMetricValue(hover.value, resolution)}{unit ? `${NBSP}${unit}` : ""}
                     {!hover.feasible && <Box component="span" sx={{ color: C.warn }}> · infeasible</Box>}
+                </Box>
+            )}
+        </Box>
+    );
+});
+
+// ============================================================================
+// МЕТРИКА ОТ ПАРАМЕТРА (задача с одним параметром): посчитанные точки по значению параметра, линия —
+// по возрастанию параметра; найденные экстремумы целей — крупные метки с подписью
+// ============================================================================
+
+const ParamChart = memo(function ParamChart({ points, xMin, xMax, xLabel, xUnit, yLabel, resolution, markers, height, hoveredStep, onHoverStep, onClickStep }) {
+    const [ref, width] = useElementWidth();
+    const [hover, setHover] = useState(null);
+
+    const model = useMemo(() => {
+        const valid = points.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+        if (valid.length === 0 || width < 60) return null;
+        let yMin = Infinity, yMax = -Infinity;
+        for (const p of valid) { yMin = Math.min(yMin, p.y); yMax = Math.max(yMax, p.y); }
+        if (yMax - yMin < 1e-12) { const pad = Math.abs(yMax) * 0.01 || 1; yMin -= pad; yMax += pad; }
+        const padY = (yMax - yMin) * 0.12;
+        const lo = yMin - padY, hi = yMax + padY;
+        const x0 = Number.isFinite(xMin) ? xMin : Math.min(...valid.map((p) => p.x));
+        const x1 = Number.isFinite(xMax) && xMax > x0 ? xMax : Math.max(x0 + 1, ...valid.map((p) => p.x));
+        const m = { l: 52, r: 10, t: 12, b: 18 };
+        const plotW = Math.max(10, width - m.l - m.r), plotH = height - m.t - m.b;
+        const x = (v) => m.l + ((v - x0) / (x1 - x0)) * plotW;
+        const y = (v) => m.t + (1 - (v - lo) / (hi - lo)) * plotH;
+        const sorted = [...valid].sort((a, b) => a.x - b.x);
+        const pathD = sorted.map((p, i) => `${i ? "L" : "M"}${x(p.x).toFixed(1)},${y(p.y).toFixed(1)}`).join("");
+        const ticks = [0, 0.5, 1].map((f) => { const v = yMin + f * (yMax - yMin); return { v, py: y(v) }; });
+        return { valid, x, y, m, plotW, plotH, pathD, ticks, x0, x1 };
+    }, [points, width, height, xMin, xMax]);
+
+    const onMove = useCallback((e) => {
+        if (!model) return;
+        const r = e.currentTarget.getBoundingClientRect();
+        const mx = e.clientX - r.left, my = e.clientY - r.top;
+        let nearest = null, dist = Infinity;
+        for (const p of model.valid) {
+            const d = Math.hypot(model.x(p.x) - mx, model.y(p.y) - my);
+            if (d < dist) { dist = d; nearest = p; }
+        }
+        const h = dist < 18 ? nearest : null;
+        setHover(h);
+        onHoverStep?.(h ? h.step : null);
+    }, [model, onHoverStep]);
+
+    const fmtX = (v) => `${Number(v.toFixed(Math.abs(v) < 10 ? 2 : 1))}${xUnit ? NBSP + xUnit : ""}`;
+    const external = !hover && hoveredStep != null ? model?.valid.find((p) => p.step === hoveredStep) : null;
+
+    return (
+        <Box ref={ref} sx={{ position: "relative", width: "100%", height }}>
+            {!model ? (
+                <Box sx={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: C.textMute, fontSize: FS.sm }}>
+                    Appears after the first evaluations
+                </Box>
+            ) : (
+                <svg width={width} height={height} onMouseMove={onMove} onMouseLeave={() => { setHover(null); onHoverStep?.(null); }}
+                     onClick={() => hover && onClickStep?.(hover.step)} style={{ display: "block", cursor: hover && onClickStep ? "pointer" : "default" }}>
+                    {model.ticks.map((t, i) => (
+                        <g key={i}>
+                            <line x1={model.m.l} x2={model.m.l + model.plotW} y1={t.py} y2={t.py} stroke={C.border} strokeDasharray="2 4" />
+                            <text x={model.m.l - 6} y={t.py + 3} textAnchor="end" fill={C.textMute} fontSize="9" fontFamily={MONO}>{axisText(t.v)}</text>
+                        </g>
+                    ))}
+                    {yLabel && <text x={model.m.l} y={model.m.t - 2} fill={C.textMute} fontSize="9" fontFamily={MONO}>{yLabel}</text>}
+                    <text x={model.m.l} y={height - 4} fill={C.textMute} fontSize="9" fontFamily={MONO}>{fmtX(model.x0)}</text>
+                    <text x={model.m.l + model.plotW} y={height - 4} textAnchor="end" fill={C.textMute} fontSize="9" fontFamily={MONO}>{fmtX(model.x1)}</text>
+                    <text x={model.m.l + model.plotW / 2} y={height - 4} textAnchor="middle" fill={C.textMute} fontSize="9" fontFamily={MONO}>{xLabel}</text>
+                    <path d={model.pathD} fill="none" stroke={C.textDim} strokeWidth="1.2" />
+                    {model.valid.map((p) => (
+                        <circle key={p.step} cx={model.x(p.x)} cy={model.y(p.y)} r={2.4}
+                                fill={p.feasible ? (p.color || C.accent) : "transparent"} stroke={p.feasible ? (p.color || C.accent) : C.warn} strokeWidth="1" />
+                    ))}
+                    {(markers || []).filter((mk) => Number.isFinite(mk.x) && Number.isFinite(mk.y)).map((mk, i) => {
+                        const cx = model.x(mk.x), cy = model.y(mk.y);
+                        const above = mk.goal === "max";
+                        const anchor = cx > model.m.l + model.plotW * 0.75 ? "end" : cx < model.m.l + model.plotW * 0.25 ? "start" : "middle";
+                        return (
+                            <g key={i}>
+                                <circle cx={cx} cy={cy} r={5} fill={mk.color} stroke={C.bg} strokeWidth="1.5" />
+                                <text x={cx} y={above ? cy - 8 : cy + 15} textAnchor={anchor} fill={mk.color} fontSize="10" fontWeight="700" fontFamily={MONO}>
+                                    {mk.arrow} {mk.label} {formatMetricValue(mk.y, resolution)} @ {fmtX(mk.x)}
+                                </text>
+                            </g>
+                        );
+                    })}
+                    {(hover || external) && (() => {
+                        const p = hover || external;
+                        return <circle cx={model.x(p.x)} cy={model.y(p.y)} r={6} fill="none" stroke={C.accent} strokeWidth="1.6" />;
+                    })()}
+                </svg>
+            )}
+            {hover && model && (
+                <Box sx={{
+                    position: "absolute", top: 2, left: Math.min(Math.max(model.m.l, model.x(hover.x) + 8), Math.max(model.m.l, width - 190)),
+                    px: 0.75, py: 0.25, bgcolor: C.raised, border: `1px solid ${C.borderStrong}`, borderRadius: "4px",
+                    pointerEvents: "none", ...NUM, fontSize: FS.xs, color: C.text, whiteSpace: "nowrap"
+                }}>
+                    #{hover.step} · {fmtX(hover.x)} → {formatMetricValue(hover.y, resolution)}
                 </Box>
             )}
         </Box>
@@ -629,7 +749,7 @@ const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, best
 // ЖУРНАЛ — таблица шагов
 // ============================================================================
 
-const LogRow = memo(function LogRow({ log, expanded, onToggle, task, columns, gridTemplate, isBest, bestLabels = null, compact }) {
+const LogRow = memo(function LogRow({ log, expanded, onToggle, task, columns, gridTemplate, isBest, bestLabels = null, compact, highlighted = false, onHoverStep = null }) {
     // несколько целей: какая цель предложила шаг (столбец Goal; на узком экране — стрелка у режима)
     const goal = goalMeta(log.goal, task?.goals);
     const showGoal = Array.isArray(task?.goals) && !compact;
@@ -666,8 +786,14 @@ const LogRow = memo(function LogRow({ log, expanded, onToggle, task, columns, gr
         return { key: col.name, text, color, label: col.label, unit: col.unit };
     });
 
+    const stepNo = isStep ? log.currentStepVisual : null;
     return (
-        <Box sx={{ borderBottom: `1px solid ${C.border}` }}>
+        <Box
+            data-step={stepNo ?? undefined}
+            onMouseEnter={stepNo != null && onHoverStep ? () => onHoverStep(stepNo) : undefined}
+            onMouseLeave={stepNo != null && onHoverStep ? () => onHoverStep(null) : undefined}
+            sx={{ borderBottom: `1px solid ${C.border}`, ...(highlighted ? { boxShadow: `inset 2px 0 0 ${C.accent}`, bgcolor: "rgba(76,141,255,0.10)" } : {}) }}
+        >
             <Box
                 role={hasDetails ? "button" : undefined}
                 tabIndex={hasDetails ? 0 : undefined}
@@ -843,6 +969,11 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
     const budget = useMemo(() => getAdaptiveOptimizerBudget(activeTask), [activeTask]);
     const columns = useMemo(() => taskMetricColumns(activeTask), [activeTask]);
     const objectiveInfo = columns.find((c) => c.isObjective) || metricInfo(activeTask, activeTask.spec?.objective?.name);
+    // Один параметр — главный график «метрика от параметра»; сходимость по шагам тогда свёрнута
+    const paramKeys = Object.keys(activeTask.parameters || {});
+    const singleParamKey = paramKeys.length === 1 ? paramKeys[0] : null;
+    const [convOpen, setConvOpen] = useState(!singleParamKey);
+    useEffect(() => { setConvOpen(!singleParamKey); }, [selectedTaskId, singleParamKey]);
     // Составная задача: цели подряд ("max", "min") — по задачам последовательности
     const goals = useMemo(() => (Array.isArray(activeTask.goals)
         ? activeTask.goals.map((g, i) => ({ ...g, ...goalMeta(g.label, activeTask.goals), index: i }))
@@ -863,6 +994,8 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
     const [leaderOpen, setLeaderOpen] = useState(true);
     // меню «Apply» (несколько целей): элемент, к которому оно привязано
     const [applyAnchor, setApplyAnchor] = useState(null);
+    // шаг под курсором — общий для графиков и журнала (подсветка точки и строки)
+    const [hoveredStep, setHoveredStep] = useState(null);
 
     const isRunning = runStatus === "running" || runStatus === "stopping";
 
@@ -1084,6 +1217,17 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
         for (const e of extremes) if (e.step != null) m.set(e.step, [...(m.get(e.step) || []), e.label]);
         return m;
     }, [extremes]);
+
+    // Клик по точке графика: раскрыть строку шага в журнале и прокрутить к ней
+    const openStep = useCallback((step) => {
+        const log = logs.find((l) => l.currentStepVisual === step && l.candidateParams && !l.isFinalReportMarker);
+        if (!log) return;
+        setExpanded((prev) => ({ ...prev, [log.id]: true }));
+        requestAnimationFrame(() => {
+            const root = consoleRef.current || document;
+            root.querySelector?.(`[data-step="${step}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        });
+    }, [logs]);
 
     const toggleExpand = useCallback((id) => setExpanded((prev) => ({ ...prev, [id]: !prev[id] })), []);
     const toggleLeader = useCallback(() => setLeaderOpen((v) => !v), []);
@@ -1317,17 +1461,70 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
         />
     );
 
+    // Метрика от параметра (один параметр): по графику на метрику; метки — найденные экстремумы целей
+    const paramCfg = singleParamKey ? activeTask.parameters[singleParamKey] : null;
+    const paramPanel = singleParamKey && (
+        <Panel title={`Result vs ${paramCfg?.label || singleParamKey}`} sx={{ flexShrink: 0 }} bodySx={{ px: 0.75, py: 0.75 }}>
+            {(chartMetrics || [activeTask.spec?.objective?.name]).map((metric) => {
+                const info = activeTask.metricsInfo?.[metric] || {};
+                const pts = stepLogs
+                    .filter((l) => l.type !== "abort" && l.type !== "error")
+                    .map((l) => ({
+                        step: l.currentStepVisual,
+                        x: Number(l.candidateParams?.[singleParamKey]),
+                        y: summaryValue(l.evaluationSummary, metric),
+                        feasible: (l.evaluationSummary?.constraints || []).every((c) => c.feasible !== false),
+                        color: goalMeta(l.goal, activeTask.goals)?.color || null
+                    }));
+                const markers = extremes
+                    ? extremes.filter((e) => e.metric === metric).map((e) => {
+                        const meta = goalMeta(e.label, activeTask.goals);
+                        return { x: Number(e.candidateParams?.[singleParamKey]), y: e.value, goal: e.goal, label: e.label, arrow: meta?.arrow, color: meta?.color };
+                    })
+                    : (bestStepLog ? [{
+                        x: Number(bestStepLog.candidateParams?.[singleParamKey]), y: summaryValue(bestStepLog.evaluationSummary, metric),
+                        goal: activeTask.goal, label: activeTask.goal, arrow: activeTask.goal === "max" ? "▲" : "▼", color: C.ok
+                    }] : []);
+                const multi = (chartMetrics || []).length > 1;
+                return (
+                    <ParamChart
+                        key={metric}
+                        points={pts}
+                        xMin={paramCfg?.min}
+                        xMax={paramCfg?.max}
+                        xLabel={paramCfg?.label || singleParamKey}
+                        xUnit={paramCfg?.unit}
+                        yLabel={`${info.label || metric}${info.unit ? `, ${info.unit}` : ""}`}
+                        resolution={info.resolution}
+                        markers={markers}
+                        height={isMobile ? 150 : (multi ? 160 : 200)}
+                        hoveredStep={hoveredStep}
+                        onHoverStep={setHoveredStep}
+                        onClickStep={openStep}
+                    />
+                );
+            })}
+        </Panel>
+    );
+
     const chartPanel = (
         <Panel
-            title="Convergence"
+            title={
+                <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+                    {convOpen ? <KeyboardArrowDownIcon sx={{ fontSize: 16, color: C.textMute }} /> : <KeyboardArrowRightIcon sx={{ fontSize: 16, color: C.textMute }} />}
+                    <Typography sx={headTitleSx}>Convergence</Typography>
+                </Box>
+            }
+            onHeadClick={() => setConvOpen((v) => !v)}
+            headProps={{ role: "button", tabIndex: 0, "aria-expanded": convOpen, onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setConvOpen((v) => !v); } } }}
             sx={{ flexShrink: 0 }}
-            right={
+            right={convOpen && (
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, fontSize: FS.xs, color: C.textDim }}>
                     {goals && goals.map((g) => (
                         <span key={g.label}><Box component="span" sx={{ color: g.color }}>━</Box> {g.label}</span>
                     ))}
-                    <span><Box component="span" sx={{ color: C.accent }}>●</Box> feasible</span>
-                    <span><Box component="span" sx={{ color: C.warn }}>○</Box> infeasible</span>
+                    {!goals && <span><Box component="span" sx={{ color: C.accent }}>●</Box> feasible</span>}
+                    {!goals && <span><Box component="span" sx={{ color: C.warn }}>○</Box> infeasible</span>}
                     <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}>
                         <svg width="10" height="10" viewBox="0 0 10 10" style={{ display: "block" }}>
                             <circle cx="5" cy="5" r="3.4" fill={C.accent} stroke={C.ok} strokeWidth="1.6" />
@@ -1335,10 +1532,10 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
                         best
                     </Box>
                 </Box>
-            }
-            bodySx={{ px: 0.75, py: 0.75 }}
+            )}
+            bodySx={{ px: 0.75, py: convOpen ? 0.75 : 0 }}
         >
-            {chartMetrics ? chartMetrics.map((metric) => {
+            {!convOpen ? null : chartMetrics ? chartMetrics.map((metric) => {
                 const info = activeTask.metricsInfo?.[metric] || {};
                 const metricGoals = goals.filter((g) => g.metric === metric);
                 return (
@@ -1354,6 +1551,12 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
                             resolution={info.resolution}
                             bestSteps={extremes ? extremes.filter((e) => e.metric === metric).map((e) => e.step).filter((v) => v != null) : null}
                             height={isMobile ? 130 : (chartMetrics.length > 1 ? 140 : 180)}
+                            showPoints={false}
+                            initSteps={budget.initPoints}
+                            yLabel={`${info.label || metric}${info.unit ? `, ${info.unit}` : ""}`}
+                            hoveredStep={hoveredStep}
+                            onHoverStep={setHoveredStep}
+                            onClickStep={openStep}
                         />
                     </Box>
                 );
@@ -1365,6 +1568,11 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
                     resolution={objectiveInfo.resolution}
                     bestStep={bestStepNumber}
                     height={isMobile ? 150 : 180}
+                    initSteps={budget.initPoints}
+                    yLabel={`${objectiveInfo.label || ""}${objectiveInfo.unit ? `, ${objectiveInfo.unit}` : ""}`}
+                    hoveredStep={hoveredStep}
+                    onHoverStep={setHoveredStep}
+                    onClickStep={openStep}
                 />
             )}
         </Panel>
@@ -1435,6 +1643,8 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
                             columns={columns}
                             gridTemplate={gridTemplate}
                             compact={isMobile}
+                            highlighted={hoveredStep != null && log.currentStepVisual === hoveredStep && Boolean(log.candidateParams) && !log.isFinalReportMarker}
+                            onHoverStep={setHoveredStep}
                             bestLabels={bestLabelsByStep && !log.isFinalReportMarker ? bestLabelsByStep.get(log.currentStepVisual) || null : null}
                             isBest={!log.isFinalReportMarker && Boolean(log.candidateParams) && (bestSteps
                                 ? bestSteps.includes(log.currentStepVisual)
@@ -1576,6 +1786,7 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
                 <Box sx={{ display: "flex", flexDirection: "column", gap: { xs: 0.75, md: 1.25 }, flexShrink: { xs: 0, md: 1 }, minHeight: { md: 0 }, overflowY: { md: "auto" } }}>
                     {progressPanel}
                     {leaderPanel}
+                    {paramPanel}
                     {chartPanel}
                 </Box>
                 <Box sx={{ flexShrink: { xs: 0, md: 1 }, minHeight: { md: 0 }, display: "flex", flexDirection: "column" }}>
