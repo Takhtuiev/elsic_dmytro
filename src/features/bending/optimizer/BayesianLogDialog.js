@@ -386,6 +386,28 @@ const ConvergenceChart = memo(function ConvergenceChart({ points, goal, unit, re
 // ЛИДЕР
 // ============================================================================
 
+// Составная задача: результат каждой задачи — значение цели, параметры, шаг
+const ExtremesTable = ({ task, extremes }) => {
+    const objective = task?.spec?.objective?.name;
+    const info = task?.metricsInfo?.[objective] || {};
+    return (
+        <Box sx={{ display: "grid", gridTemplateColumns: "auto auto minmax(0, 1fr) auto", columnGap: 1.25, rowGap: 0.5, alignItems: "baseline", mb: 1, pb: 1, borderBottom: `1px solid ${C.border}` }}>
+            {extremes.map((e) => (
+                <React.Fragment key={e.goal}>
+                    <Typography sx={{ color: C.accent, fontSize: FS.sm, fontWeight: 700 }}>{String(e.goal).toUpperCase()}</Typography>
+                    <Typography sx={{ ...NUM, fontSize: FS.lg, fontWeight: 700, color: C.text }}>
+                        {Number.isFinite(e.value) ? formatMetricValue(e.value, info.resolution) : "—"}{info.unit ? `${NBSP}${info.unit}` : ""}
+                    </Typography>
+                    <Typography sx={{ ...NUM, fontSize: FS.sm, color: C.textDim }}>
+                        {Object.entries(e.candidateParams || {}).map(([k, v]) => `${task?.parameters?.[k]?.label || k} ${v}${task?.parameters?.[k]?.unit ? NBSP + task.parameters[k].unit : ""}`).join(", ")}
+                    </Typography>
+                    <Typography sx={{ ...NUM, fontSize: FS.xs, color: C.textMute }}>{e.step != null ? `step #${e.step}` : ""}</Typography>
+                </React.Fragment>
+            ))}
+        </Box>
+    );
+};
+
 const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, bestStepNumber, isFinal, open, onToggle }) {
     const summary = bestLog?.evaluationSummary || null;
     const columns = taskMetricColumns(task);
@@ -462,6 +484,9 @@ const LeaderPanel = memo(function LeaderPanel({ task, bestLog, bestStepLog, best
         >
             {open && summary && (
                 <Box sx={{ px: 1.25, py: 1 }}>
+                    {Array.isArray(bestLog?.extremes) && bestLog.extremes.length > 0 && (
+                        <ExtremesTable task={task} extremes={bestLog.extremes} />
+                    )}
                     {/* Метрики: подпись | значение | предел | статус */}
                     {/* Узкий экран: предел — под подписью, чтобы значению хватало ширины */}
                     <Box sx={{ display: "grid", gridTemplateColumns: { xs: "auto minmax(0, 1fr) 14px", sm: "auto minmax(0, 1fr) auto 14px" }, columnGap: 1.25, rowGap: 0.5, alignItems: "baseline" }}>
@@ -905,8 +930,8 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
     const toggleExpand = useCallback((id) => setExpanded((prev) => ({ ...prev, [id]: !prev[id] })), []);
     const toggleLeader = useCallback(() => setLeaderOpen((v) => !v), []);
 
-    const applyParameters = useCallback(() => {
-        const params = bestLog?.candidateParams;
+    const applyParameters = useCallback((chosen = null) => {
+        const params = chosen || bestLog?.candidateParams;
         if (!params) return;
         setParentState((prev) => {
             const next = { ...prev };
@@ -1254,7 +1279,7 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
                     <Button variant="text" onClick={onClose} sx={{ ...btnSx, color: C.textDim, mr: { md: "auto" }, order: { xs: 3, md: 0 } }}>
                         {hasResult ? "Discard & close" : "Close"}
                     </Button>
-                    {hasResult && (
+                    {hasResult && !activeTask.sequence && (
                         <Button variant="outlined" onClick={resume} startIcon={<ReplayIcon />}
                                 sx={{ ...btnSx, flex: { xs: 1, md: "none" }, color: C.accent, borderColor: "rgba(76,141,255,0.5)" }}>
                             Continue (+{budget.totalIterations})
@@ -1265,8 +1290,13 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
                             sx={{ ...btnSx, flex: { xs: 1, md: "none" }, ...(hasResult ? { color: C.text, borderColor: C.borderStrong } : { bgcolor: C.accent, color: "#fff", boxShadow: "none" }) }}>
                         {runStatus === "idle" ? "Start" : "Run again"}
                     </Button>
-                    {hasResult && (
-                        <Button variant="contained" onClick={applyParameters} startIcon={<CheckIcon />} disabled={!bestLog?.candidateParams}
+                    {hasResult && Array.isArray(bestLog?.extremes) && bestLog.extremes.length > 0 ? bestLog.extremes.map((e) => (
+                        <Button key={e.goal} variant="contained" onClick={() => applyParameters(e.candidateParams)} startIcon={<CheckIcon />} disabled={!e.candidateParams}
+                                sx={{ ...btnSx, flex: { xs: "1 1 100%", md: "none" }, bgcolor: C.ok, color: "#fff", boxShadow: "none", "&:hover": { bgcolor: "#249e63" } }}>
+                            Apply {e.goal}
+                        </Button>
+                    )) : hasResult && (
+                        <Button variant="contained" onClick={() => applyParameters()} startIcon={<CheckIcon />} disabled={!bestLog?.candidateParams}
                                 sx={{ ...btnSx, flex: { xs: "1 1 100%", md: "none" }, bgcolor: C.ok, color: "#fff", boxShadow: "none", "&:hover": { bgcolor: "#249e63" } }}>
                             Apply parameters
                         </Button>

@@ -187,10 +187,22 @@ export const PID_MIN_TEMP_TASK = defineTask({
 });
 
 // ============================================================================
+// ЗАДАЧА: обе фазы за один запуск — максимум и минимум пиковой температуры поверхности
+// Две задачи подряд тем же байесовским поиском; вторая начинает со всеми расчётами первой
+// (функция от фазы у них одна — меняется только направление поиска)
+// ============================================================================
+export const PID_RANGE_TASK = defineTask({
+    extends: PID_MAX_TEMP_TASK,
+    id: "pid_temp_range",
+    label: "PID: max & min surface temperature",
+    sequence: [PID_MAX_TEMP_TASK.id, PID_MIN_TEMP_TASK.id]
+});
+
+// ============================================================================
 // РЕЕСТР ЗАДАЧ
 // ============================================================================
 export const OPTIMIZER_TASKS = Object.fromEntries(
-    [GRID_LOAD_TASK, GRID_ERROR_TASK, PID_MAX_TEMP_TASK, PID_MIN_TEMP_TASK].map(t => [t.id, t])
+    [GRID_LOAD_TASK, GRID_ERROR_TASK, PID_MAX_TEMP_TASK, PID_MIN_TEMP_TASK, PID_RANGE_TASK].map(t => [t.id, t])
 );
 
 export const DEFAULT_TASK_ID = GRID_LOAD_TASK.id;
@@ -240,7 +252,8 @@ export function resolveOptimizerTask(
         settings: { ...task.settings, ...(settingsOverrides || {}) }
     };
     const { initPoints, totalIterations } = getAdaptiveOptimizerBudget(resolved);
-    resolved.budget = { initPoints, iterations: totalIterations };
+    // у составной задачи бюджет на каждую задачу последовательности
+    resolved.budget = { initPoints, iterations: resolved.sequence ? totalIterations / resolved.sequence.length : totalIterations };
     return resolved;
 }
 
@@ -268,10 +281,13 @@ export function getAdaptiveOptimizerBudget(task) {
     const initCap = hasBudget
         ? Math.max(6, Math.min(16, Math.floor(settings.totalBudgetIterations * 0.25)))
         : 16;
-    const initPoints = Math.min(totalIterations, Number.isFinite(settings.randomInitPoints)
+    const initPointsOne = Math.min(totalIterations, Number.isFinite(settings.randomInitPoints)
         ? Math.max(1, Math.floor(settings.randomInitPoints))
         : Math.min(initCap, Math.max(6, numParams * 4)));
-    return { initPoints, totalIterations };
+    // Составная задача: бюджет — на каждую задачу последовательности; стартовые точки — только у первой
+    // (следующие начинают с её расчётов)
+    const count = Array.isArray(task?.sequence) ? task.sequence.length : 1;
+    return { initPoints: initPointsOne, totalIterations: totalIterations * count };
 }
 
 // ============================================================================
@@ -335,6 +351,8 @@ function defineTask(input) {
         goal,
         unit: metrics[goalMetric].unit || "",
         isApplicable: typeof def.when === "function" ? def.when : undefined,
+        // задачи, решаемые подряд за один запуск (каждая — своим байесовским поиском)
+        sequence: Array.isArray(def.sequence) ? def.sequence : null,
         settings: { objectiveTransform: "auto", ...(def.settings || {}) },
         simOverrides: { ...(def.simulation || {}) },
         parameters: Object.fromEntries(

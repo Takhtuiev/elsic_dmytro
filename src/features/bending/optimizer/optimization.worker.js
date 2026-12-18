@@ -29,10 +29,66 @@ const postLog = (stepMode, text, snapshot) => {
             message: snapshot.message,
             evaluationSummary: snapshot.evaluationSummary || null,
             isFinalReportMarker: Boolean(snapshot.isFinalReportMarker),
+            // составная задача: результат каждой задачи последовательности
+            extremes: snapshot.extremes || null,
             finalMetricsCache: snapshot.finalMetricsCache || null
         }
     });
 };
+
+// Составная задача: задачи последовательности решаются подряд тем же байесовским поиском. Следующая
+// начинает со всеми расчётами предыдущих (наблюдения, модель, счётчик шагов): функция та же, меняется
+// только цель. Лучшая точка новой цели среди уже посчитанных берётся из журнала шагов; области поиска
+// и признаки сходимости — заново (они строились вокруг прежней цели)
+async function runSequence(task, baseParams, paramOverrides, settingsOverrides, simulate, onProgress) {
+    const steps = []; // посчитанные шаги: номер, параметры, метрики, сводка
+    const onStructuredLog = (stepMode, text, snapshot) => {
+        if (snapshot.candidateParams && Number.isFinite(snapshot.currentStepVisual) && !snapshot.isFinalReportMarker) {
+            steps.push({ step: snapshot.currentStepVisual, status: snapshot.status, params: snapshot.candidateParams, technicalMetrics: snapshot.technicalMetrics, summary: snapshot.evaluationSummary });
+        }
+        postLog(stepMode, text, snapshot);
+    };
+    const subtasks = task.sequence.map((id) => resolveOptimizerTask(id, baseParams, paramOverrides, settingsOverrides));
+    const total = subtasks.reduce((sum, t) => sum + t.budget.iterations, 0);
+    const extremes = [];
+    let state = null, last = null;
+    for (const sub of subtasks) {
+        if (stopRequested && last) break;
+        if (state) {
+            const goal = sub.goal, sign = goal === "max" ? 1 : -1;
+            const feasible = (st) => st.status === "SUCCESS" && Number.isFinite(st.summary?.objective?.value)
+                && (st.summary.constraints || []).every((c) => c.feasible !== false);
+            const best = steps.filter(feasible).reduce((a, st) => (!a || sign * st.summary.objective.value > sign * a.summary.objective.value ? st : a), null);
+            const none = goal === "max" ? -Infinity : Infinity;
+            state = {
+                ...state,
+                goalDirection: goal,
+                leaderConverged: false,
+                searchRegions: undefined,
+                gBestMetrics: best ? best.technicalMetrics : null,
+                gBestPhysical: best ? best.params : null,
+                gBestLoad: best ? best.summary.objective.value : none,
+                gBestConstraints: best ? (best.summary.constraints || []).map((c) => ({ name: c.name, value: c.value ?? null, min: c.min ?? null, max: c.max ?? null, violation: 0, feasible: true })) : null,
+                lastSignificantBestLoad: best ? best.summary.objective.value : none,
+                significantBestStep: best ? best.step : null,
+                lastEvaluatedBestStepNumber: best ? best.step : null,
+                fallbackMetrics: null, fallbackPhysical: null, fallbackLoad: none, fallbackConstraints: null, fallbackViolation: Infinity, fallbackObjective: none
+            };
+            postLog("SYSTEM", `Next goal: ${sub.label} — starting from ${steps.length} computed steps`, { status: "SUCCESS" });
+        }
+        last = await optimizeForMaxSpeed(baseParams, simulate, {
+            task: sub,
+            resumeState: state,
+            shouldStop: () => stopRequested,
+            onProgress: (percent, count, _total, snapshot) => onProgress(percent, count, total, snapshot),
+            onStructuredLog
+        });
+        state = last.resumeState;
+        const m = last.metrics || {};
+        extremes.push({ goal: sub.goal, label: sub.label, candidateParams: last.optimalLimits, value: m.achievedValue ?? null, step: m.bestStepNumber ?? null });
+    }
+    return { ...last, extremes, resumeState: null };
+}
 
 async function run(command, data) {
     const isContinue = command === "continue";
@@ -73,13 +129,15 @@ async function run(command, data) {
         });
     };
 
-    const result = await optimizeForMaxSpeed(baseParams, simulate, {
-        task,
-        resumeState,
-        shouldStop: () => stopRequested,
-        onProgress,
-        onStructuredLog: postLog
-    });
+    const result = task.sequence
+        ? await runSequence(task, baseParams, paramOverrides, data.options?.settingsOverrides || null, simulate, onProgress)
+        : await optimizeForMaxSpeed(baseParams, simulate, {
+            task,
+            resumeState,
+            shouldStop: () => stopRequested,
+            onProgress,
+            onStructuredLog: postLog
+        });
 
     lastRun = { resumeState: result.resumeState, baseParams, taskId, paramOverrides };
     const { resumeState: _omit, ...cleanResult } = result;
@@ -88,7 +146,9 @@ async function run(command, data) {
 
     const finalMessage = stopRequested
         ? "Optimization stopped by user. Best parameters found so far are selected."
-        : metrics.isFallbackActivated
+        : task.sequence
+            ? "Optimization completed for each goal. Choose which parameters to apply."
+            : metrics.isFallbackActivated
             ? "No configuration satisfied all constraints. The least-violating parameters are selected."
             : "Optimization completed. Optimal parameters selected.";
 
@@ -105,6 +165,7 @@ async function run(command, data) {
         message: null,
         bestStepNumber: metrics.bestStepNumber ?? null,
         isFinalReportMarker: true,
+        extremes: result.extremes || null,
         finalMetricsCache: { ...metrics, unit: task.unit || "", iterations: bestTm.iterations || {} }
     });
 
