@@ -318,7 +318,8 @@ const ParamChart = memo(function ParamChart({ points, xMin, xMax, xLabel, xUnit,
         const x1 = Number.isFinite(xMax) && xMax > x0 ? xMax : Math.max(x0 + 1, ...valid.map((p) => p.x));
         const logX = x0 > 0 && x1 / x0 > 30;
         const tx = logX ? Math.log10 : (v) => v;
-        const m = { l: 52, r: 10, t: 12, b: 18 };
+        // снизу две строки: значения min / max и подпись параметра
+        const m = { l: 52, r: 10, t: 14, b: 28 };
         const plotW = Math.max(10, width - m.l - m.r), plotH = height - m.t - m.b;
         const x = (v) => m.l + ((tx(Math.max(v, logX ? x0 : -Infinity)) - tx(x0)) / (tx(x1) - tx(x0))) * plotW;
         const y = (v) => m.t + (1 - (v - lo) / (hi - lo)) * plotH;
@@ -361,13 +362,13 @@ const ParamChart = memo(function ParamChart({ points, xMin, xMax, xLabel, xUnit,
                         </g>
                     ))}
                     {yLabel && <text x={model.m.l} y={model.m.t - 2} fill={C.textMute} fontSize="9" fontFamily={MONO}>{yLabel}</text>}
-                    <text x={model.m.l} y={height - 4} fill={C.textMute} fontSize="9" fontFamily={MONO}>{fmtX(model.x0)}</text>
-                    <text x={model.m.l + model.plotW} y={height - 4} textAnchor="end" fill={C.textMute} fontSize="9" fontFamily={MONO}>{fmtX(model.x1)}</text>
-                    <text x={model.m.l + model.plotW / 2} y={height - 4} textAnchor="middle" fill={C.textMute} fontSize="9" fontFamily={MONO}>{xLabel}{model.logX ? " · log" : ""}</text>
+                    <text x={model.m.l} y={height - 15} fill={C.textMute} fontSize="9" fontFamily={MONO}>{fmtX(model.x0)}</text>
+                    <text x={model.m.l + model.plotW} y={height - 15} textAnchor="end" fill={C.textMute} fontSize="9" fontFamily={MONO}>{fmtX(model.x1)}</text>
+                    <text x={model.m.l + model.plotW / 2} y={height - 3} textAnchor="middle" fill={C.textDim} fontSize="9" fontFamily={MONO}>{xLabel}{model.logX ? " · log" : ""}</text>
                     {[limits?.min, limits?.max].filter(Number.isFinite).map((lim) => (
                         <g key={lim}>
                             <line x1={model.m.l} x2={model.m.l + model.plotW} y1={model.y(lim)} y2={model.y(lim)} stroke={C.warn} strokeDasharray="5 3" strokeWidth="1" />
-                            <text x={model.m.l + model.plotW} y={model.y(lim) - 3} textAnchor="end" fill={C.warn} fontSize="9" fontFamily={MONO}>limit {axisText(lim)}</text>
+                            <text x={model.m.l + 3} y={model.y(lim) < model.m.t + 12 ? model.y(lim) + 10 : model.y(lim) - 3} fill={C.warn} fontSize="9" fontFamily={MONO}>limit {axisText(lim)}</text>
                         </g>
                     ))}
                     {model.pathD && <path d={model.pathD} fill="none" stroke={C.textDim} strokeWidth="1.2" />}
@@ -383,7 +384,7 @@ const ParamChart = memo(function ParamChart({ points, xMin, xMax, xLabel, xUnit,
                             <g key={i}>
                                 <circle cx={cx} cy={cy} r={5} fill={mk.color} stroke={C.bg} strokeWidth="1.5" />
                                 <text x={cx} y={above ? cy - 8 : cy + 15} textAnchor={anchor} fill={mk.color} fontSize="10" fontWeight="700" fontFamily={MONO}>
-                                    {mk.arrow} {mk.label} {formatMetricValue(mk.y, resolution)} @ {fmtX(mk.x)}
+                                    {mk.arrow} {mk.label}{connect ? ` ${formatMetricValue(mk.y, resolution)} @ ${fmtX(mk.x)}` : ""}
                                 </text>
                             </g>
                         );
@@ -1341,7 +1342,7 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
             {panelMetrics.map((metric) => {
                 const info = activeTask.metricsInfo?.[metric] || {};
                 return (
-                    <Box key={metric} sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: `repeat(${paramKeys.length}, minmax(0, 1fr))` }, columnGap: 1 }}>
+                    <Box key={metric} sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", columnGap: 1, "& + &": { mt: 0.75, pt: 0.75, borderTop: `1px solid ${C.border}` } }}>
                         {paramKeys.map((key) => {
                             const cfg = activeTask.parameters[key];
                             const pts = stepLogs
@@ -1375,7 +1376,7 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
                                     markers={markers}
                                     connect={paramKeys.length === 1}
                                     limits={{ min: info.min, max: info.max }}
-                                    height={isMobile ? 150 : (panelMetrics.length > 1 ? 160 : 200)}
+                                    height={isMobile ? 160 : (panelMetrics.length > 1 ? 170 : 210)}
                                     hoveredStep={hoveredStep}
                                     onHoverStep={setHoveredStep}
                                     onClickStep={openStep}
