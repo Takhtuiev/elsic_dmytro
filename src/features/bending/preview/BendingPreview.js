@@ -372,20 +372,10 @@ const RangeBar = ({ min, max, mean, limit, meanSelected, onMean, meanText }) => 
 };
 
 const PhaseRangePanel = ({ phaseRange, view, onChange, mean, decompositionC }) => {
-    if (!phaseRange || phaseRange.status === "none") return null;
+    // панель — только когда диапазон найден: пока идёт фоновый обход, её нет
+    if (phaseRange?.status !== "done") return null;
     const label = (text) => <Typography noWrap sx={{ fontSize: "0.72rem", color: "text.secondary" }}>{text}</Typography>;
     const frameSx = (theme) => ({ mx: 1.5, mt: 1, px: 1.25, py: 0.75, borderRadius: 1, border: "1px solid", borderColor: theme.palette.divider });
-    if (phaseRange.status !== "done") {
-        const pct = phaseRange.total ? Math.min(100, (100 * (phaseRange.done || 0)) / phaseRange.total) : null;
-        return (
-            <Box sx={(theme) => ({ ...frameSx(theme), display: "flex", alignItems: "center", gap: 1.5 })}>
-                {label("Range by PID phase")}
-                {phaseRange.status === "error"
-                    ? label(`not available (${phaseRange.error})`)
-                    : <LinearProgress variant={pct == null ? "indeterminate" : "determinate"} value={pct ?? 0} sx={{ flexGrow: 1, maxWidth: 200, height: 3, borderRadius: 1 }} />}
-            </Box>
-        );
-    }
     const r = phaseRange.range;
     const t = r?.heatingTime, p = r?.peakSurface;
     if (!t?.min || !t?.max) return null;
