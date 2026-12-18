@@ -22,18 +22,6 @@ import { ERROR_RESOLUTION_K } from "../simulation/heating2DModel";
 //   extends — взять другую задачу за основу и изменить только указанное.
 // ============================================================================
 
-// Обход периодического параметра (periodicScan.js): точек грубого обхода; золотое сечение сужает
-// вилку ± шаг обхода до шага параметра (его разрешения)
-export const SCAN_POINTS = 8;
-export const GOLDEN_RATIO = (Math.sqrt(5) - 1) / 2;
-export function goldenSteps(bracket, resolution) {
-    if (!(bracket > resolution) || !(resolution > 0)) return 0;
-    return Math.ceil(Math.log(bracket / resolution) / Math.log(1 / GOLDEN_RATIO)) + 1;
-}
-export function periodicScanBudget(range, resolution, extremesCount) {
-    return SCAN_POINTS + extremesCount * goldenSteps(2 * range / SCAN_POINTS, resolution);
-}
-
 // Потолок обрыва прогона = предел накапливаемой метрики × этот множитель
 const ABORT_CEILING_FACTOR = 3;
 
@@ -157,16 +145,12 @@ export const GRID_ERROR_TASK = defineTask({
 });
 
 // ============================================================================
-// ЗАДАЧА: сдвиг фазы ПИД — диапазон пиковой температуры поверхности (максимум и минимум за один запуск)
-// Параметр один и периодический: вместо байесовского поиска — обход периода и золотое сечение
-// (periodicScan.js); находятся обе фазы — самая неблагоприятная и самая благоприятная
+// ЗАДАЧА: сдвиг фазы ПИД — максимум температуры поверхности
 // ============================================================================
-export const PID_RANGE_TASK = defineTask({
-    id: "pid_temp_range",
-    label: "PID: surface temperature range (max & min)",
+export const PID_MAX_TEMP_TASK = defineTask({
+    id: "pid_max_temp",
+    label: "PID: maximum surface temperature",
     when: machineHasPid,
-    method: "periodicScan",
-    extremes: ["max", "min"],
 
     params: {
         pidPhaseOffsetSeconds: {
@@ -193,10 +177,20 @@ export const PID_RANGE_TASK = defineTask({
 });
 
 // ============================================================================
+// ЗАДАЧА: сдвиг фазы ПИД — минимум пиковой температуры поверхности
+// ============================================================================
+export const PID_MIN_TEMP_TASK = defineTask({
+    extends: PID_MAX_TEMP_TASK,
+    id: "pid_min_temp",
+    label: "PID: minimum peak surface temperature",
+    minimize: "peakSurfaceTemp"
+});
+
+// ============================================================================
 // РЕЕСТР ЗАДАЧ
 // ============================================================================
 export const OPTIMIZER_TASKS = Object.fromEntries(
-    [GRID_LOAD_TASK, GRID_ERROR_TASK, PID_RANGE_TASK].map(t => [t.id, t])
+    [GRID_LOAD_TASK, GRID_ERROR_TASK, PID_MAX_TEMP_TASK, PID_MIN_TEMP_TASK].map(t => [t.id, t])
 );
 
 export const DEFAULT_TASK_ID = GRID_LOAD_TASK.id;
@@ -264,15 +258,6 @@ export function resolveOptimizerTask(
  * @returns {{ initPoints: number, totalIterations: number }}
  */
 export function getAdaptiveOptimizerBudget(task) {
-    // обход периода: число расчётов известно заранее (обход + золотое сечение до шага параметра)
-    if (task?.method === "periodicScan") {
-        const p = Object.values(task.parameters || {})[0] || {};
-        const range = Number.isFinite(p.max) && Number.isFinite(p.min) ? p.max - p.min : NaN;
-        if (Number.isFinite(range) && range > 0) {
-            const resolution = Number.isFinite(p.step) && p.step > 0 ? p.step : range * 1e-4;
-            return { initPoints: SCAN_POINTS, totalIterations: periodicScanBudget(range, resolution, (task.extremes || [task.goal]).length) };
-        }
-    }
     const numParams = Math.max(1, Object.keys(task?.parameters || {}).length);
     /** @type {OptimizerSettings} */
     const settings = task?.settings || {};
@@ -350,9 +335,6 @@ function defineTask(input) {
         goal,
         unit: metrics[goalMetric].unit || "",
         isApplicable: typeof def.when === "function" ? def.when : undefined,
-        // способ поиска: байесовский (по умолчанию) или обход периодического параметра; экстремумы обхода
-        method: def.method || "bayes",
-        extremes: def.extremes || null,
         settings: { objectiveTransform: "auto", ...(def.settings || {}) },
         simOverrides: { ...(def.simulation || {}) },
         parameters: Object.fromEntries(
