@@ -316,45 +316,50 @@ const Stat = ({ label, value, unit, note, sub, subTitle, tone, emphasis, hero, s
     </Box>
 );
 
-// Крайние случаи по фазе регулятора: для каждой величины — min и max по фазе и основной расчёт
-// (средняя температура ТЭНов). Значения — кнопки: все графики пересчитываются при фазе этого случая
-// (mean — основной расчёт). Пока идёт фоновый обход — прогресс
+// Крайние случаи по фазе регулятора: таблица «величина × min / mean / max». mean — основной расчёт
+// (средняя температура ТЭНов, без колебаний), min и max — крайние фазы. Каждое значение — кнопка: все
+// графики пересчитываются при его фазе (mean — основной расчёт); выбранный столбец подсвечен.
+// Пока идёт фоновый обход — прогресс
 const PHASE_VIEWS = [
     { key: "tmin", pick: (r) => r.heatingTime?.min },
     { key: "tmax", pick: (r) => r.heatingTime?.max },
     { key: "pmin", pick: (r) => r.peakSurface?.min },
     { key: "pmax", pick: (r) => r.peakSurface?.max }
 ];
-
-const PhaseChip = ({ text, title, selected, onClick, tone }) => (
+const PhaseCell = ({ value, phase, selected, onClick, title, tone }) => (
     <ButtonBase
         onClick={onClick}
         title={title}
         sx={(theme) => ({
-            ...NUMERIC_SX, justifySelf: "start", px: 0.75, py: 0.125, borderRadius: 1, fontSize: "0.8rem", fontWeight: 600,
-            whiteSpace: "nowrap", border: "1px solid",
-            color: tone ? `${tone}.main` : "text.primary",
+            justifyContent: "flex-start", px: 1, py: 0.25, borderRadius: 1, minWidth: 0, whiteSpace: "nowrap",
+            ...NUMERIC_SX, fontSize: "0.82rem", fontWeight: 600, color: tone ? `${tone}.main` : "text.primary",
+            border: "1px solid",
             borderColor: selected ? theme.palette.primary.main : "transparent",
-            bgcolor: selected ? alpha(theme.palette.primary.main, 0.1) : "transparent",
-            "&:hover": { bgcolor: alpha(theme.palette.primary.main, 0.08) }
+            bgcolor: selected ? alpha(theme.palette.primary.main, 0.08) : "transparent",
+            "&:hover": { bgcolor: alpha(theme.palette.primary.main, selected ? 0.12 : 0.05) }
         })}
     >
-        {text}
+        {value}
+        {tone === "error" && <WarningAmberIcon sx={{ fontSize: "0.9rem", ml: 0.25 }} />}
+        {phase != null && (
+            <Box component="span" sx={{ fontWeight: 400, fontSize: "0.66rem", color: "text.secondary", ml: 0.75 }}>
+                @ {formatTime(phase)}
+            </Box>
+        )}
     </ButtonBase>
 );
 
 const PhaseRangePanel = ({ phaseRange, view, onChange, mean, decompositionC }) => {
-    if (!phaseRange || phaseRange.status === "none") return null;
-    const label = (text) => <Typography noWrap sx={{ fontSize: "0.72rem", color: "text.secondary" }}>{text}</Typography>;
+    if (!phaseRange || phaseRange.status === "none" || phaseRange.status === "error") return null;
+    const caption = (text, sx) => <Typography noWrap sx={{ fontSize: "0.7rem", color: "text.secondary", ...sx }}>{text}</Typography>;
     const frameSx = (theme) => ({ mx: 1.5, mt: 1, px: 1.25, py: 0.75, borderRadius: 1, border: "1px solid", borderColor: theme.palette.divider });
     if (phaseRange.status !== "done") {
-        if (phaseRange.status === "error") return null;
         const pct = phaseRange.total ? Math.min(100, (100 * (phaseRange.done || 0)) / phaseRange.total) : 0;
         return (
             <Box sx={(theme) => ({ ...frameSx(theme), display: "flex", alignItems: "center", gap: 1.5 })}>
-                {label("Range by PID phase")}
+                {caption("Range by PID phase")}
                 <LinearProgress variant="determinate" value={pct} sx={{ flexGrow: 1, height: 4, borderRadius: 2 }} />
-                <Typography sx={{ ...NUMERIC_SX, fontSize: "0.72rem", color: "text.secondary", minWidth: "2.5em", textAlign: "right" }}>
+                <Typography sx={{ ...NUMERIC_SX, fontSize: "0.7rem", color: "text.secondary", minWidth: "2.5em", textAlign: "right" }}>
                     {Math.round(pct)}%
                 </Typography>
             </Box>
@@ -363,40 +368,45 @@ const PhaseRangePanel = ({ phaseRange, view, onChange, mean, decompositionC }) =
     const r = phaseRange.range;
     const t = r?.heatingTime, p = r?.peakSurface;
     if (!t?.min || !t?.max) return null;
-    const pick = (k) => () => onChange(view === k ? null : k);
     const limit = Number(decompositionC);
-    const phaseTitle = (pt) => `PID phase ${formatTime(pt.phase)}${pt.side ? ` · ${pt.side} surface` : ""} — click to recalculate all charts at this phase`;
     const rows = [
-        { label: "Heating", min: t.min, max: t.max, kMin: "tmin", kMax: "tmax", fmt: (v) => formatTime(v), mean: mean?.timeS },
-        p?.min && p?.max && { label: "Peak T", min: p.min, max: p.max, kMin: "pmin", kMax: "pmax", fmt: (v) => `${v.toFixed(1)} °C`, mean: mean?.peakC, limit }
+        { label: "Heating time", min: t.min, max: t.max, kMin: "tmin", kMax: "tmax", fmt: (v) => formatTime(v), mean: mean?.timeS },
+        p?.min && p?.max && { label: "Peak surface T", min: p.min, max: p.max, kMin: "pmin", kMax: "pmax", fmt: (v) => `${v.toFixed(1)} °C`, mean: mean?.peakC, limit }
     ].filter(Boolean);
-    const over = (row, v) => Number.isFinite(row.limit) && v > row.limit;
+    const extreme = (row, pt, k) => {
+        const over = Number.isFinite(row.limit) && pt.value > row.limit;
+        return (
+            <PhaseCell
+                key={k}
+                value={row.fmt(pt.value)}
+                phase={pt.phase}
+                tone={over ? "error" : undefined}
+                selected={view === k}
+                onClick={() => onChange(view === k ? null : k)}
+                title={`At PID phase ${formatTime(pt.phase)}${pt.side ? `, ${pt.side} surface` : ""}${over ? ` — above the decomposition temperature ${row.limit} °C` : ""}. Click to show all charts at this phase.`}
+            />
+        );
+    };
     return (
-        <Box title={`Range over the whole regulator cycle (${formatTime(r.period)}), ${r.runs} simulations`}
-             sx={(theme) => ({ ...frameSx(theme), display: "grid", gridTemplateColumns: "auto auto auto auto auto 1fr", columnGap: 0.5, rowGap: 0.25, alignItems: "center" })}>
-            <span />
-            {label("min")}
-            <span />
-            {label("max")}
-            {label("mean")}
-            <span />
-            {rows.map((row) => (
-                <React.Fragment key={row.label}>
-                    <Box sx={{ pr: 1 }}>{label(row.label)}</Box>
-                    <PhaseChip text={row.fmt(row.min.value)} title={phaseTitle(row.min)} selected={view === row.kMin}
-                               onClick={pick(row.kMin)} tone={over(row, row.min.value) ? "error" : undefined} />
-                    <Typography sx={{ fontSize: "0.75rem", color: "text.secondary" }}>–</Typography>
-                    <PhaseChip text={row.fmt(row.max.value)} title={phaseTitle(row.max)} selected={view === row.kMax}
-                               onClick={pick(row.kMax)} tone={over(row, row.max.value) ? "error" : undefined} />
-                    {Number.isFinite(row.mean)
-                        ? <PhaseChip text={row.fmt(row.mean)} selected={view == null} onClick={() => onChange(null)}
-                                     title="Heaters at the mean regulator temperature, without oscillation (main result): practically the average over all phases" />
-                        : <span />}
-                    {Number.isFinite(row.limit) && row.max.value > row.limit
-                        ? <Typography noWrap sx={{ fontSize: "0.72rem", color: "error.main", pl: 1 }}>above decomposition {row.limit} °C</Typography>
-                        : <span />}
-                </React.Fragment>
-            ))}
+        <Box sx={frameSx} title={`Phase of the regulator cycle when the sheet enters is random. Searched over the whole cycle (${formatTime(r.period)}), ${r.runs} simulations.`}>
+            <Box sx={{ display: "grid", gridTemplateColumns: "auto repeat(3, minmax(0, 1fr))", columnGap: 0.5, rowGap: 0.125, alignItems: "center" }}>
+                {caption("PID phase", { fontSize: "0.72rem", pr: 1.25 })}
+                {caption("min", { px: 1 })}
+                {caption("mean", { px: 1 })}
+                {caption("max", { px: 1 })}
+                {rows.map((row) => (
+                    <React.Fragment key={row.label}>
+                        {caption(row.label, { fontSize: "0.72rem", pr: 1.25 })}
+                        {extreme(row, row.min, row.kMin)}
+                        {Number.isFinite(row.mean)
+                            ? <PhaseCell value={row.fmt(row.mean)} selected={view == null} onClick={() => onChange(null)}
+                                         title="Heaters at the mean regulator temperature, without oscillation (main result): practically the average over all phases. Click to show its charts." />
+                            : <span />}
+                        {extreme(row, row.max, row.kMax)}
+                    </React.Fragment>
+                ))}
+            </Box>
+            {caption("Charts show the framed value · click a value to see charts at its phase", { fontSize: "0.66rem", mt: 0.25 })}
         </Box>
     );
 };
