@@ -1510,7 +1510,7 @@ function generateDiscreteSobolPoints({
 // Внутренние блоки ниже разделены по ответственности; алгоритм не изменён.
 // ============================================================================
 
-function createProfileContext(res) {
+export function createProfileContext(res) {
     const prof = res?.temperatureProfile;
     const findYIndex = (yMm) => {
         const yCoords = prof?.yCoordinatesMm;

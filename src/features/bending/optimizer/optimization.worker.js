@@ -1,5 +1,6 @@
 /* eslint-disable no-restricted-globals */
 import { optimizeForMaxSpeed } from "./optimizer.js";
+import { scanPeriodicExtremes } from "./periodicScan.js";
 import { simulate2DHeating } from "../simulation/heating2DModel.js";
 import { resolveOptimizerTask, DEFAULT_TASK_ID } from "./optimizer.config.js";
 
@@ -29,6 +30,8 @@ const postLog = (stepMode, text, snapshot) => {
             message: snapshot.message,
             evaluationSummary: snapshot.evaluationSummary || null,
             isFinalReportMarker: Boolean(snapshot.isFinalReportMarker),
+            // обход периодического параметра: все найденные экстремумы (каждый — со своими параметрами)
+            extremes: snapshot.extremes || null,
             finalMetricsCache: snapshot.finalMetricsCache || null
         }
     });
@@ -73,13 +76,16 @@ async function run(command, data) {
         });
     };
 
-    const result = await optimizeForMaxSpeed(baseParams, simulate, {
-        task,
-        resumeState,
-        shouldStop: () => stopRequested,
-        onProgress,
-        onStructuredLog: postLog
-    });
+    const isScan = task.method === "periodicScan";
+    const result = isScan
+        ? await scanPeriodicExtremes(baseParams, simulate, { task, shouldStop: () => stopRequested, onProgress, onStructuredLog: postLog })
+        : await optimizeForMaxSpeed(baseParams, simulate, {
+            task,
+            resumeState,
+            shouldStop: () => stopRequested,
+            onProgress,
+            onStructuredLog: postLog
+        });
 
     lastRun = { resumeState: result.resumeState, baseParams, taskId, paramOverrides };
     const { resumeState: _omit, ...cleanResult } = result;
@@ -88,7 +94,9 @@ async function run(command, data) {
 
     const finalMessage = stopRequested
         ? "Optimization stopped by user. Best parameters found so far are selected."
-        : metrics.isFallbackActivated
+        : isScan
+            ? "Scan completed. Phases of the maximum and the minimum found."
+            : metrics.isFallbackActivated
             ? "No configuration satisfied all constraints. The least-violating parameters are selected."
             : "Optimization completed. Optimal parameters selected.";
 
@@ -105,6 +113,7 @@ async function run(command, data) {
         message: null,
         bestStepNumber: metrics.bestStepNumber ?? null,
         isFinalReportMarker: true,
+        extremes: result.extremes || null,
         finalMetricsCache: { ...metrics, unit: task.unit || "", iterations: bestTm.iterations || {} }
     });
 
