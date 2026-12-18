@@ -596,12 +596,6 @@ const LogRow = memo(function LogRow({ log, expanded, onToggle, task, columns, gr
     const goal = goalMeta(log.goal, task?.goals);
     const showGoal = Array.isArray(task?.goals) && !compact;
     const leaderText = bestLabels && bestLabels.length > 0 ? `★ best ${bestLabels.join(", ")}` : "★ leader";
-    // несколько целей: один столбец — цель шага и её значение
-    const goalInfo = goal ? task?.metricsInfo?.[goal.metric] || {} : null;
-    const goalValue = goal ? summaryValue(log.evaluationSummary, goal.metric) : null;
-    const goalText = goal
-        ? `${goal.arrow} ${goal.label}  ${Number.isFinite(goalValue) && !failed ? formatMetricValue(goalValue, goalInfo.resolution) : "—"}${goalInfo.unit ? `${NBSP}${goalInfo.unit}` : ""}`
-        : "";
     const isStep = Boolean(log.candidateParams) && !log.isFinalReportMarker;
     const hasDetails = Boolean(log.candidateParams);
     const mode = modeMeta(log.stepMode);
@@ -609,6 +603,12 @@ const LogRow = memo(function LogRow({ log, expanded, onToggle, task, columns, gr
     const outcome = isStep ? stepOutcome(log) : null;
     const failed = log.type === "abort" || log.type === "error";
     const simMs = log.technicalMetrics?.calculationTimeMs;
+    // несколько целей: один столбец — цель шага и её значение
+    const goalInfo = goal ? task?.metricsInfo?.[goal.metric] || {} : null;
+    const goalValue = goal ? summaryValue(log.evaluationSummary, goal.metric) : null;
+    const goalText = goal
+        ? `${goal.arrow} ${goal.label}  ${Number.isFinite(goalValue) && !failed ? formatMetricValue(goalValue, goalInfo.resolution) : "—"}${goalInfo.unit ? `${NBSP}${goalInfo.unit}` : ""}`
+        : "";
 
     const toggle = () => hasDetails && onToggle(log.id);
     const onKeyDown = (e) => {
