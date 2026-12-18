@@ -596,6 +596,12 @@ const LogRow = memo(function LogRow({ log, expanded, onToggle, task, columns, gr
     const goal = goalMeta(log.goal, task?.goals);
     const showGoal = Array.isArray(task?.goals) && !compact;
     const leaderText = bestLabels && bestLabels.length > 0 ? `★ best ${bestLabels.join(", ")}` : "★ leader";
+    // несколько целей: один столбец — цель шага и её значение
+    const goalInfo = goal ? task?.metricsInfo?.[goal.metric] || {} : null;
+    const goalValue = goal ? summaryValue(log.evaluationSummary, goal.metric) : null;
+    const goalText = goal
+        ? `${goal.arrow} ${goal.label}  ${Number.isFinite(goalValue) && !failed ? formatMetricValue(goalValue, goalInfo.resolution) : "—"}${goalInfo.unit ? `${NBSP}${goalInfo.unit}` : ""}`
+        : "";
     const isStep = Boolean(log.candidateParams) && !log.isFinalReportMarker;
     const hasDetails = Boolean(log.candidateParams);
     const mode = modeMeta(log.stepMode);
@@ -651,12 +657,12 @@ const LogRow = memo(function LogRow({ log, expanded, onToggle, task, columns, gr
                     {goal && !showGoal && <Box component="span" sx={{ color: goal.color, ml: 0.4 }} title={`goal: ${goal.label}`}>{goal.arrow}</Box>}
                 </Box>
                 {showGoal && (isStep || log.isFinalReportMarker) && (
-                    <Box sx={{ ...NUM, color: goal?.color || C.textMute, fontWeight: 700, fontSize: FS.xs, whiteSpace: "nowrap" }}>
-                        {goal ? `${goal.arrow} ${goal.label}` : ""}
+                    <Box sx={{ ...NUM, color: goal?.color || C.textMute, fontWeight: 700, whiteSpace: "pre" }}>
+                        {goalText}
                     </Box>
                 )}
 
-                {(isStep || log.isFinalReportMarker) && !compact && metricCells.map((c) => (
+                {(isStep || log.isFinalReportMarker) && !compact && !showGoal && metricCells.map((c) => (
                     <Box key={c.key} sx={{ ...NUM, textAlign: "right", color: c.color, fontWeight: c.color === C.accent ? 700 : 500, whiteSpace: "nowrap" }}>
                         {c.text}
                     </Box>
@@ -675,13 +681,14 @@ const LogRow = memo(function LogRow({ log, expanded, onToggle, task, columns, gr
                 {/* Узкий экран: метрики строкой под номером */}
                 {(isStep || log.isFinalReportMarker) && compact && (
                     <Box sx={{ ...NUM, display: "flex", flexWrap: "wrap", columnGap: 1.25, minWidth: 0 }}>
-                        {metricCells.map((c) => (
+                        {goal ? (
+                            <Box component="span" sx={{ color: goal.color, fontWeight: 700, whiteSpace: "pre" }}>{goalText}</Box>
+                        ) : metricCells.map((c) => (
                             <span key={c.key}>
                                 <Box component="span" sx={{ color: C.textMute }}>{c.label} </Box>
                                 <Box component="span" sx={{ color: c.color, fontWeight: 700 }}>{c.text}</Box>
                             </span>
                         ))}
-                        {goal && <Box component="span" sx={{ color: goal.color, fontWeight: 700 }}>{goal.arrow} {goal.label}</Box>}
                         {isBest && <Box component="span" sx={{ color: LEADER_COLOR, fontWeight: 800 }}>{leaderText}</Box>}
                         {outcome && outcome.label !== "ok" && <Box component="span" sx={{ color: outcome.color }}>{outcome.label}</Box>}
                     </Box>
@@ -1101,7 +1108,9 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
     // Колонки таблицы журнала: шаг | режим | метрики… | время, мс | итог
     const gridTemplate = isMobile
         ? "56px 52px minmax(0, 1fr)"
-        : `62px 56px ${goals ? "72px " : ""}${columns.map(() => "minmax(84px, max-content)").join(" ")} 56px minmax(80px, 1fr)`;
+        : goals
+            ? "62px 56px minmax(170px, max-content) 56px minmax(80px, 1fr)"
+            : `62px 56px ${columns.map(() => "minmax(84px, max-content)").join(" ")} 56px minmax(80px, 1fr)`;
 
     // ========================================================================
     // РЕНДЕР
@@ -1301,8 +1310,8 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
         }}>
             <span>Step</span>
             <span>Mode</span>
-            {goals && <span>Goal</span>}
-            {columns.map((c) => (
+            {goals && <span>Goal · result</span>}
+            {!goals && columns.map((c) => (
                 <Box key={c.name} component="span" sx={{ textAlign: "right", whiteSpace: "nowrap", color: c.isObjective ? C.accent : C.textMute }}>
                     {c.label}{c.unit ? <Box component="span" sx={{ textTransform: "none", fontWeight: 500 }}>{` ${c.unit}`}</Box> : null}
                 </Box>
