@@ -67,6 +67,8 @@ self.onmessage = (event) => {
             coolingTimeSeconds: result2D?.coolingTimeSeconds,
             status: result2D?.status,
             warnings: result2D?.warnings,
+            reachedTarget: result2D?.reachedTarget,
+            heatingPeakTemperature: result2D?.heatingPeakTemperature,
             technicalMetrics: result2D?.technicalMetrics // Прокидываем объединенную структуру
         };
 

@@ -832,8 +832,8 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
                             label="Heating time"
                             value={isNum(result2D?.heatingTimeSeconds) ? formatTime(result2D.heatingTimeSeconds) : null}
                             sub={<>
-                                {isNum(heatingDeltaT) && <>ΔT = <SubNum>{heatingDeltaT.toFixed(1)} °C</SubNum> · </>}
-                                {phaseOverride == null ? "mean heaters" : `PID phase ${formatTime(phaseOverride)}`}
+                                {isNum(heatingDeltaT) && <>ΔT = <SubNum>{heatingDeltaT.toFixed(1)} °C</SubNum>{phaseOverride != null && " · "}</>}
+                                {phaseOverride != null && `PID phase ${formatTime(phaseOverride)}`}
                             </>}
                             tone={status?.type === "error" ? "error" : undefined}
                             hero
