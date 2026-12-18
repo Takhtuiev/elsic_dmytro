@@ -38,10 +38,19 @@ const postLog = (stepMode, text, snapshot) => {
     });
 };
 
-// Составная задача: задачи последовательности решаются подряд тем же байесовским поиском. Следующая
-// начинает со всеми расчётами предыдущих (наблюдения, модель, счётчик шагов): функция та же, меняется
-// только цель. Лучшая точка новой цели среди уже посчитанных берётся из журнала шагов; области поиска
-// и признаки сходимости — заново (они строились вокруг прежней цели)
+// Составная задача: цели (задачи последовательности) ищутся поочерёдно тем же байесовским поиском,
+// по шагу на цель. Наблюдения, модель, счётчик шагов — общие: каждая цель видит все точки обеих.
+// У каждой цели свои лучшая точка, области поиска и счётчики сходимости; сошедшаяся цель выбывает.
+// Стартовые точки — общие, их считает первая цель
+const GOAL_STATE_KEYS = [
+    "goalDirection", "leaderConverged", "searchRegions", "convergence",
+    "gBestMetrics", "gBestPhysical", "gBestLoad", "gBestConstraints",
+    "lastSignificantBestLoad", "significantBestStep", "lastEvaluatedBestStepNumber",
+    "fallbackMetrics", "fallbackPhysical", "fallbackLoad", "fallbackConstraints", "fallbackViolation", "fallbackObjective"
+];
+const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => k in obj).map((k) => [k, obj[k]]));
+const omit = (obj, keys) => Object.fromEntries(Object.entries(obj).filter(([k]) => !keys.includes(k)));
+
 async function runSequence(task, baseParams, paramOverrides, settingsOverrides, simulate, onProgress) {
     const steps = []; // посчитанные шаги: номер, параметры, метрики, сводка
     let current = null; // { goal, index }
@@ -51,59 +60,81 @@ async function runSequence(task, baseParams, paramOverrides, settingsOverrides, 
         }
         postLog(stepMode, text, { ...snapshot, goal: current?.goal });
     };
-    const feasible = (st) => st.status === "SUCCESS" && Number.isFinite(st.summary?.objective?.value)
+    // расчёт завершён (с предупреждениями модели или без) и все ограничения выполнены
+    const feasible = (st) => (st.status === "SUCCESS" || st.status === "WARN") && Number.isFinite(st.summary?.objective?.value)
         && (st.summary.constraints || []).every((c) => c.feasible !== false);
     const bestFor = (goal) => {
         const sign = goal === "max" ? 1 : -1;
         return steps.filter(feasible).reduce((a, st) => (!a || sign * st.summary.objective.value > sign * a.summary.objective.value ? st : a), null);
     };
     const subtasks = task.sequence.map((id) => resolveOptimizerTask(id, baseParams, paramOverrides, settingsOverrides));
-    const total = subtasks.reduce((sum, t) => sum + t.budget.iterations, 0);
-    const extremes = [];
-    let state = null, last = null;
-    for (const [index, sub] of subtasks.entries()) {
-        if (stopRequested && last) break;
-        current = { goal: sub.goal, index };
-        if (state) {
-            const goal = sub.goal;
-            const best = bestFor(goal);
-            const none = goal === "max" ? -Infinity : Infinity;
-            state = {
-                ...state,
-                goalDirection: goal,
-                leaderConverged: false,
-                searchRegions: undefined,
-                gBestMetrics: best ? best.technicalMetrics : null,
-                gBestPhysical: best ? best.params : null,
-                gBestLoad: best ? best.summary.objective.value : none,
-                gBestConstraints: best ? (best.summary.constraints || []).map((c) => ({ name: c.name, value: c.value ?? null, min: c.min ?? null, max: c.max ?? null, violation: 0, feasible: true })) : null,
-                lastSignificantBestLoad: best ? best.summary.objective.value : none,
-                significantBestStep: best ? best.step : null,
-                lastEvaluatedBestStepNumber: best ? best.step : null,
-                fallbackMetrics: null, fallbackPhysical: null, fallbackLoad: none, fallbackConstraints: null, fallbackViolation: Infinity, fallbackObjective: none
-            };
-            postLog("SYSTEM", `Next goal: ${sub.label} — starting from ${steps.length} computed steps`, { status: "SUCCESS" });
-        }
-        last = await optimizeForMaxSpeed(baseParams, simulate, {
-            task: sub,
-            resumeState: state,
+    const initPoints = subtasks[0].budget.initPoints;
+    const total = initPoints + subtasks.reduce((sum, t) => sum + t.budget.iterations, 0);
+    const goals = subtasks.map((sub, index) => ({ sub, index, state: null, own: 0, done: false, result: null }));
+
+    // Состояние цели перед её шагом: общее + своё; лучшая точка — с учётом шагов другой цели
+    const stateFor = (g, shared) => {
+        const goal = g.sub.goal, sign = goal === "max" ? 1 : -1, none = goal === "max" ? -Infinity : Infinity;
+        const own = g.state || {
+            goalDirection: goal, leaderConverged: false, searchRegions: undefined, convergence: {},
+            gBestMetrics: null, gBestPhysical: null, gBestLoad: none, gBestConstraints: null,
+            lastSignificantBestLoad: none, significantBestStep: null, lastEvaluatedBestStepNumber: null,
+            fallbackMetrics: null, fallbackPhysical: null, fallbackLoad: none, fallbackConstraints: null, fallbackViolation: Infinity, fallbackObjective: none
+        };
+        const best = bestFor(goal);
+        const better = best && (!own.gBestMetrics || sign * best.summary.objective.value > sign * own.gBestLoad);
+        return {
+            ...shared,
+            ...own,
+            restoreConvergence: true,
+            ...(better ? {
+                gBestMetrics: best.technicalMetrics,
+                gBestPhysical: best.params,
+                gBestLoad: best.summary.objective.value,
+                gBestConstraints: (best.summary.constraints || []).map((c) => ({ name: c.name, value: c.value ?? null, min: c.min ?? null, max: c.max ?? null, violation: 0, feasible: true })),
+                lastEvaluatedBestStepNumber: best.step,
+                ...(own.significantBestStep == null ? { lastSignificantBestLoad: best.summary.objective.value, significantBestStep: best.step } : {})
+            } : {})
+        };
+    };
+    const step = async (g, shared, iterations) => {
+        current = { goal: g.sub.goal, index: g.index };
+        const result = await optimizeForMaxSpeed(baseParams, simulate, {
+            task: { ...g.sub, budget: { ...g.sub.budget, iterations } },
+            resumeState: shared ? stateFor(g, shared) : null,
             shouldStop: () => stopRequested,
-            onProgress: (percent, count, _total, snapshot) => onProgress(percent, count, total, { ...snapshot, goal: sub.goal, goalIndex: index, goalCount: subtasks.length }),
+            onProgress: (percent, count, _total, snapshot) => onProgress(percent, count, total, { ...snapshot, goal: g.sub.goal, goalIndex: g.index, goalCount: goals.length }),
             onStructuredLog
         });
-        state = last.resumeState;
-        const m = last.metrics || {};
-        extremes.push({ goal: sub.goal, label: sub.label, candidateParams: last.optimalLimits, value: m.achievedValue ?? null, step: m.bestStepNumber ?? null });
-    }
-    // Итог каждой цели — лучшая допустимая точка среди всех шагов запуска (следующий поиск может
-    // случайно найти лучшую точку для прежней цели)
-    for (const e of extremes) {
-        const best = bestFor(e.goal), sign = e.goal === "max" ? 1 : -1;
-        if (best && !(Number.isFinite(e.value) && sign * e.value >= sign * best.summary.objective.value)) {
-            Object.assign(e, { candidateParams: best.params, value: best.summary.objective.value, step: best.step });
+        g.result = result;
+        g.state = pick(result.resumeState, GOAL_STATE_KEYS);
+        if (result.metrics?.stoppedEarly) g.done = true;
+        return omit(result.resumeState, GOAL_STATE_KEYS);
+    };
+
+    // стартовые точки — первая цель
+    let shared = await step(goals[0], null, initPoints);
+    goals[0].done = false;
+    while (!stopRequested && goals.some((g) => !g.done)) {
+        for (const g of goals) {
+            if (g.done || stopRequested) continue;
+            shared = await step(g, shared, 1);
+            g.own++;
+            if (g.own >= g.sub.budget.iterations) g.done = true;
         }
     }
-    return { ...last, extremes, resumeState: null };
+
+    // Итог каждой цели — лучшая допустимая точка среди всех шагов запуска
+    const extremes = goals.map((g) => {
+        const best = bestFor(g.sub.goal);
+        const m = g.result?.metrics || {};
+        return best
+            ? { goal: g.sub.goal, label: g.sub.label, candidateParams: best.params, value: best.summary.objective.value, step: best.step }
+            : { goal: g.sub.goal, label: g.sub.label, candidateParams: g.result?.optimalLimits || null, value: m.achievedValue ?? null, step: m.bestStepNumber ?? null };
+    });
+    const last = goals[goals.length - 1].result || goals[0].result;
+    const steps_ = steps.length ? Math.max(...steps.map((st) => st.step)) : 0;
+    return { ...last, metrics: { ...(last?.metrics || {}), searchStepsMade: steps_ }, extremes, resumeState: null };
 }
 
 async function run(command, data) {

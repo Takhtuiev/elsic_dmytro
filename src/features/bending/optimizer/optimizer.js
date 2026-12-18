@@ -2642,7 +2642,10 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         });
     };
 
-    if (state) {
+    // Поочерёдный поиск нескольких целей (restoreConvergence) — тот же непрерывный поиск, разбитый
+    // на шаги: без перепроверки, как при «Продолжить»
+    const isUserContinue = Boolean(state) && !state.restoreConvergence;
+    if (isUserContinue) {
         emitStepLog({ type: "OPTIMIZER_CONTINUED", stepNumber: currentExecutionCount });
         // Продолжение по команде пользователя: даём лидеру ещё один шанс —
         // оживляем его сошедшийся регион с половинным начальным размером
@@ -3397,13 +3400,18 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
 // -----------------------------------------------------------------------
 // 7.10. ОСНОВНОЙ ЦИКЛ BAYESIAN OPTIMIZATION
 // -----------------------------------------------------------------------
-    let consecutiveMatrixFailures = 0;
-    let stepsWithoutGlobalImprovement = 0;
-    let lowEIConsecutiveCount = 0;
+    // Счётчики сходимости — заново на каждый запуск; при поочерёдном поиске нескольких целей
+    // (state.restoreConvergence) запуск делает один шаг, и счётчики переносятся между шагами
+    const conv = state?.restoreConvergence ? (state.convergence || {}) : {};
+    let consecutiveMatrixFailures = conv.consecutiveMatrixFailures ?? 0;
+    let stepsWithoutGlobalImprovement = conv.stepsWithoutGlobalImprovement ?? 0;
+    let lowEIConsecutiveCount = conv.lowEIConsecutiveCount ?? 0;
     // Детектор «задача, по-видимому, недопустима»: модель уверена, что ни одна точка
     // не удовлетворит ограничениям, и наименьшее нарушение перестало уменьшаться.
-    let infeasibleStallCount = 0;
-    let infeasibleRefViolation = fallbackViolation;
+    let infeasibleStallCount = conv.infeasibleStallCount ?? 0;
+    let infeasibleRefViolation = conv.infeasibleRefViolation ?? fallbackViolation;
+    // остановка по сходимости или по недопустимости (а не по бюджету)
+    let stoppedEarly = null;
     const infeasiblePatience = 8 + 2 * numParams;
     // Остановка по сходимости: регион-лидер сжался до одной ячейки и не улучшается,
     // а модель нигде (включая глобальные кандидаты) не видит заметного улучшения
@@ -3576,7 +3584,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         const primaryPairs = residualPairsByConstraint[0] || [];
         runtime.emaStorage.load = estimateResidualSigmaScale(primaryPairs, "load", observedX, runtime.emaStorage.load, progressFactor);
         // При продолжении модель цели «сомневается» сильнее — шанс проверить то, в чём была слишком уверена
-        const loadSigmaCalibration = runtime.emaStorage.load * (state ? VERIFY_SIGMA_FACTOR : 1);
+        const loadSigmaCalibration = runtime.emaStorage.load * (isUserContinue ? VERIFY_SIGMA_FACTOR : 1);
 
         const constraintCorrelations = [];
         const constraintSigmaCalibrations = [];
@@ -4175,6 +4183,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                         "Likely infeasible"
                     )
                 );
+                stoppedEarly = "infeasible";
                 break;
             }
         }
@@ -4377,6 +4386,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                 `⚡ Search converged at step #${currentExecutionCount}: the best point is refined down to one grid cell and the model sees no promising regions left.`,
                 buildSimulationSnapshot(currentExecutionCount, "SUCCESS", 100, null, null, "Converged")
             );
+            stoppedEarly = "converged";
             break;
         }
     }
@@ -4424,10 +4434,12 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             isFallbackActivated: !gBestMetrics,
             appliedObjective: goalDirection,
             bestStepNumber: runtime.bestStepNumber,
-            technicalMetrics: finalMetrics
+            technicalMetrics: finalMetrics,
+            stoppedEarly
         },
         diagnosticLogText: diag.getText(),
         resumeState: {
+            convergence: { consecutiveMatrixFailures, stepsWithoutGlobalImprovement, lowEIConsecutiveCount, infeasibleStallCount, infeasibleRefViolation },
             diagnosticLines: diag.getLines(),
             goalDirection,
             objectiveTolerance,

@@ -1168,8 +1168,8 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
                     <>
                         <Typography sx={{ color: C.textMute, fontSize: FS.sm }}>Now</Typography>
                         <Typography sx={{ ...NUM, fontSize: FS.sm, fontWeight: 700, color: goalMeta(liveGoal.goal)?.color }}>
-                            {goalMeta(liveGoal.goal)?.arrow} {liveGoal.goal} · {(liveGoal.index ?? 0) + 1}/{liveGoal.count ?? goals.length}
-                            {liveGoal.index > 0 && <Box component="span" sx={{ color: C.textMute, fontWeight: 400 }}> (from the previous steps)</Box>}
+                            {goalMeta(liveGoal.goal)?.arrow} {liveGoal.goal}
+                            <Box component="span" sx={{ color: C.textMute, fontWeight: 400 }}> · goals take turns, each sees all steps</Box>
                         </Typography>
                     </>
                 )}
