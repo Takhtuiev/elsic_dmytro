@@ -3058,6 +3058,20 @@ export function simulate2DHeating(args) {
 
 // --- 7.5. Основной временной цикл ---
     let heatingRateKps = null;
+    // Максимум температуры за весь нагрев (по всем узлам, по принятым шагам): при колебаниях ТЭНов
+    // поверхность может пройти через запретную зону и к концу нагрева вернуться ниже — по профилю
+    // в конце нагрева это не видно. side — поверхность, у которой узел максимума
+    const heatingPeak = { K: -Infinity, timeS: 0, side: "top" };
+    const trackHeatingPeak = (buf, tEnd) => {
+        let iMax = 0;
+        for (let i = 1; i < size2D; i++) if (buf[i] > buf[iMax]) iMax = i;
+        if (buf[iMax] > heatingPeak.K) {
+            const ix = strideX === 1 ? iMax % Nx : Math.floor(iMax / strideX);
+            heatingPeak.K = buf[iMax];
+            heatingPeak.timeS = tEnd;
+            heatingPeak.side = ix <= lastX / 2 ? "top" : "bottom";
+        }
+    };
     mainSimulationLoop: while (true) {
         if (totalCpuUnits > MAX_TOTAL_CPU_UNITS) {
             status = { type: "abort", message: "Simulation terminated: Total CPU complexity exceeded safety limit." };
@@ -3471,6 +3485,7 @@ export function simulate2DHeating(args) {
             }
             status = { type: "warn", message: `Degradation! Temperature > ${material.decompositionTemp}°C.` };
             if (stopAtMaxTemperature) {
+                trackHeatingPeak(buffers[newIdx], time + dt);
                 time += dt;
                 countTimeSteps++;
                 if (totalCoolingTime > 0) {
@@ -3588,8 +3603,10 @@ export function simulate2DHeating(args) {
         smoothHistorySteps++;
         const probeStage = startProbe ? startProbe.stage : 0;
         if (probeStage === 2) { startProbe = null; startProbeDoneInPhase = true; }
-        if (currentPhase === "heating") time += dt;
-        else coolingTimeElapsed += dt;
+        if (currentPhase === "heating") {
+            trackHeatingPeak(buffers[newIdx], time + dt);
+            time += dt;
+        } else coolingTimeElapsed += dt;
         logHistoryGlobal(time + coolingTimeElapsed, forceStop, buffers[newIdx]);
         // --- Рост области по ширине (только когда 1D-столбцы догнали 2D) ---
         if (planY) {
@@ -3724,6 +3741,13 @@ export function simulate2DHeating(args) {
             status
         });
     }
+    // перегрев: в сообщении — максимум за нагрев, когда и где он был (к концу нагрева может уйти)
+    if (status?.type === "warn" && Number.isFinite(heatingPeak.K) && heatingPeak.K >= decompTempK) {
+        status = {
+            type: "warn",
+            message: `Degradation! The ${heatingPeak.side} surface reaches ${(heatingPeak.K - 273.15).toFixed(1)} °C at ${heatingPeak.timeS.toFixed(0)} s of heating — above the decomposition temperature ${material.decompositionTemp} °C.`
+        };
+    }
     const accuracyMetrics = buildAccuracyMetrics(cfg.mode, maxLinearResidual, maxPicardConvergenceErrorC, gridErrorResult(), cfgGiven.errorTargetK);
     // скорость роста контролируемой температуры в момент достижения цели (К/с)
     accuracyMetrics.heatingRateKps = heatingRateKps;
@@ -3788,6 +3812,10 @@ export function simulate2DHeating(args) {
         domainHalfWidthMm: cfg.is1D ? 0 : activeY[activeY.length - 1],
         status: status || { type: "ok" },
         warnings,
+        // максимум температуры за нагрев: °C, момент от начала нагрева (с), поверхность
+        heatingPeakTemperature: Number.isFinite(heatingPeak.K)
+            ? { valueC: heatingPeak.K - 273.15, timeSeconds: heatingPeak.timeS, side: heatingPeak.side }
+            : null,
         ...(storeHistory && { history }),
         ...(simulation.exportErrorFields && { errorSnapshots: [gridErr.heatingEnd, gridErr.now].filter(Boolean).map((o) => ({ axis: o.axis, zone: o.zone, crit: o === gridErr.heatingEnd || !gridErr.heatingEnd ? gridErr.heatingTime : null })) }),
         temperatureProfile: {

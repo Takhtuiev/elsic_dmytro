@@ -17,8 +17,8 @@ const PHASE_RESOLUTION_S = 1;
 const GOLDEN = (Math.sqrt(5) - 1) / 2;
 const goldenSteps = (bracket) => (bracket > PHASE_RESOLUTION_S ? Math.ceil(Math.log(bracket / PHASE_RESOLUTION_S) / Math.log(1 / GOLDEN)) + 1 : 0);
 
-// Экстремумы: время нагрева (min, max) и пиковая температура поверхности в конце нагрева в середине
-// листа — большая из верхней и нижней (min, max)
+// Экстремумы: время нагрева (min, max) и пиковая температура за весь нагрев — максимум по сечению,
+// у верхней или нижней поверхности (min, max)
 const GOALS = [
     { key: "heatingTime", sign: 1 }, { key: "heatingTime", sign: -1 },
     { key: "peakSurface", sign: 1 }, { key: "peakSurface", sign: -1 }
@@ -58,8 +58,11 @@ export async function computePhaseRange(profile, { onProgress, shouldStop = () =
             phase, ok,
             heatingTime: ok ? res.heatingTimeSeconds : NaN,
             top, bottom,
-            peakSurface: Math.max(top, bottom),
-            peakSide: bottom > top ? "bottom" : "top"
+            // пик — максимум за весь нагрев, а не в его конце: при колебаниях ТЭНов поверхность может
+            // пройти через запретную зону и к концу нагрева остыть ниже
+            peakSurface: ok && res.heatingPeakTemperature ? res.heatingPeakTemperature.valueC : NaN,
+            peakSide: res?.heatingPeakTemperature?.side,
+            peakTime: res?.heatingPeakTemperature?.timeSeconds
         };
         cache.set(phase, point);
         onProgress?.(cache.size, total);
@@ -90,7 +93,7 @@ export async function computePhaseRange(profile, { onProgress, shouldStop = () =
         }
         const pick = (key, goal) => {
             const p = found[`${key}:${goal}`];
-            return p ? { phase: p.phase, value: p[key], side: key === "peakSurface" ? p.peakSide : undefined, top: p.top, bottom: p.bottom } : null;
+            return p ? { phase: p.phase, value: p[key], side: key === "peakSurface" ? p.peakSide : undefined, time: key === "peakSurface" ? p.peakTime : undefined, top: p.top, bottom: p.bottom } : null;
         };
         return {
             period,

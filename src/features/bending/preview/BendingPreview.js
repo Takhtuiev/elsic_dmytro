@@ -348,7 +348,7 @@ const PhaseRangeRow = ({ phaseRange }) => {
             </span>
             {p?.min && p?.max && (
                 <span>
-                    surface peak <SubNum>{p.min.value.toFixed(1)}–{p.max.value.toFixed(1)} °C</SubNum>
+                    peak during heating <SubNum>{p.min.value.toFixed(1)}–{p.max.value.toFixed(1)} °C</SubNum>
                     <Box component="span" sx={{ color: "text.secondary" }}> (max: {p.max.side}, at {p.max.phase} s)</Box>
                 </span>
             )}
@@ -785,7 +785,7 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
 
                     {phaseOverheat && (
                         <Notice type="warn">
-                            At an unfavourable PID phase ({phaseOverheat.phase} s) the {phaseOverheat.side} surface reaches {phaseOverheat.value.toFixed(1)} °C — above the decomposition temperature {decompositionC} °C.
+                            At an unfavourable PID phase ({phaseOverheat.phase} s) the {phaseOverheat.side} surface reaches {phaseOverheat.value.toFixed(1)} °C{Number.isFinite(phaseOverheat.time) ? ` at ${phaseOverheat.time.toFixed(0)} s of heating` : ""} — above the decomposition temperature {decompositionC} °C.
                         </Notice>
                     )}
                     {status?.type && status.type !== "ok" && status.message && (
