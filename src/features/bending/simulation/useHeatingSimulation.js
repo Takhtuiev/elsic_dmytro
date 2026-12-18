@@ -9,7 +9,9 @@ const DEBOUNCE_MS = 250;
 // Свободный worker используется снова: код уже скомпилирован, а кэши модели (доли излучения короба,
 // изломы) заполнены — повторный расчёт в 2–3 раза быстрее первого. Если worker ещё считает прежние
 // параметры, он останавливается и создаётся новый (расчёт внутри worker не прерывается иначе)
-export const useHeatingSimulation = (physicsProfile, validationError) => {
+// phaseOverride — фаза регулятора (с) только для просмотра результата при ней (кнопки диапазона по фазе):
+// пересчитывается основной расчёт, настройки станка и найденный диапазон не меняются
+export const useHeatingSimulation = (physicsProfile, validationError, phaseOverride = null) => {
     const [result2D, setResult2D] = useState(null);
     const [isCalculating, setIsCalculating] = useState(false);
     const [progress, setProgress] = useState(0);
@@ -19,6 +21,8 @@ export const useHeatingSimulation = (physicsProfile, validationError) => {
     const workerRef = useRef(null);
     const busyRef = useRef(false);
     const requestRef = useRef(0);
+    // параметры, для которых диапазон по фазе уже найден: смена только phaseOverride его не сбрасывает
+    const rangeForRef = useRef(null);
 
     // Страница закрыта — worker больше не нужен
     useEffect(() => () => {
@@ -32,13 +36,18 @@ export const useHeatingSimulation = (physicsProfile, validationError) => {
             setIsCalculating(false);
             setProgress(0);
             setPhaseRange(null);
+            rangeForRef.current = null;
             workerRef.current?.postMessage({ type: "PHASE_CANCEL" });
             return undefined;
         }
 
         setIsCalculating(true);
         setProgress(0);
-        setPhaseRange(null);
+        const rangeKnown = rangeForRef.current === physicsProfile;
+        if (!rangeKnown) setPhaseRange(null);
+        const runProfile = phaseOverride == null
+            ? physicsProfile
+            : { ...physicsProfile, machine: { ...physicsProfile.machine, pidPhaseOffsetSeconds: phaseOverride } };
         let isCancelled = false;
         const requestId = ++requestRef.current;
 
@@ -70,7 +79,10 @@ export const useHeatingSimulation = (physicsProfile, validationError) => {
                 if (type === "PHASE_PROGRESS" || type === "PHASE_RESULT" || type === "PHASE_ERROR") {
                     if (isCancelled || event.data.requestId !== requestId) return;
                     if (type === "PHASE_PROGRESS") setPhaseRange((prev) => ({ ...(prev || {}), status: "running", done: event.data.done, total: event.data.total }));
-                    else if (type === "PHASE_RESULT") setPhaseRange(event.data.range ? { status: "done", range: event.data.range } : { status: "none" });
+                    else if (type === "PHASE_RESULT") {
+                        rangeForRef.current = physicsProfile;
+                        setPhaseRange(event.data.range ? { status: "done", range: event.data.range } : { status: "none" });
+                    }
                     else setPhaseRange({ status: "error", error: event.data.error });
                     return;
                 }
@@ -91,7 +103,7 @@ export const useHeatingSimulation = (physicsProfile, validationError) => {
                     setProgress(100);
                     setIsCalculating(false);
                     // расчёт удался — в фоне диапазон по фазе регулятора (те же параметры, сетки из кэша)
-                    if (workerResult && workerResult.status?.type !== "error" && workerResult.reachedTarget !== false) {
+                    if (!rangeKnown && workerResult && workerResult.status?.type !== "error" && workerResult.reachedTarget !== false) {
                         setPhaseRange({ status: "running", done: 0, total: null });
                         worker.postMessage({ type: "PHASE_RANGE", profile: physicsProfile, requestId });
                     }
@@ -105,7 +117,7 @@ export const useHeatingSimulation = (physicsProfile, validationError) => {
                 fail(event?.message || "Calculation worker failed");
             };
 
-            worker.postMessage({ profile: physicsProfile });
+            worker.postMessage({ profile: runProfile });
         }, DEBOUNCE_MS);
 
         return () => {
@@ -114,7 +126,7 @@ export const useHeatingSimulation = (physicsProfile, validationError) => {
             // параметры меняются — фоновый обход фазы прежних параметров больше не нужен
             workerRef.current?.postMessage({ type: "PHASE_CANCEL" });
         };
-    }, [physicsProfile, validationError]);
+    }, [physicsProfile, validationError, phaseOverride]);
 
     return { result2D, isCalculating, progress, phaseRange };
 };

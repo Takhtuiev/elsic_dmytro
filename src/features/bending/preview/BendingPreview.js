@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Box, IconButton, LinearProgress, Typography, useTheme } from "@mui/material";
+import { Box, IconButton, LinearProgress, ToggleButton, ToggleButtonGroup, Typography, useTheme } from "@mui/material";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import { alpha } from "@mui/material/styles";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
@@ -319,6 +319,42 @@ const Stat = ({ label, value, unit, note, sub, subTitle, tone, emphasis, hero, s
 // Число в подписи под значением: тем же размером и серым, как вся строка, но жирнее
 // Диапазон по фазе регулятора (фоновый обход после расчёта): время нагрева и пиковая температура
 // поверхности в конце нагрева — от лучшей до худшей фазы; пока считается — прогресс
+// Варианты просмотра: при фазе из настроек станка и при фазах экстремумов (пересчёт всех графиков)
+const PHASE_VIEWS = [
+    { key: "tmin", label: "Min time", pick: (r) => r.heatingTime?.min },
+    { key: "tmax", label: "Max time", pick: (r) => r.heatingTime?.max },
+    { key: "pmin", label: "Min peak T", pick: (r) => r.peakSurface?.min },
+    { key: "pmax", label: "Max peak T", pick: (r) => r.peakSurface?.max }
+];
+
+const PhaseViewSwitch = ({ range, view, onChange, setPhase }) => {
+    const options = PHASE_VIEWS.map((v) => ({ ...v, point: v.pick(range) })).filter((v) => v.point);
+    if (!options.length) return null;
+    return (
+        <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, mt: 0.75, mx: 1.5 }}>
+            <Typography component="span" sx={{ fontSize: "0.75rem", color: "text.secondary" }}>Charts at</Typography>
+            <ToggleButtonGroup size="small" exclusive value={view ?? "set"}
+                               onChange={(_, v) => v && onChange(v === "set" ? null : v)}
+                               sx={{ "& .MuiToggleButton-root": { py: 0.25, px: 1, fontSize: "0.72rem", textTransform: "none", lineHeight: 1.3 } }}>
+                <ToggleButton value="set" title="PID phase from the machine settings">
+                    Machine phase{Number.isFinite(setPhase) ? ` (${formatTime(setPhase)})` : ""}
+                </ToggleButton>
+                {options.map((v) => (
+                    <ToggleButton key={v.key} value={v.key}
+                                  title={`Recalculate all charts at PID phase ${formatTime(v.point.phase)}: ${v.key[0] === "t" ? `heating ${formatTime(v.point.value)}` : `peak ${v.point.value.toFixed(1)} °C (${v.point.side})`}`}>
+                        {v.label} · {formatTime(v.point.phase)}
+                    </ToggleButton>
+                ))}
+            </ToggleButtonGroup>
+            {view && (
+                <Typography component="span" sx={{ fontSize: "0.72rem", color: "warning.main" }}>
+                    view only — the machine setting is not changed
+                </Typography>
+            )}
+        </Box>
+    );
+};
+
 const PhaseRangeRow = ({ phaseRange }) => {
     if (!phaseRange || phaseRange.status === "none") return null;
     const label = <Box component="span" sx={{ color: "text.secondary" }}>PID phase</Box>;
@@ -560,7 +596,16 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
     }, [profile?.thickness, profile?.material, machine, profile?.simulation]);
 
     const thicknessError = Number(profile?.thickness) > 0 ? null : "Thickness must be greater than 0 mm";
-    const { result2D, isCalculating, progress, phaseRange } = useHeatingSimulation(physicsProfile, thicknessError);
+    // просмотр при фазе экстремума ("tmin" | "tmax" | "pmin" | "pmax"); null — фаза из настроек станка.
+    // Сбрасывается при изменении параметров
+    const [phaseView, setPhaseView] = useState(null);
+    useEffect(() => { setPhaseView(null); }, [physicsProfile]);
+    const [lastRange, setLastRange] = useState(null);
+    const viewPoint = phaseView && lastRange ? PHASE_VIEWS.find((v) => v.key === phaseView)?.pick(lastRange) : null;
+    const phaseOverride = viewPoint ? viewPoint.phase : null;
+    const { result2D, isCalculating, progress, phaseRange } = useHeatingSimulation(physicsProfile, thicknessError, phaseOverride);
+    useEffect(() => { setLastRange(phaseRange?.status === "done" ? phaseRange.range : null); }, [phaseRange]);
+    const shownPhase = phaseOverride ?? profile?.machine?.pidPhaseOffsetSeconds;
     // худшая фаза: пиковая температура поверхности выше температуры разложения материала
     const phasePeakMax = phaseRange?.status === "done" ? phaseRange.range?.peakSurface?.max : null;
     const decompositionC = profile?.material?.decompositionTemp;
@@ -607,9 +652,9 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
 
     const heaterDynamicsChart = useMemo(
         () => (showHeaterDynamics
-            ? buildHeaterDynamicsChart(rawData, themeColors, layerColors, profile?.machine?.name, profile?.machine?.pidPhaseOffsetSeconds)
+            ? buildHeaterDynamicsChart(rawData, themeColors, layerColors, profile?.machine?.name, shownPhase)
             : null),
-        [showHeaterDynamics, rawData, themeColors, layerColors, profile?.machine?.name, profile?.machine?.pidPhaseOffsetSeconds]
+        [showHeaterDynamics, rawData, themeColors, layerColors, profile?.machine?.name, shownPhase]
     );
 
     const spatialCharts = useMemo(
@@ -782,6 +827,10 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
                         />
                     </StatPanel>
                     <PhaseRangeRow phaseRange={phaseRange} />
+                    {phaseRange?.status === "done" && phaseRange.range && (
+                        <PhaseViewSwitch range={phaseRange.range} view={phaseView} onChange={setPhaseView}
+                                         setPhase={profile?.machine?.pidPhaseOffsetSeconds} />
+                    )}
 
                     {phaseOverheat && (
                         <Notice type="warn">
