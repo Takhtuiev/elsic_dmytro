@@ -298,7 +298,7 @@ function KV({ label, value, color = C.text, strong = false }) {
 // connect — соединять точки линией (только при одном параметре: при нескольких точки — проекция,
 // одно значение параметра встречается с разными значениями других). Широкий диапазон параметра —
 // логарифмическая ось; limits — предел метрики (горизонтальная линия)
-const ParamChart = memo(function ParamChart({ points, xMin, xMax, xLabel, xUnit, yLabel, yName = null, yUnit = null, resolution, markers, height, hoveredStep, onHoverStep, onClickStep, connect = true, limits = null }) {
+const ParamChart = memo(function ParamChart({ points, xMin, xMax, xLabel, xUnit, yLabel, yName = null, yUnit = null, resolution, markers, height, hoveredStep, onHoverStep, onClickStep, connect = true, limits = null, xLimits = null }) {
     const [ref, width] = useElementWidth();
     const [hover, setHover] = useState(null);
 
@@ -314,8 +314,15 @@ const ParamChart = memo(function ParamChart({ points, xMin, xMax, xLabel, xUnit,
         if (yMax - yMin < 1e-12) { const pad = Math.abs(yMax) * 0.01 || 1; yMin -= pad; yMax += pad; }
         const padY = (yMax - yMin) * 0.12;
         const lo = yMin - padY, hi = yMax + padY;
-        const x0 = Number.isFinite(xMin) ? xMin : Math.min(...valid.map((p) => p.x));
-        const x1 = Number.isFinite(xMax) && xMax > x0 ? xMax : Math.max(x0 + 1, ...valid.map((p) => p.x));
+        let x0 = Number.isFinite(xMin) ? xMin : Math.min(...valid.map((p) => p.x));
+        let x1 = Number.isFinite(xMax) && xMax > x0 ? xMax : Math.max(...valid.map((p) => p.x));
+        // предел по X в поле зрения, если он рядом с точками; без заданного диапазона — поля по краям
+        for (const lim of [xLimits?.min, xLimits?.max]) {
+            if (Number.isFinite(lim) && lim > x0 - (x1 - x0) && lim < x1 + (x1 - x0)) { x0 = Math.min(x0, lim); x1 = Math.max(x1, lim); }
+        }
+        if (!Number.isFinite(xMin) || !Number.isFinite(xMax)) {
+            if (x0 > 0 && x1 / x0 > 30) { x0 /= 1.3; x1 *= 1.3; } else { const pad = (x1 - x0) * 0.05 || Math.abs(x1) * 0.05 || 1; x0 -= pad; x1 += pad; }
+        }
         const logX = x0 > 0 && x1 / x0 > 30;
         const tx = logX ? Math.log10 : (v) => v;
         // снизу две строки: значения min / max и подпись параметра
@@ -365,6 +372,12 @@ const ParamChart = memo(function ParamChart({ points, xMin, xMax, xLabel, xUnit,
                     <text x={model.m.l} y={height - 15} fill={C.textMute} fontSize="9" fontFamily={MONO}>{fmtX(model.x0)}</text>
                     <text x={model.m.l + model.plotW} y={height - 15} textAnchor="end" fill={C.textMute} fontSize="9" fontFamily={MONO}>{fmtX(model.x1)}</text>
                     <text x={model.m.l + model.plotW / 2} y={height - 3} textAnchor="middle" fill={C.textDim} fontSize="9" fontFamily={MONO}>{xLabel}{model.logX ? " · log" : ""}</text>
+                    {[xLimits?.min, xLimits?.max].filter(Number.isFinite).map((lim) => (
+                        <g key={`x${lim}`}>
+                            <line x1={model.x(lim)} x2={model.x(lim)} y1={model.m.t} y2={model.m.t + model.plotH} stroke={C.warn} strokeDasharray="5 3" strokeWidth="1" />
+                            <text x={model.x(lim) - 3} y={model.m.t + 10} textAnchor="end" fill={C.warn} fontSize="9" fontFamily={MONO}>limit {axisText(lim)}</text>
+                        </g>
+                    ))}
                     {[limits?.min, limits?.max].filter(Number.isFinite).map((lim) => (
                         <g key={lim}>
                             <line x1={model.m.l} x2={model.m.l + model.plotW} y1={model.y(lim)} y2={model.y(lim)} stroke={C.warn} strokeDasharray="5 3" strokeWidth="1" />
@@ -1342,14 +1355,21 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
     // Результат от параметра: график на метрику цели (одна цель — один график; ограничения — не отдельным
     // графиком: недопустимые точки пустые). Ось X — параметр; при нескольких параметрах — переключатель
     const panelMetrics = chartMetrics || [activeTask.spec?.objective?.name].filter(Boolean);
-    const xCfg = xParamKey ? activeTask.parameters[xParamKey] : null;
-    const paramPanel = xParamKey && panelMetrics.length > 0 && (
+    // Несколько параметров: ось X — другая метрика задачи (компромисс: ошибка от нагрузки); параметры
+    // служебные, по одному из них картина не видна. Без другой метрики — переключатель параметров
+    const xMetric = paramKeys.length > 1 ? columns.map((c) => c.name).find((n) => !panelMetrics.includes(n)) || null : null;
+    const xMetricInfo = xMetric ? activeTask.metricsInfo?.[xMetric] || {} : null;
+    const xCfg = xMetric
+        ? { label: xMetricInfo.label || xMetric, unit: xMetricInfo.unit, min: undefined, max: undefined }
+        : (xParamKey ? activeTask.parameters[xParamKey] : null);
+    const xOf = (l, params) => (xMetric ? summaryValue(l?.evaluationSummary, xMetric) : Number(params?.[xParamKey]));
+    const paramPanel = (xMetric || xParamKey) && panelMetrics.length > 0 && (
         <Panel
-            title={`Result vs ${paramKeys.length === 1 ? (xCfg?.label || xParamKey) : "parameter"}`}
+            title={`Result vs ${xMetric ? xCfg.label : paramKeys.length === 1 ? (xCfg?.label || xParamKey) : "parameter"}`}
             sx={{ flexShrink: 0 }}
             right={
                 <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, flexWrap: "wrap", fontSize: FS.xs }}>
-                    {paramKeys.length > 1 && paramKeys.map((key) => {
+                    {!xMetric && paramKeys.length > 1 && paramKeys.map((key) => {
                         const active = key === xParamKey;
                         return (
                             <Box key={key} component="button" type="button" onClick={() => setXParamKey(key)}
@@ -1373,7 +1393,7 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
                     .filter((l) => l.type !== "abort" && l.type !== "error")
                     .map((l) => ({
                         step: l.currentStepVisual,
-                        x: Number(l.candidateParams?.[xParamKey]),
+                        x: xOf(l, l.candidateParams),
                         y: summaryValue(l.evaluationSummary, metric),
                         feasible: (l.evaluationSummary?.constraints || []).every((c) => c.feasible !== false),
                         color: goalMeta(l.goal, activeTask.goals)?.color || null,
@@ -1384,10 +1404,10 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
                 const markers = extremes
                     ? extremes.filter((e) => e.metric === metric).map((e) => {
                         const meta = goalMeta(e.label, activeTask.goals);
-                        return { x: Number(e.candidateParams?.[xParamKey]), y: e.value, goal: e.goal, label: e.label, arrow: meta?.arrow, color: meta?.color };
+                        return { x: xOf(e.log, e.candidateParams), y: e.value, goal: e.goal, label: e.label, arrow: meta?.arrow, color: meta?.color };
                     })
                     : (bestStepLog ? [{
-                        x: Number(bestStepLog.candidateParams?.[xParamKey]), y: summaryValue(bestStepLog.evaluationSummary, metric),
+                        x: xOf(bestStepLog, bestStepLog.candidateParams), y: summaryValue(bestStepLog.evaluationSummary, metric),
                         goal: activeTask.goal, label: "best", arrow: "★", color: C.ok
                     }] : []);
                 return (
@@ -1397,6 +1417,7 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
                             xMin={xCfg?.min}
                             xMax={xCfg?.max}
                             xLabel={xCfg?.label || xParamKey}
+                            xLimits={xMetric ? { min: xMetricInfo.min, max: xMetricInfo.max } : null}
                             xUnit={xCfg?.unit}
                             yLabel={`${info.label || metric}${info.unit ? `, ${info.unit}` : ""}`}
                             yName={info.label || metric}
