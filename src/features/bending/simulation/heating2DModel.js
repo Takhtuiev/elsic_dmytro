@@ -1795,7 +1795,25 @@ function isTargetReached2D(T, Nx, strideX, target, targetK, outCurrentValue, xCo
 // ============================================================================
 // 7. ГЛАВНЫЙ ЦИКЛ 2D СИМУЛЯЦИИ НАГРЕВА И ОХЛАЖДЕНИЯ
 // ============================================================================
-export function simulate2DHeating({ thicknessMm, material, machine, simulation, storeHistory = false, onProgress, gridCoordinatesX = null, gridCoordinatesXPause = null, gridZoneIntervalsY = null }) {
+// Кэш планов сеток (в памяти расчётного потока — на время сессии): подбор сеток — больше половины
+// времени расчёта, а повторные расчёты с теми же параметрами (оптимизатор фазы регулятора, возврат к
+// посчитанной детали) получают тот же план. Ключ — все параметры, кроме фазы регулятора: от неё ошибки
+// меняются мало; если с планом из кэша ошибка выходит за допуск, план подбирается заново
+const PLAN_CACHE_LIMIT = 100;
+const planCache = new Map();
+const PHASE_KEYS = new Set(["pidPhaseOffsetSeconds", "phaseSeconds"]);
+function planCacheKey(params) {
+    let hasFunction = false;
+    const key = JSON.stringify(params, (k, v) => {
+        if (typeof v === "function") hasFunction = true;
+        return PHASE_KEYS.has(k) ? undefined : v;
+    });
+    // свойства материала функциями в ключ не попадают — такие расчёты не кэшируются
+    return hasFunction ? null : key;
+}
+
+export function simulate2DHeating(args) {
+    const { thicknessMm, material, machine, simulation, storeHistory = false, onProgress, gridCoordinatesX = null, gridCoordinatesXPause = null, gridZoneIntervalsY = null, usePlanCache = true } = args;
     const calculationStart = performance.now();
 
     // --- 7.1. Валидация входных данных ---
@@ -1840,7 +1858,9 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
     // Скорость — секущая последнего шага: первый расчёт с крупными шагами даёт её грубо, второй — с допуском
     // по времени на уровне полученной цели. Это только масштаб пробных расчётов; сам план — по 2D
     // Допуск по времени — больший из абсолютного и доли времени нагрева (время — по тому же 1D-расчёту)
-    const timeScale = planned && cfgGiven.heatingTimeToleranceS > 0 ? (() => {
+    const cacheKey = planned ? planCacheKey({ thicknessMm, material, machine, simulation }) : null;
+    const cachedPlan = cacheKey && usePlanCache ? planCache.get(cacheKey) : null;
+    const timeScale = cachedPlan ? cachedPlan.timeScale : planned && cfgGiven.heatingTimeToleranceS > 0 ? (() => {
         let tolK = Number.MAX_VALUE, out = null;
         for (let pass = 0; pass < 2; pass++) {
             const r = simulate2DHeating({ thicknessMm, material, machine, simulation: { ...simulation, oneDimensional: true, accuracyMode: { gridErrorXK: Number.MAX_VALUE, gridErrorYK: Number.MAX_VALUE, timeToleranceK: tolK } }, gridCoordinatesX: uniformCoordinatesX(thicknessMm, MIN_GRID_NODES_X) });
@@ -1854,8 +1874,16 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
     })() : null;
     const axisTargetK = timeScale ? timeScale.targetK : null;
     const tolerances = timeScale ? { timeS: timeScale.timeS, zoneMm: cfgGiven.zoneBoundaryToleranceMm } : null;
-    const budget = planned ? planErrorBudget({ thicknessMm, material, machine, simulation }, axisTargetK ?? cfgGiven.errorTargetK, tolerances) : null;
+    // план из кэша — без затрат на подбор (прогресс — только основной расчёт)
+    const budget = cachedPlan
+        ? { ...cachedPlan.budget, cpuUnits: 0, xGrid: { ...cachedPlan.budget.xGrid, cpuUnits: 0 } }
+        : planned ? planErrorBudget({ thicknessMm, material, machine, simulation }, axisTargetK ?? cfgGiven.errorTargetK, tolerances) : null;
     if (planned && !budget) return makeError(lastSimulationErrorMessage ?? "Error budget planning failed.");
+    if (cacheKey) {
+        planCache.delete(cacheKey);
+        planCache.set(cacheKey, cachedPlan || { timeScale, budget });
+        if (planCache.size > PLAN_CACHE_LIMIT) planCache.delete(planCache.keys().next().value);
+    }
     const partsMode = budget ? { gridErrorXK: budget.gridErrorXK, gridErrorYK: budget.gridErrorYK, timeToleranceK: budget.timeToleranceK } : null;
     const cfg = partsMode ? { ...cfgGiven, ...partsMode, heatingTimeToleranceK: partsMode.timeToleranceK } : cfgGiven;
     const simulationParts = partsMode ? { ...simulation, accuracyMode: partsMode } : simulation;
@@ -3725,6 +3753,7 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
         // в два шага) — не предупреждение
         // допуск в К, выраженный в единицах результата (с/К и мм/К — по скорости нагрева и наклону у границы)
         const resolutionK = Math.max(ERROR_RESOLUTION_K, 2 * budget.resolutionK);
+        const warningsBefore = warnings.length;
         if (tolerances) {
             const perK = accuracyMetrics.heatingTimePerKelvinS;
             const tE = accuracyMetrics.heatingTimeErrorS;
@@ -3738,6 +3767,11 @@ export function simulate2DHeating({ thicknessMm, material, machine, simulation, 
             }
         } else if (accuracyMetrics.errorBoundC - cfgGiven.errorTargetK > resolutionK) {
             warnings.push(`Error ${accuracyMetrics.errorBoundC.toFixed(3)} K exceeds the target ${cfgGiven.errorTargetK} K.`);
+        }
+        // план из кэша подобран при другой фазе регулятора и здесь не выдержал допуск — подбор заново
+        if (cachedPlan && warnings.length > warningsBefore) {
+            planCache.delete(cacheKey);
+            return simulate2DHeating({ ...args, usePlanCache: false });
         }
     } else if (autoX && overTarget(accuracyMetrics.spatialGridErrorXC, cfg.gridErrorXK)) {
         warnings.push(`Grid error X ${accuracyMetrics.spatialGridErrorXC.toFixed(3)} K exceeds the target ${cfg.gridErrorXK} K.`);
