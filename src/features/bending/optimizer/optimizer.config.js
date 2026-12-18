@@ -159,7 +159,9 @@ export const PID_MAX_TEMP_TASK = defineTask({
             unit: "s",
             min: 0,
             max: (bp) => getPidPhaseRangeSeconds(bp),
-            step: 0.1
+            // около экстремума пиковая температура меняется с фазой как парабола: ошибка фазы 0,5 с
+            // (половина шага) стоит ~0,001 K — на два порядка меньше погрешности расчёта
+            step: 1
         }
     },
 
@@ -169,7 +171,10 @@ export const PID_MAX_TEMP_TASK = defineTask({
             // Большая из температур верхней и нижней поверхности в центре листа
             read: (_res, ctx) => Math.max(ctx.surfaceTop(0), ctx.surfaceBottom(0)),
             unit: "°C",
-            resolution: 0.0005
+            // различимое улучшение — не меньше численной погрешности самого расчёта (оценка сверху
+            // модели в этой точке): разница меньше неё — на уровне шума расчёта
+            resolution: (res) => res?.technicalMetrics?.accuracy?.errorBoundC ?? 0.0005,
+            displayResolution: 0.01
         }
     },
 
@@ -303,6 +308,7 @@ function alignToStep(value, step) {
 
 // Допуск, зависящий от результата (функция), для показа не годится: значение показывается как есть
 function resolutionForDisplay(metric) {
+    if (Number.isFinite(metric.displayResolution)) return metric.displayResolution;
     return typeof metric.resolution === "function" ? undefined : metric.resolution;
 }
 
