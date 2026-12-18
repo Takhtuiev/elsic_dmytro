@@ -642,10 +642,11 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
     const [meanResult, setMeanResult] = useState(null);
     useEffect(() => { setMeanResult(null); }, [physicsProfile]);
     useEffect(() => {
-        if (phaseOverride == null && !isCalculating && result2D && isNum(result2D.heatingTimeSeconds)) {
+        // только результат, посчитанный при средней температуре ТЭНов (не прежний результат другой фазы)
+        if (result2D && result2D.viewPhase === null && isNum(result2D.heatingTimeSeconds)) {
             setMeanResult({ timeS: result2D.heatingTimeSeconds, peakC: result2D.heatingPeakTemperature?.valueC });
         }
-    }, [result2D, isCalculating, phaseOverride]);
+    }, [result2D]);
     const phaseOverheat = phasePeakMax && Number.isFinite(Number(decompositionC)) && phasePeakMax.value > Number(decompositionC) ? phasePeakMax : null;
 
     const themeColors = useMemo(() => extractThemeColors(theme.palette), [theme.palette]);

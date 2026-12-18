@@ -101,7 +101,8 @@ export const useHeatingSimulation = (physicsProfile, validationError, phaseOverr
                     fail(error || "Critical calculation error");
                 } else {
                     // Успешный расчёт ("ok") или физическое предупреждение ("warn")
-                    setResult2D(workerResult ? { ...workerResult, geometryData } : null);
+                    // viewPhase — при какой фазе посчитан (null — средняя температура ТЭНов)
+                    setResult2D(workerResult ? { ...workerResult, geometryData, viewPhase: phaseOverride } : null);
                     setProgress(100);
                     setIsCalculating(false);
                     // расчёт удался — в фоне диапазон по фазе регулятора (те же параметры, сетки из кэша)
