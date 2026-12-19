@@ -187,14 +187,19 @@ const sections = [
                     0,4 K Spitzentemperatur), da die Nichtlinearität der Strahlung bei einer Amplitude von einigen
                     zehn Grad das Mittel kaum verschiebt. Danach durchläuft das Programm im Hintergrund den ganzen
                     Reglerzyklus mit Schwankungen, bei derselben Heizzeit wie in der Hauptrechnung (an der Maschine wird
-                    die Zeit eingestellt). Die Abhängigkeit von der Phase ist glatt und periodisch (die Platte glättet
-                    die Schwankungen der Heizkörper); sie wird daher durch ein trigonometrisches Polynom aus 16
-                    gleichmäßigen Phasen des Zyklus rekonstruiert, und alle Extrema werden daraus auf einmal bestimmt;
-                    jedes wird durch eine Rechnung bei der gefundenen Phase geprüft. Die Temperatur der heißen
-                    Oberfläche wird für Ober- und Unterseite getrennt rekonstruiert: Ihr Maximum hat einen Knick dort,
-                    wo die andere Seite heißer wird. Weicht die Prüfung um mehr als die Rechengenauigkeit ab, wird das
-                    Extremum mit dem Goldenen Schnitt verfeinert. Prüfung an 48 Phasen: gleiches Ergebnis wie die
-                    direkte Suche mit dem Goldenen Schnitt bei halb so vielen Rechnungen (etwa 20 statt 40). Ergebnis ist der Bereich der Höchsttemperatur der heißen
+                    die Zeit eingestellt). Die Phasen der Extremfälle werden mit Rechnungen nur über die Dicke (1D)
+                    gesucht: Sie sind um ein Vielfaches günstiger, und die Phasen der Extrema in der Plattenmitte sind
+                    fast dieselben wie in 2D (Versatz 0–1 s). Die Abhängigkeit von der Phase ist glatt und periodisch
+                    (die Platte glättet die Schwankungen der Heizkörper); sie wird durch ein trigonometrisches Polynom
+                    aus 16 gleichmäßigen Phasen je kürzester Reglerperiode rekonstruiert, und alle Extrema werden
+                    daraus auf einmal bestimmt. Die Temperatur der heißen Oberfläche wird für Ober- und Unterseite
+                    getrennt rekonstruiert: Ihr Maximum hat einen Knick dort, wo die andere Seite heißer wird. Danach
+                    wird jedes Extremum mit einer vollen 2D-Rechnung bei der gefundenen und den benachbarten Phasen
+                    geprüft; ist eine Nachbarphase deutlich besser, wird in ihre Richtung weitergesucht. Der Knick der
+                    heißen Oberfläche ist in 2D stärker verschoben (die Plattenränder wirken auf Ober- und Unterseite
+                    unterschiedlich) und wird mit dem Sekantenverfahren über die Temperaturdifferenz von Ober- und
+                    Unterseite verfeinert. Prüfung an 48 Phasen: gleiches Ergebnis wie die direkte Suche mit dem
+                    Goldenen Schnitt bei 10–15 vollen Rechnungen statt 24–41. Ergebnis ist der Bereich der Höchsttemperatur der heißen
                     Oberfläche während
                     der gesamten Heizung (nicht nur an ihrem Ende: bei schwankenden Heizkörpern kann die Oberfläche
                     die verbotene Zone durchlaufen und bis zum Ende wieder abkühlen) sowie der Bereich der Temperatur

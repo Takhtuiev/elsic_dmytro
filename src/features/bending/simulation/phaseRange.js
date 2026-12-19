@@ -5,22 +5,33 @@ import { getPidPhaseRangeSeconds, machineHasPid } from "../optimizer/optimizer.c
 // ДИАПАЗОН РЕЗУЛЬТАТА ПО ФАЗЕ РЕГУЛЯТОРА
 // Момент, когда лист попадает в цикл регулятора, в производстве случаен. При заданном времени нагрева
 // от фазы зависят пиковая температура горячей поверхности и температура холодной точки по толщине.
-// Зависимость гладкая и периодическая (период — общий цикл регуляторов; лист сглаживает колебания
-// ТЭНов), поэтому она восстанавливается тригонометрическим полиномом по равномерным фазам, и все
-// экстремумы находятся по нему сразу; каждый проверяется расчётом в найденной фазе. Горячая
-// поверхность — большая из верхней и нижней: у неё излом, где лидерство переходит к другой
-// поверхности, поэтому восстанавливается каждая поверхность отдельно (гладкие), а потом берётся
-// большая. Если проверка расходится с восстановленным значением больше погрешности расчёта, экстремум
-// уточняется золотым сечением вокруг найденной фазы. Если периоды верхнего и нижнего регуляторов
-// несоизмеримы (общий цикл — много периодов), — равномерный обход и золотое сечение для каждого
-// экстремума. Расчёты — с сетками основного расчёта (кэш плана)
+// 1. Фазы экстремумов ищутся по расчётам по толщине (1D) — в десятки раз дешевле 2D, а фазы
+//    экстремумов в середине листа почти те же (2D сдвигает их на 0–1 с). Зависимость от фазы гладкая и
+//    периодическая (лист сглаживает колебания ТЭНов): она восстанавливается тригонометрическим полиномом
+//    по равномерным фазам общего цикла регуляторов, и экстремумы находятся по нему. Горячая поверхность —
+//    большая из верхней и нижней, у неё излом, где горячей становится другая сторона: каждая поверхность
+//    восстанавливается отдельно (гладкие), потом берётся большая.
+// 2. Каждый экстремум проверяется в 2D: найденная фаза и соседние; если сосед заметно лучше — шаги в его
+//    сторону. Минимум горячей поверхности на изломе сдвинут в 2D сильнее (влияние краёв листа на верх и
+//    низ разное) — излом в 2D ищется методом секущих по разности верха и низа.
+// Если узлов восстановления слишком много (несоизмеримые периоды), — обход и золотое сечение в 2D.
+// Расчёты — с сетками основного расчёта (кэш плана)
 // ============================================================================
 
-// Фаз на период регулятора: проверено по 48 фазам на станке линии 1 (2–8 мм) — экстремумы по 16 фазам
-// совпадают с прямым поиском в пределах погрешности расчёта; 12 фаз уже дают промах до 0,3 K на изломе
+// Узлов восстановления на самый короткий период регулятора: проверено по 48 фазам на станке линии 1
+// (2–8 мм) — экстремумы по 16 фазам совпадают с прямым поиском; 12 фаз дают промах до 0,3 K на изломе
 const POINTS_PER_PERIOD = 16;
-// Общий цикл не длиннее стольких периодов — восстановление по фазе; иначе — обход с золотым сечением
-const MAX_FOURIER_PERIODS = 3;
+// Не больше стольких 1D-расчётов на восстановление (≈ 7 мс каждый): общий цикл регуляторов с разными
+// периодами длиннее — обход с золотым сечением в 2D
+const MAX_1D_POINTS = 400;
+// Цена 1D-расчёта в долях 2D (для прогресса): по замерам на 2–8 мм — около двадцатой
+const COST_1D = 0.05;
+// Проверка гладкого экстремума в 2D: соседние фазы на таком расстоянии (с) от найденной по 1D
+const GUARD_S = 2;
+// Итераций метода секущих для излома горячей поверхности (обычно хватает 2–3)
+const SECANT_ITERATIONS = 5;
+// Выигрыш меньше этого (К) — уже не экстремум ищется, а шум расчёта: на порядок меньше его погрешности
+const VALUE_TOLERANCE_K = 0.01;
 const SCAN_POINTS = 8;
 // Разрешение фазы: около экстремума величина меняется с фазой как парабола — ошибка фазы на полсекунды
 // стоит тысячные доли кельвина, на два порядка меньше погрешности расчёта
@@ -93,16 +104,18 @@ export function meanHeaterMachine(machine) {
 }
 
 // Регуляторы станка: число периодов в общем цикле и число равномерных фаз восстановления (0 — обход)
+// (узлы — по POINTS_PER_PERIOD на самый короткий период: столько гармоник у колебаний каждого ТЭНа)
 function fourierPlan(machine, period) {
     const periods = (machine?.heaters || []).map((h) => h?.pid?.periodSeconds).filter((p) => p > 0);
-    const cycles = periods.length ? Math.round(period / Math.max(...periods)) : 1;
-    return cycles <= MAX_FOURIER_PERIODS ? POINTS_PER_PERIOD * Math.max(1, cycles) : 0;
+    const n = periods.length ? POINTS_PER_PERIOD * Math.max(1, Math.ceil(period / Math.min(...periods) - 1e-9)) : POINTS_PER_PERIOD;
+    return n <= MAX_1D_POINTS ? n : 0;
 }
 
 export function phaseRangeTotal(machine) {
     const period = getPidPhaseRangeSeconds({ machine });
     const n = fourierPlan(machine, period);
-    return n > 0 ? n + GOALS.length : SCAN_POINTS + GOALS.length * goldenSteps(2 * period / SCAN_POINTS);
+    // 2D-расчёты: по три на гладкий экстремум, около пяти на излом (1D — не в счёт: в десятки раз дешевле)
+    return n > 0 ? n * COST_1D + 3 * GOALS.length + 2 : SCAN_POINTS + GOALS.length * goldenSteps(2 * period / SCAN_POINTS);
 }
 
 // profile — { thickness, material, machine, simulation }; heatingTimeS — время нагрева (с) для всех фаз;
@@ -121,14 +134,34 @@ export async function computePhaseRange(profile, { heatingTimeS, onProgress, sho
         const r = Math.round((((ph % period) + period) % period) / PHASE_RESOLUTION_S) * PHASE_RESOLUTION_S;
         return r >= period ? 0 : r;
     };
-    // прогресс — по шагам (повтор фазы из кэша — тоже шаг); уточнение добавляет шаги к оценке
+    // прогресс — по работе: 2D-шаг (повтор фазы из кэша — тоже шаг) — единица, 1D-расчёт — его доля;
+    // уточнение добавляет шаги к оценке
     let steps = 0;
+    const report = () => onProgress?.(Math.min(steps, total), total);
     const evaluate = async (rawPhase, exact = false) => {
         const point = await evaluatePhase(rawPhase, exact);
         steps++;
         total = Math.max(total, steps);
-        onProgress?.(steps, total);
+        report();
         return point;
+    };
+    // Расчёт по толщине (1D) — в десятки раз дешевле 2D: по нему ищутся фазы экстремумов
+    const simulation1D = { ...simulation, oneDimensional: true };
+    const evaluate1D = async (phase) => {
+        if (shouldStop()) throw new Error("stopped");
+        const res = simulate2DHeating({
+            thicknessMm: profile.thickness,
+            material: profile.material,
+            machine: { ...profile.machine, pidPhaseOffsetSeconds: phase },
+            simulation: simulation1D
+        });
+        const ok = res?.status?.type !== "error" && res?.reachedTarget !== false && res?.heatingPeakTemperature;
+        steps += COST_1D;
+        report();
+        await new Promise((r) => setTimeout(r, 0));
+        return ok
+            ? { top: res.heatingPeakTemperature.topC, bottom: res.heatingPeakTemperature.bottomC, cold: coldPointC(res) }
+            : null;
     };
     // exact — фаза без округления до разрешения (равномерные узлы восстановления)
     const evaluatePhase = async (rawPhase, exact) => {
@@ -181,33 +214,67 @@ export async function computePhaseRange(profile, { heatingTimeS, onProgress, sho
     try {
         const found = {};
         if (fourierN > 0) {
+            // 1. Фазы экстремумов — по расчётам по толщине (1D): зависимость от фазы восстанавливается
+            // тригонометрическим полиномом по равномерным фазам, верх и низ — отдельно
             const h = period / fourierN;
-            const scan = [];
-            for (let i = 0; i < fourierN; i++) scan.push(await evaluate(i * h, true));
-            if (scan.every((p) => p.ok)) {
-                const fTop = trigInterpolant(scan.map((p) => p.peakTop), period);
-                const fBottom = Number.isFinite(scan[0].peakBottom) ? trigInterpolant(scan.map((p) => p.peakBottom), period) : null;
-                const fCold = trigInterpolant(scan.map((p) => p.coldPoint), period);
-                const curve = { peakSurface: (x) => (fBottom ? Math.max(fTop(x), fBottom(x)) : fTop(x)), coldPoint: fCold };
-                // экстремумы восстановленной зависимости — по сетке с шагом разрешения фазы
-                const predicted = {};
-                for (const { key, sign } of GOALS) {
+            const scan1D = [];
+            for (let i = 0; i < fourierN; i++) scan1D.push(await evaluate1D(i * h));
+            if (scan1D.every((p) => p && Number.isFinite(p.top) && Number.isFinite(p.cold))) {
+                const hasBottom = scan1D.every((p) => Number.isFinite(p.bottom));
+                const fTop = trigInterpolant(scan1D.map((p) => p.top), period);
+                const fBottom = hasBottom ? trigInterpolant(scan1D.map((p) => p.bottom), period) : null;
+                const fCold = trigInterpolant(scan1D.map((p) => p.cold), period);
+                const peak = (x) => (fBottom ? Math.max(fTop(x), fBottom(x)) : fTop(x));
+                const curve = { peakSurface: peak, coldPoint: fCold };
+                const argExt = (f, sign) => {
                     let bestX = 0, bestV = -Infinity;
                     for (let x = 0; x < period; x += PHASE_RESOLUTION_S) {
-                        const v = sign * curve[key](x);
+                        const v = sign * f(x);
                         if (v > bestV) { bestV = v; bestX = x; }
                     }
-                    predicted[`${key}:${sign}`] = { x: bestX, v: sign * bestV };
-                }
+                    return bestX;
+                };
+                // 2. Проверка и уточнение в 2D. Гладкий экстремум: в 2D он сдвинут на 0–1 с — проверяются
+                // фаза и соседние ±GUARD_S; если сосед лучше — золотое сечение в вилке ± шаг восстановления.
+                // Минимум горячей поверхности на изломе (там, где горячей становится другая сторона): его фаза
+                // в 2D сдвинута сильнее (края листа) — излом ищется методом секущих по разности верха и низа
                 for (const { key, sign } of GOALS) {
-                    const { x, v } = predicted[`${key}:${sign}`];
-                    const check = await evaluate(x);
-                    // лучшая из всех посчитанных фаз: экстремум не хуже ни одной из них
-                    let best = [...cache.values()].reduce((q, p) => betterOf(key, sign)(p, q), check);
-                    // восстановление разошлось с расчётом больше его погрешности — уточнение вокруг фазы
-                    const tol = 2 * Math.max(check.errorBoundC || 0, 0.01);
-                    if (!valid(key)(check) || Math.abs(check[key] - v) > tol) {
-                        best = await golden(key, sign, x - h, x + h, best);
+                    const better = betterOf(key, sign);
+                    const x = argExt(curve[key], sign);
+                    const kink = key === "peakSurface" && sign < 0 && fBottom
+                        && Math.sign(fTop(x - PHASE_RESOLUTION_S) - fBottom(x - PHASE_RESOLUTION_S)) !== Math.sign(fTop(x + PHASE_RESOLUTION_S) - fBottom(x + PHASE_RESOLUTION_S));
+                    let best;
+                    if (kink) {
+                        const g1D = (u) => fTop(u) - fBottom(u);
+                        const slope = (g1D(x + PHASE_RESOLUTION_S) - g1D(x - PHASE_RESOLUTION_S)) / (2 * PHASE_RESOLUTION_S);
+                        let x0 = x, p0 = await evaluate(x0);
+                        best = p0;
+                        let g0 = p0.peakTop - p0.peakBottom, s0 = slope;
+                        for (let it = 0; it < SECANT_ITERATIONS && Number.isFinite(g0) && s0 !== 0; it++) {
+                            const x1 = x0 - g0 / s0;
+                            if (Math.abs(x1 - x0) < PHASE_RESOLUTION_S || Math.abs(x1 - x) > h) break;
+                            const p1 = await evaluate(x1);
+                            best = better(p1, best);
+                            const g1 = p1.peakTop - p1.peakBottom;
+                            s0 = (g1 - g0) / (p1.phase - p0.phase || PHASE_RESOLUTION_S);
+                            x0 = p1.phase; p0 = p1; g0 = g1;
+                        }
+                        // излом найден с точностью до разрешения: соседние фазы
+                        best = [await evaluate(best.phase - PHASE_RESOLUTION_S), await evaluate(best.phase + PHASE_RESOLUTION_S)].reduce((q, p) => better(p, q), best);
+                    } else {
+                        const c = await evaluate(x);
+                        const l = await evaluate(x - GUARD_S), r = await evaluate(x + GUARD_S);
+                        best = better(better(l, r), c);
+                        // сосед заметно лучше — экстремум в 2D дальше: шаги в его сторону, пока есть выигрыш
+                        const gain = (p, q) => sign * (p[key] - q[key]);
+                        if (best !== c && gain(best, c) > VALUE_TOLERANCE_K) {
+                            const dir = best === l ? -1 : 1;
+                            for (let k = 2; k * GUARD_S <= h; k++) {
+                                const next = await evaluate(x + dir * k * GUARD_S);
+                                if (!(gain(next, best) > VALUE_TOLERANCE_K)) { best = better(next, best); break; }
+                                best = next;
+                            }
+                        }
                     }
                     found[`${key}:${sign > 0 ? "max" : "min"}`] = best;
                 }
