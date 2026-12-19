@@ -27,7 +27,7 @@ export const extractThemeColors = (palette) => ({
     // этапы на графике по толщине: тёплый и холодный приглушённые цвета, которые больше нигде не заняты
     // (слои — оранжевый/зелёный/красный, зоны шкалы и нейтральная ось — яркие синие); в тёмной теме — светлее
     heatingPhase: palette.mode === "dark" ? "#bcaaa4" : "#8d6e63",   // коричневый — конец нагрева, горячо
-    pausePhase: palette.mode === "dark" ? "#9fa8da" : "#3949ab",     // индиго — после паузы, остыл
+    pausePhase: palette.mode === "dark" ? "#4db6ac" : "#00796b",     // сине-зелёный — после паузы, готов к гибке
 });
 
 export const getLayerColors = (colors) => ({
@@ -407,7 +407,7 @@ export const buildSpatialCharts = (rawData, baseYAxis, processYAxis, matKFactor,
         bendZoneLevel,
         verticalSlice: {
             graphs: [
-                // конец нагрева — коричневая тонкая (тёплый), после паузы (момент гибки) — индиго толстая (холоднее)
+                // конец нагрева — коричневая тонкая (тёплый), после паузы (момент гибки) — сине-зелёная толстая (готов к гибке)
                 { name: "End of heating", points: vertPointsHeating || [], nodePoints: vertNodesHeating, color: colors.heatingPhase, opacity: 1, lineWidth: 1 },
                 { name: "After pause (bending)", points: vertPointsPause || [], nodePoints: vertNodesPause, color: colors.pausePhase, opacity: 1, lineWidth: 1.6 },
             ],
