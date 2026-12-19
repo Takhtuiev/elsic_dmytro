@@ -333,12 +333,13 @@ const PhaseCell = ({ value, selected, onClick, title, tone, big, stretch }) => (
         sx={(theme) => ({
             justifyContent: "center", px: 1.25, py: 0.375, borderRadius: 1, minWidth: 0, width: "100%", whiteSpace: "nowrap",
             ...(stretch && { flexDirection: "column", alignItems: "stretch", height: "100%" }),
-            // выбранная (её показывают графики) — залита основным цветом, остальные — контурные
+            // выбранная (её показывают графики) — залита основным цветом; остальные почти незаметны:
+            // без фона, тонкий контур, рамка — при наведении
             ...NUMERIC_SX, fontSize: big ? "1rem" : "0.82rem", fontWeight: big ? 700 : 600,
             color: selected ? theme.palette.primary.contrastText : tone ? theme.palette[tone].main : theme.palette.text.primary,
             border: "1px solid",
-            borderColor: selected ? theme.palette.primary.main : theme.palette.divider,
-            bgcolor: selected ? theme.palette.primary.main : alpha(theme.palette.text.primary, 0.03),
+            borderColor: selected ? theme.palette.primary.main : alpha(theme.palette.divider, 0.5),
+            bgcolor: selected ? theme.palette.primary.main : "transparent",
             boxShadow: selected ? theme.shadows[2] : "none",
             transition: "background-color 120ms, border-color 120ms, color 120ms",
             "&:hover": selected
