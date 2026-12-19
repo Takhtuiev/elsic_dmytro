@@ -8,11 +8,12 @@ import { computePhaseRange } from "./phaseRange";
 // phaseToken — номер текущего обхода; устаревший обход ничего не отправляет
 let phaseToken = 0;
 
-const runPhaseRange = async (profile, requestId) => {
+const runPhaseRange = async (profile, requestId, heatingTimeS) => {
     const token = ++phaseToken;
     const alive = () => token === phaseToken;
     try {
         const range = await computePhaseRange(profile, {
+            heatingTimeS,
             shouldStop: () => !alive(),
             onProgress: (done, total) => {
                 if (alive()) self.postMessage({ type: "PHASE_PROGRESS", requestId, done, total });
@@ -25,13 +26,13 @@ const runPhaseRange = async (profile, requestId) => {
 };
 
 self.onmessage = (event) => {
-    const { type, profile, requestId } = event.data;
+    const { type, profile, requestId, heatingTimeS } = event.data;
     if (type === "PHASE_CANCEL") {
         phaseToken++;
         return;
     }
     if (type === "PHASE_RANGE") {
-        runPhaseRange(profile, requestId);
+        runPhaseRange(profile, requestId, heatingTimeS);
         return;
     }
     // основной расчёт прерывает обход фазы (если он идёт)

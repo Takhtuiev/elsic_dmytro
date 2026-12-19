@@ -18,10 +18,9 @@ const GOLDEN = (Math.sqrt(5) - 1) / 2;
 // число вычислений золотого сечения: две начальные точки и по одной на каждое сужение вилки в 1/GOLDEN раз
 const goldenSteps = (bracket) => (bracket > PHASE_RESOLUTION_S ? 2 + Math.ceil(Math.log(bracket / PHASE_RESOLUTION_S) / Math.log(1 / GOLDEN)) : 2);
 
-// Экстремумы: время нагрева (min, max) и пиковая температура за весь нагрев — максимум по сечению,
-// у верхней или нижней поверхности (min, max)
+// Экстремумы при заданном времени нагрева (из основного расчёта при средней температуре ТЭНов — как
+// на станке, где задаётся время): пиковая температура горячей поверхности за нагрев (min, max)
 const GOALS = [
-    { key: "heatingTime", sign: 1 }, { key: "heatingTime", sign: -1 },
     { key: "peakSurface", sign: 1 }, { key: "peakSurface", sign: -1 }
 ];
 
@@ -41,11 +40,14 @@ export function phaseRangeTotal(machine) {
     return SCAN_POINTS + GOALS.length * goldenSteps(2 * period / SCAN_POINTS);
 }
 
-// profile — { thickness, material, machine, simulation }; onProgress(done, total); shouldStop() — прервать.
-// Возвращает null, если у станка нет регулятора, или { period, points, heatingTime: {min, max},
+// profile — { thickness, material, machine, simulation }; heatingTimeS — время нагрева (с) для всех фаз;
+// onProgress(done, total); shouldStop() — прервать.
+// Возвращает null, если у станка нет регулятора, или { period, heatingTimeS, points,
 // peakSurface: {min, max} } — каждый экстремум с фазой, значением и поверхностью
-export async function computePhaseRange(profile, { onProgress, shouldStop = () => false } = {}) {
+export async function computePhaseRange(profile, { heatingTimeS, onProgress, shouldStop = () => false } = {}) {
     if (!machineHasPid({ machine: profile.machine })) return null;
+    if (!(heatingTimeS > 0)) return null;
+    const simulation = { ...profile.simulation, target: { type: "time", value: heatingTimeS } };
     const period = getPidPhaseRangeSeconds({ machine: profile.machine });
     const total = phaseRangeTotal(profile.machine);
     const cache = new Map();
@@ -69,7 +71,7 @@ export async function computePhaseRange(profile, { onProgress, shouldStop = () =
             thicknessMm: profile.thickness,
             material: profile.material,
             machine: { ...profile.machine, pidPhaseOffsetSeconds: phase },
-            simulation: profile.simulation
+            simulation
         });
         const P = res?.temperatureProfile, H = P?.heating;
         const ok = Boolean(H) && res.status?.type !== "error" && res.reachedTarget !== false;
@@ -116,9 +118,9 @@ export async function computePhaseRange(profile, { onProgress, shouldStop = () =
         };
         return {
             period,
+            heatingTimeS,
             runs: cache.size,
             points: [...cache.values()].sort((p, q) => p.phase - q.phase),
-            heatingTime: { min: pick("heatingTime", "min"), max: pick("heatingTime", "max") },
             peakSurface: { min: pick("peakSurface", "min"), max: pick("peakSurface", "max") }
         };
     } catch (e) {

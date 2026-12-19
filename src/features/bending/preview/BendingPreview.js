@@ -321,8 +321,6 @@ const Stat = ({ label, value, unit, note, sub, subTitle, tone, emphasis, hero, s
 // графики пересчитываются при его фазе (mean — основной расчёт); выбранный столбец подсвечен.
 // Пока идёт фоновый обход — прогресс
 const PHASE_VIEWS = [
-    { key: "tmin", pick: (r) => r.heatingTime?.min },
-    { key: "tmax", pick: (r) => r.heatingTime?.max },
     { key: "pmin", pick: (r) => r.peakSurface?.min },
     { key: "pmax", pick: (r) => r.peakSurface?.max }
 ];
@@ -357,16 +355,16 @@ const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC }) =>
     const over = (v) => Number.isFinite(limit) && Number.isFinite(v) && v > limit;
     const status = phaseRange?.status;
     const r = status === "done" ? phaseRange.range : null;
-    const showPhase = status === "running" || (r && r.heatingTime?.min && r.heatingTime?.max);
+    const showPhase = status === "running" || (r && r.peakSurface?.min && r.peakSurface?.max);
     const rows = [
-        { label: "Heating time", fmt: (v) => formatTime(v), mean: mean?.timeS, min: r?.heatingTime?.min, max: r?.heatingTime?.max, kMin: "tmin", kMax: "tmax", big: true },
+        { label: "Heating time", fmt: (v) => formatTime(v), mean: mean?.timeS, big: true },
         { label: "Hot surface", fmt: (v) => `${v.toFixed(1)} °C`, mean: mean?.peakC, min: r?.peakSurface?.min, max: r?.peakSurface?.max, kMin: "pmin", kMax: "pmax", checkLimit: true }
     ];
     const meanTitle = "Main result: heaters at the mean regulator temperature, without oscillation — practically the average over all phases. Click to show its charts.";
     const extreme = (row, pt, k) => (pt
         ? <PhaseCell key={k} value={row.fmt(pt.value)} tone={row.checkLimit && over(pt.value) ? "error" : undefined}
                      selected={view === k} onClick={() => onChange(view === k ? null : k)}
-                     title={`At PID phase ${formatTime(pt.phase)}${pt.side ? `, ${pt.side} surface` : ""}${row.checkLimit && over(pt.value) ? ` — above the decomposition temperature ${limit} °C` : ""}. Click to show all charts at this phase.`} />
+                     title={`Heated ${formatTime(r.heatingTimeS)} at PID phase ${formatTime(pt.phase)}${pt.side ? `, ${pt.side} surface` : ""}${row.checkLimit && over(pt.value) ? ` — above the decomposition temperature ${limit} °C` : ""}. Click to show all charts at this phase.`} />
         : <span key={k} />);
     const pct = status === "running" && phaseRange.total ? Math.min(100, (100 * (phaseRange.done || 0)) / phaseRange.total) : 0;
     return (
@@ -377,7 +375,7 @@ const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC }) =>
                 {caption("Mean heaters", { px: 1 })}
                 {showPhase && <>
                     <span />
-                    {caption("By PID phase: min – max", { gridColumn: "span 3", px: 1 })}
+                    {caption(r ? `By PID phase, heated ${formatTime(r.heatingTimeS)}: min – max` : "By PID phase: min – max", { gridColumn: "span 3", px: 1 })}
                 </>}
                 {rows.map((row, i) => (
                     <React.Fragment key={row.label}>
@@ -626,17 +624,23 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
     }, [profile?.thickness, profile?.material, machine, profile?.simulation]);
 
     const thicknessError = Number(profile?.thickness) > 0 ? null : "Thickness must be greater than 0 mm";
-    // просмотр при фазе экстремума ("tmin" | "tmax" | "pmin" | "pmax"); null — фаза из настроек станка.
+    // просмотр при фазе экстремума ("pmin" | "pmax") с временем нагрева основного расчёта; null — основной
+    // расчёт (средняя температура ТЭНов).
     // Сбрасывается при изменении параметров
     const [phaseView, setPhaseView] = useState(null);
     useEffect(() => { setPhaseView(null); }, [physicsProfile]);
     const [lastRange, setLastRange] = useState(null);
     const viewPoint = phaseView && lastRange ? PHASE_VIEWS.find((v) => v.key === phaseView)?.pick(lastRange) : null;
     // null — средняя температура ТЭНов (основной расчёт)
-    const phaseOverride = viewPoint ? viewPoint.phase : null;
+    const viewPhase = viewPoint ? viewPoint.phase : null;
+    const viewTime = lastRange?.heatingTimeS;
+    const phaseOverride = useMemo(
+        () => (viewPhase != null && viewTime > 0 ? { phase: viewPhase, heatingTimeS: viewTime } : null),
+        [viewPhase, viewTime]
+    );
     const { result2D, isCalculating, progress, phaseRange } = useHeatingSimulation(physicsProfile, thicknessError, phaseOverride);
     useEffect(() => { setLastRange(phaseRange?.status === "done" ? phaseRange.range : null); }, [phaseRange]);
-    const shownPhase = phaseOverride;
+    const shownPhase = phaseOverride ? phaseOverride.phase : null;
     // худшая фаза: пиковая температура поверхности выше температуры разложения материала
     const phasePeakMax = phaseRange?.status === "done" ? phaseRange.range?.peakSurface?.max : null;
     const decompositionC = profile?.material?.decompositionTemp;
@@ -837,7 +841,7 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
                             label="ΔT at end of heating"
                             value={isNum(heatingDeltaT) ? heatingDeltaT.toFixed(1) : null}
                             unit="°C"
-                            note={phaseOverride != null ? `PID phase ${formatTime(phaseOverride)}` : undefined}
+                            note={phaseOverride ? `PID phase ${formatTime(phaseOverride.phase)}` : undefined}
                             sub="through the thickness"
                             tone={status?.type === "error" ? "error" : undefined}
                         />

@@ -11,8 +11,9 @@ const DEBOUNCE_MS = 250;
 // изломы) заполнены — повторный расчёт в 2–3 раза быстрее первого. Если worker ещё считает прежние
 // параметры, он останавливается и создаётся новый (расчёт внутри worker не прерывается иначе)
 // Основной расчёт — при средней температуре ТЭНов (без колебаний регулятора): это среднее по фазам.
-// phaseOverride — фаза регулятора (с) для просмотра результата при ней (кнопки диапазона по фазе):
-// пересчитывается основной расчёт, найденный диапазон не меняется
+// phaseOverride — { phase, heatingTimeS }: просмотр результата при фазе регулятора и заданном времени
+// нагрева (кнопки диапазона по фазе): пересчитывается основной расчёт, найденный диапазон не меняется.
+// Диапазон по фазе считается при времени нагрева основного расчёта
 export const useHeatingSimulation = (physicsProfile, validationError, phaseOverride = null) => {
     const [result2D, setResult2D] = useState(null);
     const [isCalculating, setIsCalculating] = useState(false);
@@ -49,7 +50,11 @@ export const useHeatingSimulation = (physicsProfile, validationError, phaseOverr
         if (!rangeKnown) setPhaseRange(null);
         const runProfile = phaseOverride == null
             ? { ...physicsProfile, machine: meanHeaterMachine(physicsProfile.machine) }
-            : { ...physicsProfile, machine: { ...physicsProfile.machine, pidPhaseOffsetSeconds: phaseOverride } };
+            : {
+                ...physicsProfile,
+                machine: { ...physicsProfile.machine, pidPhaseOffsetSeconds: phaseOverride.phase },
+                simulation: { ...physicsProfile.simulation, target: { type: "time", value: phaseOverride.heatingTimeS } }
+            };
         let isCancelled = false;
         const requestId = ++requestRef.current;
 
@@ -102,13 +107,13 @@ export const useHeatingSimulation = (physicsProfile, validationError, phaseOverr
                 } else {
                     // Успешный расчёт ("ok") или физическое предупреждение ("warn")
                     // viewPhase — при какой фазе посчитан (null — средняя температура ТЭНов)
-                    setResult2D(workerResult ? { ...workerResult, geometryData, viewPhase: phaseOverride } : null);
+                    setResult2D(workerResult ? { ...workerResult, geometryData, viewPhase: phaseOverride ? phaseOverride.phase : null } : null);
                     setProgress(100);
                     setIsCalculating(false);
                     // расчёт удался — в фоне диапазон по фазе регулятора (те же параметры, сетки из кэша)
-                    if (!rangeKnown && workerResult && workerResult.status?.type !== "error" && workerResult.reachedTarget !== false) {
+                    if (!rangeKnown && phaseOverride == null && workerResult && workerResult.status?.type !== "error" && workerResult.reachedTarget !== false) {
                         setPhaseRange({ status: "running", done: 0, total: null });
-                        worker.postMessage({ type: "PHASE_RANGE", profile: physicsProfile, requestId });
+                        worker.postMessage({ type: "PHASE_RANGE", profile: physicsProfile, requestId, heatingTimeS: workerResult.heatingTimeSeconds });
                     }
                 }
             };
