@@ -408,8 +408,8 @@ export const buildSpatialCharts = (rawData, baseYAxis, processYAxis, matKFactor,
         verticalSlice: {
             graphs: [
                 // конец нагрева — коричневая тонкая (тёплый), после паузы (момент гибки) — сине-зелёная толстая (готов к гибке)
-                { name: "End of heating", points: vertPointsHeating || [], nodePoints: vertNodesHeating, color: colors.heatingPhase, opacity: 1, lineWidth: 1 },
-                { name: "After pause (bending)", points: vertPointsPause || [], nodePoints: vertNodesPause, color: colors.pausePhase, opacity: 1, lineWidth: 1.6 },
+                { name: "End of heating", points: vertPointsHeating || [], nodePoints: vertNodesHeating, color: colors.heatingPhase, opacity: 1, lineWidth: 1.2 },
+                { name: "After pause (bending)", points: vertPointsPause || [], nodePoints: vertNodesPause, color: colors.pausePhase, opacity: 1, lineWidth: 1.8 },
             ],
             axes: {
                 x: { unit: "mm", lines: [{ value: thickness * matKFactor, color: colors.infoMain }, { value: thickness / 2, color: colors.textSecondary }], ranges: [] },
