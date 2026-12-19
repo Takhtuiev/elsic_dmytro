@@ -933,7 +933,7 @@ const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
                             <g key={`d-${s.index}`}>
                                 <path d={s.dots} stroke={s.color} strokeWidth={Math.max(1.6, s.lineWidth * 1.6)} opacity={s.opacity * 0.55} />
                                 {theme.palette.mode === "light" && (
-                                    <path d={s.dots} stroke="#fff" strokeWidth={Math.max(1.6, s.lineWidth * 1.6) * DOT_INNER_FRACTION} opacity={s.opacity} />
+                                    <path d={s.dots} stroke="#fff" strokeWidth={Math.max(1.6, s.lineWidth * 1.6) * DOT_INNER_FRACTION} opacity={s.opacity * 0.55} />
                                 )}
                             </g>
                         ))}
