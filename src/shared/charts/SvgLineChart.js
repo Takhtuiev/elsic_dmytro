@@ -48,6 +48,7 @@ const EDGE_MARK_PRIORITY = Infinity;  // подписи краёв оси X гл
 const TOP_HEADROOM_STEPS = 0.5;     // запас над максимумом данных, доля шага сетки
 const SMOOTH_MAX_POINTS_PER_PX = 1 / 3;  // сглаживать, если точек не больше 1 на 3 px
 const DOTS_MAX_POINTS_PER_PX = 1 / 3;    // точки узлов рисовать, если не гуще 1 на 3 px (точка ~2 px — ещё раздельны)
+const DOT_OPACITY = 0.8;                 // непрозрачность точек узлов (и их серединки)
 const DOT_INNER_FRACTION = 0.45;          // белая серединка точки узла (светлая тема), доля диаметра
 const DECIMATE_POINTS_PER_PX = 1.5;      // прореживать, если гуще 1,5 точки на px
 
@@ -931,9 +932,9 @@ const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
                         ))}
                         {model.series.map(s => s.dots && (
                             <g key={`d-${s.index}`}>
-                                <path d={s.dots} stroke={s.color} strokeWidth={Math.max(1.6, s.lineWidth * 1.6)} opacity={s.opacity * 0.55} />
+                                <path d={s.dots} stroke={s.color} strokeWidth={Math.max(1.6, s.lineWidth * 1.6)} opacity={s.opacity * DOT_OPACITY} />
                                 {theme.palette.mode === "light" && (
-                                    <path d={s.dots} stroke="#fff" strokeWidth={Math.max(1.6, s.lineWidth * 1.6) * DOT_INNER_FRACTION} opacity={s.opacity * 0.55} />
+                                    <path d={s.dots} stroke="#fff" strokeWidth={Math.max(1.6, s.lineWidth * 1.6) * DOT_INNER_FRACTION} opacity={s.opacity * DOT_OPACITY} />
                                 )}
                             </g>
                         ))}
