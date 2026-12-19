@@ -105,6 +105,15 @@ export async function fetchParts({ q = "", offset = 0, limit = 50 } = {}) {
     return { parts, hasMore: Boolean(r.hasMore) };
 }
 
+// Одна деталь по id (null — не найдена или нет доступа)
+export async function fetchPart(id) {
+    const r = await apiFetch(`/catalog/parts/${encodeURIComponent(id)}`);
+    if (!r?.part) return null;
+    const part = toModel(r.part);
+    rememberParts([part]);
+    return part;
+}
+
 // Деталь с этим именем (без учёта регистра) или null — для вопроса «заменить или сохранить копией»
 export async function findPartByName(name) {
     const target = name.trim().toLowerCase();

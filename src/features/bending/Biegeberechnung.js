@@ -35,7 +35,7 @@ import buildProfileGeometry from "./geometry/BuildProfileGeometry";
 import { getShelfVector, getPreferredSide, calculateBendView } from "./geometry/profileViewMath";
 import { setProfile } from "./bendingSlice";
 import { openDialog, selectLastReturnedData, clearDialogDataReturned } from "../../app/store/dialogSlice";
-import { loadCatalog, useCatalog } from "./data/catalog";
+import { fetchPart, fetchParts, loadCatalog, useCatalog } from "./data/catalog";
 import PartBar from "./editor/PartBar";
 import { validateProfile } from "./geometry/profileValidation";
 import { BayesianLogDialog } from "./optimizer/BayesianLogDialog";
@@ -250,15 +250,64 @@ const describeSimulation = (simulation) => {
     };
 };
 
+// Деталь при первом открытии страницы: последняя открытая или сохранённая в этом браузере, иначе первая
+// из базы (по имени); нет деталей или база недоступна — пример по умолчанию
+const LAST_PART_KEY = "bending.lastPartId";
+const rememberLastPart = (id) => { try { if (id) window.localStorage.setItem(LAST_PART_KEY, id); } catch { /* недоступно */ } };
+const lastPartId = () => { try { return window.localStorage.getItem(LAST_PART_KEY); } catch { return null; } };
+
+// Состояние расчёта из сохранённой детали: геометрия, материал (если он ещё есть в справочнике), вид
+const stateFromPart = (part, materials, machine) => {
+    const material = (part.materialId && materials.find((m) => m.id === part.materialId)) || materials[0];
+    const base = createInitialState(material, machine);
+    return {
+        ...base,
+        name: part.name,
+        part: { id: part.id, version: part.version },
+        geometry: {
+            thickness: part.thickness,
+            width: part.width,
+            shelves: part.shelves.map((sh) => ({ ...sh })),
+            bends: part.bends.map((b) => ({ ...b }))
+        },
+        view: { ...base.view, rotation: Number(part.rotation) || 0, mirrored: Boolean(part.mirrored) }
+    };
+};
+
+// undefined — ещё загружается, null — детали нет
+function useInitialPart(enabled) {
+    const [part, setPart] = useState(undefined);
+    useEffect(() => {
+        if (!enabled) return undefined;
+        let cancelled = false;
+        (async () => {
+            let found = null;
+            const id = lastPartId();
+            if (id) found = await fetchPart(id).catch(() => null);
+            if (!found) found = (await fetchParts({ limit: 1 }).catch(() => null))?.parts?.[0] ?? null;
+            if (!cancelled) setPart(found);
+        })();
+        return () => { cancelled = true; };
+    }, [enabled]);
+    return part;
+}
+
 // Страница расчёта: сначала справочники (материалы, станки) с сервера, затем рабочая область.
 // Уже открытый расчёт (profile в store) показывается сразу
 export default function Biegeberechnung() {
     const profile = useSelector((state) => state.bending.profile);
     const catalog = useCatalog();
     const defaults = catalog.status === "ready" && catalog.materials[0] && catalog.machines[0];
+    const initialPart = useInitialPart(!profile && Boolean(defaults));
 
     if (profile) return <BendingWorkspace initialState={profile} />;
-    if (defaults) return <BendingWorkspace initialState={createInitialState(catalog.materials[0], catalog.machines[0])} />;
+    if (defaults && initialPart !== undefined) {
+        return (
+            <BendingWorkspace initialState={initialPart
+                ? stateFromPart(initialPart, catalog.materials, catalog.machines[0])
+                : createInitialState(catalog.materials[0], catalog.machines[0])} />
+        );
+    }
 
     const failed = catalog.status === "error" || (catalog.status === "ready" && !defaults);
     return (
@@ -276,7 +325,7 @@ export default function Biegeberechnung() {
             ) : (
                 <>
                     <CircularProgress size={28} />
-                    <Typography sx={{ fontSize: "0.85rem", color: "text.secondary" }}>Loading materials and machines…</Typography>
+                    <Typography sx={{ fontSize: "0.85rem", color: "text.secondary" }}>{defaults ? "Loading the part…" : "Loading materials and machines…"}</Typography>
                 </>
             )}
         </Box>
@@ -288,7 +337,7 @@ function BendingWorkspace({ initialState }) {
     const navigate = useNavigate();
 
     // Вид до выбора гиба — восстанавливается, когда вид гиба закрыт
-    const savedView = useRef({ rotation: 0, mirrored: false });
+    const savedView = useRef({ rotation: Number(initialState.view?.rotation) || 0, mirrored: Boolean(initialState.view?.mirrored) });
 
     const lastReturnedData = useSelector(selectLastReturnedData);
 
@@ -327,6 +376,7 @@ function BendingWorkspace({ initialState }) {
         }
         // Открыть сохранённую деталь: геометрия и материал (если он ещё есть в справочнике); вид — сначала
         if (dialogType === "parts" && value?.id) {
+            rememberLastPart(value.id);
             const partMaterial = value.materialId ? catalog.materials.find((m) => m.id === value.materialId) : null;
             const orientation = { rotation: Number(value.rotation) || 0, mirrored: Boolean(value.mirrored) };
             savedView.current = orientation;
@@ -535,6 +585,7 @@ function BendingWorkspace({ initialState }) {
         setState((prev) => ({ ...prev, name, part: null }));
     }, []);
     const handlePartSaved = useCallback((item) => {
+        rememberLastPart(item.id);
         setState((prev) => ({ ...prev, name: item.name, part: { id: item.id, version: item.version } }));
     }, []);
     // Ориентация детали — общего вида: при открытом виде гиба он временный, берётся вид до него
