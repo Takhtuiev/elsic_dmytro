@@ -326,15 +326,17 @@ const PHASE_VIEWS = [
     { key: "cmin", pick: (r) => r.coldPoint?.min },
     { key: "cmax", pick: (r) => r.coldPoint?.max }
 ];
+// на телефоне — мельче и плотнее, чтобы таблица «Mean / min – max» влезла в ширину экрана (~320 px)
+const CELL_FONT = { xs: "0.72rem", sm: "0.82rem" };
 const PhaseCell = ({ value, selected, onClick, title, tone, big, stretch }) => (
     <ButtonBase
         onClick={onClick}
         title={title}
         sx={(theme) => ({
-            justifyContent: "center", px: 1.25, py: 0.375, borderRadius: 1, minWidth: 0, width: "100%", whiteSpace: "nowrap",
+            justifyContent: "center", px: { xs: 0.5, sm: 1.25 }, py: 0.375, borderRadius: 1, minWidth: 0, width: "100%", whiteSpace: "nowrap",
             ...(stretch && { flexDirection: "column", alignItems: "stretch", height: "100%" }),
             // без фона: выбранная (её показывают графики) — синяя рамка, остальные — серая
-            ...NUMERIC_SX, fontSize: big ? "1rem" : "0.82rem", fontWeight: selected ? (big ? 700 : 600) : 400,
+            ...NUMERIC_SX, fontSize: big ? "1rem" : CELL_FONT, fontWeight: selected ? (big ? 700 : 600) : 400,
             color: tone ? theme.palette[tone].main : theme.palette.text.primary,
             border: "1px solid",
             borderColor: selected ? theme.palette.primary.main : theme.palette.divider,
@@ -353,7 +355,10 @@ const PhaseCell = ({ value, selected, onClick, title, tone, big, stretch }) => (
 // разброс min – max по фазе регулятора. Все значения — кнопки: выбранный случай показывают графики и
 // показатели ниже; значения основного расчёта видны всегда. Пока идёт поиск по фазе — прогресс
 const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC, formingRangeC }) => {
-    const caption = (text, sx) => <Typography noWrap sx={{ fontSize: "0.7rem", color: "text.secondary", ...sx }}>{text}</Typography>;
+    // wrap — на узком экране подпись переносится, а не обрезается
+    const caption = (text, sx, wrap) => (
+        <Typography noWrap={!wrap} sx={{ fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.3, ...(wrap && { whiteSpace: { xs: "normal", sm: "nowrap" } }), ...sx }}>{text}</Typography>
+    );
     const limit = Number(decompositionC);
     const over = (v) => Number.isFinite(limit) && Number.isFinite(v) && v > limit;
     // холодная точка вне допустимой зоны формования материала (T min … T max): ниже — лист недогрет
@@ -379,18 +384,25 @@ const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC, form
         : <span key={k} />);
     const pct = status === "running" && phaseRange.total ? Math.min(100, (100 * (phaseRange.done || 0)) / phaseRange.total) : 0;
     return (
-        <Box sx={(theme) => ({ gridColumn: "1 / -1", pt: 1, borderTop: "1px solid", borderColor: theme.palette.divider })}
+        // на очень узком экране — прокрутка по горизонтали вместо обрезки
+        <Box sx={(theme) => ({ gridColumn: "1 / -1", minWidth: 0, overflowX: "auto", pt: 1, borderTop: "1px solid", borderColor: theme.palette.divider })}
              title={r ? `PID phase range over the whole regulator cycle (${formatTime(r.period)}): ${r.runs} 2D simulations${r.runs1D ? ` + ${r.runs1D} through-thickness (1D) to locate the phases` : ""}` : undefined}>
-            <Box sx={{ display: "grid", gridTemplateColumns: showPhase ? "auto 9rem 1.5rem 8rem 1.25rem 8rem" : "auto 9rem", columnGap: 0.5, rowGap: 0.5, alignItems: "center", justifyContent: "start" }}>
+            <Box sx={{
+                display: "grid", columnGap: { xs: 0.25, sm: 0.5 }, rowGap: 0.5, alignItems: "center", justifyContent: "start", minWidth: 0,
+                // на телефоне столбцы сжимаются до ширины значения (≈ 4.1rem), промежутки — меньше: вся таблица ≈ 270 px
+                gridTemplateColumns: showPhase
+                    ? { xs: "auto minmax(4.1rem, 9rem) 0 minmax(4.1rem, 8rem) 0.6rem minmax(4.1rem, 8rem)", sm: "auto 9rem 1.5rem 8rem 1.25rem 8rem" }
+                    : { xs: "auto minmax(4.1rem, 9rem)", sm: "auto 9rem" }
+            }}>
                 <span />
-                {caption("Mean heaters", { px: 1 })}
+                {caption("Mean heaters", { px: { xs: 0.5, sm: 1 } }, true)}
                 {showPhase && <>
                     <span />
-                    {caption("By PID phase, same heating time: min – max", { gridColumn: "span 3", px: 1 })}
+                    {caption("By PID phase, same heating time: min – max", { gridColumn: "span 3", px: { xs: 0.5, sm: 1 } }, true)}
                 </>}
                 {rows.map((row, i) => (
                     <React.Fragment key={row.label}>
-                        {caption(row.label, { fontSize: "0.75rem", pr: 1.5 })}
+                        {caption(row.label, { fontSize: "0.75rem", pr: { xs: 0.5, sm: 1.5 } }, true)}
                         {i === 0 && (
                             // одна кнопка на обе строки: время и температура основного расчёта — один случай
                             <Box sx={{ gridColumn: 2, gridRow: `2 / span ${rows.length}`, alignSelf: "stretch", display: "flex" }}>
@@ -402,7 +414,7 @@ const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC, form
                                     value={rows.map((rw) => (
                                         <Box key={rw.label} component="span"
                                              sx={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
-                                                   fontSize: rw.big ? "1rem" : "0.82rem", fontWeight: view == null ? (rw.big ? 700 : 600) : 400,
+                                                   fontSize: rw.big ? "1rem" : CELL_FONT, fontWeight: view == null ? (rw.big ? 700 : 600) : 400,
                                                    color: toneOf(rw, rw.mean) ? `${toneOf(rw, rw.mean)}.main` : "text.primary" }}>
                                             {Number.isFinite(rw.mean) ? rw.fmt(rw.mean) : "—"}
                                             {toneOf(rw, rw.mean) && <WarningAmberIcon sx={{ fontSize: "0.9rem", ml: 0.25 }} />}
@@ -440,8 +452,9 @@ const SubNum = ({ children }) => (
 const StatPanel = ({ children, accent, columns = "repeat(auto-fill, minmax(8.5rem, 1fr))" }) => (
     <Box
         sx={(theme) => ({
-            mx: 1.5,
-            px: 1.25,
+            // на телефоне — уже поля, чтобы содержимое (таблица нагрева) влезло в ширину экрана
+            mx: { xs: 0.75, sm: 1.5 },
+            px: { xs: 0.75, sm: 1.25 },
             py: 1,
             borderRadius: 1,
             border: "1px solid",
