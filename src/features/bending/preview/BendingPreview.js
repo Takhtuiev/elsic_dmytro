@@ -12,7 +12,6 @@ import { validateProfile } from "../geometry/profileValidation";
 import { formatTime } from "../ui/formatters";
 import { calculateMass, calculatePlasticZoneWidth, calculateRequiredZoneWidth, findGoverningBend, formingFractionWithin } from "../simulation/bendingMetrics";
 import { useHeatingSimulation } from "../simulation/useHeatingSimulation";
-import { coldPointC } from "../simulation/phaseRange";
 import { resolveMachine, useCatalog } from "../data/catalog";
 import { ChartCard, NUMERIC_SX, SectionHeader } from "../ui/uiKit";
 import { ACCURACY_TOLERANCES, HEATING_TIME_SENSITIVITY_WARNING_S_PER_K } from "../simulation/heating2DModel";
@@ -683,7 +682,7 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
     useEffect(() => { setMeanResult(null); }, [physicsProfile]);
     useEffect(() => {
         if (result2D && result2D.viewPhase === null && isNum(result2D.heatingTimeSeconds)) {
-            setMeanResult({ timeS: result2D.heatingTimeSeconds, peakC: result2D.heatingPeakTemperature?.valueC, side: result2D.heatingPeakTemperature?.side, coldC: coldPointC(result2D) });
+            setMeanResult({ timeS: result2D.heatingTimeSeconds, peakC: result2D.heatingPeakTemperature?.valueC, side: result2D.heatingPeakTemperature?.side, coldC: result2D.coldPointC });
         }
     }, [result2D]);
     const heatTimeSec = Number(result2D?.heatingTimeSeconds || 0);
