@@ -26,8 +26,8 @@ export const extractThemeColors = (palette) => ({
     divider: palette.divider,
     // этапы на графике по толщине: тёплый и холодный приглушённые цвета, которые больше нигде не заняты
     // (слои — оранжевый/зелёный/красный, зоны шкалы и нейтральная ось — яркие синие); в тёмной теме — светлее
-    heatingPhase: palette.mode === "dark" ? "#bcaaa4" : "#8d6e63",   // коричневый — конец нагрева, горячо
-    pausePhase: palette.mode === "dark" ? "#4db6ac" : "#00796b",     // сине-зелёный — после паузы, готов к гибке
+    heatingPhase: palette.mode === "dark" ? "#f4a261" : "#d2691e",   // медно-коричневый — конец нагрева, горячо
+    pausePhase: palette.mode === "dark" ? "#2ee6c8" : "#00a693",     // сине-зелёный — после паузы, готов к гибке
 });
 
 export const getLayerColors = (colors) => ({
