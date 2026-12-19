@@ -36,10 +36,9 @@ export function fitPrintToPage() {
     if (!width || !height) return;
     const pageWidth = (PAGE_WIDTH_MM - 2 * PAGE_MARGIN_MM) * MM_TO_PX;
     const pageHeight = (PAGE_HEIGHT_MM - 2 * PAGE_MARGIN_MM) * MM_TO_PX;
-    // узкая панель (печать из меню браузера на телефоне, без раскладки в ширину) — по ширине листа,
-    // на нескольких страницах: вписанная по высоте, она была бы узкой полоской
-    const narrow = width < NARROW_PANEL_PX;
-    const zoom = (narrow ? pageWidth / width : Math.min(pageWidth / width, pageHeight / height)) * (1 - FIT_RESERVE);
+    // всегда одна страница (узкая панель при печати из меню браузера на телефоне — мелко; кнопка печати
+    // в программе сначала раскладывает её в ширину, см. printOnePage)
+    const zoom = Math.min(pageWidth / width, pageHeight / height) * (1 - FIT_RESERVE);
     root.style.setProperty("--print-width", `${width}px`);
     root.style.setProperty("--print-zoom", String(zoom));
     if (drawing) root.style.setProperty("--print-drawing-height", `${drawing.offsetHeight}px`);
