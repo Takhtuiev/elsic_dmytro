@@ -48,6 +48,10 @@ const EDGE_MARK_PRIORITY = Infinity;  // подписи краёв оси X гл
 const TOP_HEADROOM_STEPS = 0.5;     // запас над максимумом данных, доля шага сетки
 const SMOOTH_MAX_POINTS_PER_PX = 1 / 3;  // сглаживать, если точек не больше 1 на 3 px
 const DOTS_MAX_POINTS_PER_PX = 1 / 3;    // точки узлов рисовать, если не гуще 1 на 3 px (точка ~2 px — ещё раздельны)
+const DOT_DIAMETER_PX = 4.2;              // точка узла: желаемый диаметр (не меньше 2,6 толщины линии)
+const DOT_GAP_FRACTION = 0.85;            // ...но не больше этой доли среднего шага между точками
+const DOT_MIN_DIAMETER_PX = 2.4;
+const DOT_INNER_FRACTION = 0.45;          // белая серединка (светлая тема), доля диаметра
 const DECIMATE_POINTS_PER_PX = 1.5;      // прореживать, если гуще 1,5 точки на px
 
 const textWidth = (text, fontSize) => String(text).length * fontSize * CHAR_WIDTH;
@@ -313,7 +317,10 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
                 }
             }
         }
-        return { ...g, path, dots, minP, maxP, firstP, lastP, cutPoints };
+        // Диаметр точки: явный, но так, чтобы соседние точки не слипались
+        const dotCount = g.nodePoints ? g.nodePoints.filter(p => p[0] >= xMinV && p[0] <= xMaxV).length : visibleCount;
+        const dotSize = Math.max(DOT_MIN_DIAMETER_PX, Math.min(Math.max(DOT_DIAMETER_PX, (g.lineWidth || 1) * 2.6), DOT_GAP_FRACTION * wPlot / Math.max(1, dotCount)));
+        return { ...g, path, dots, dotSize, minP, maxP, firstP, lastP, cutPoints };
     });
 
     // --- Маркеры и подписи значений ---
@@ -929,7 +936,12 @@ const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
                             <path key={`s-${s.index}`} d={s.path} stroke={s.color} strokeWidth={s.lineWidth} opacity={s.opacity} strokeDasharray={s.dashArray || undefined} />
                         ))}
                         {model.series.map(s => s.dots && (
-                            <path key={`d-${s.index}`} d={s.dots} stroke={s.color} strokeWidth={Math.max(1.6, s.lineWidth * 1.6)} opacity={s.opacity * 0.55} />
+                            <g key={`d-${s.index}`} opacity={s.opacity}>
+                                <path d={s.dots} stroke={s.color} strokeWidth={s.dotSize} />
+                                {theme.palette.mode === "light" && s.dotSize >= 3 && (
+                                    <path d={s.dots} stroke="#fff" strokeWidth={s.dotSize * DOT_INNER_FRACTION} />
+                                )}
+                            </g>
                         ))}
                     </g>
 
