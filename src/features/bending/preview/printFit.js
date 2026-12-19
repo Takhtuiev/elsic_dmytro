@@ -20,8 +20,10 @@ const NARROW_PANEL_PX = 600;
 const PRINT_DRAWING_HEIGHT_PX = 440;
 // Время на перерисовку под новый размер (ResizeObserver → кадр анимации → рендер React)
 const RELAYOUT_WAIT_MS = 300;
-// Мобильные браузеры могут сообщить о конце печати раньше, чем снимут страницу, — возврат с запасом
-const RESTORE_DELAY_MS = 1000;
+// На телефоне печать идёт в фоне: окно печати строит страницу уже после возврата из window.print()
+// и «afterprint», и перестраивает её при смене настроек. Поэтому прежний вид возвращается только
+// когда пользователь снова трогает страницу (окно печати закрыто)
+const RESTORE_EVENTS = ["pointerdown", "touchstart", "keydown", "wheel"];
 
 const pageWidthPx = () => (PAGE_WIDTH_MM - 2 * PAGE_MARGIN_MM) * MM_TO_PX;
 const pageHeightPx = () => (PAGE_HEIGHT_MM - 2 * PAGE_MARGIN_MM) * MM_TO_PX;
@@ -77,9 +79,14 @@ export async function printOnePage() {
             await settle();
         }
     }
-    if (restores.length) {
-        window.addEventListener("afterprint", () => setTimeout(() => restores.reverse().forEach((f) => f()), RESTORE_DELAY_MS), { once: true });
-    }
     fitPrintToPage();
     window.print();
+    if (restores.length) {
+        const restore = () => {
+            RESTORE_EVENTS.forEach((e) => document.removeEventListener(e, restore, true));
+            restores.reverse().forEach((f) => f());
+        };
+        // после текущего нажатия на кнопку печати
+        setTimeout(() => RESTORE_EVENTS.forEach((e) => document.addEventListener(e, restore, true)), 0);
+    }
 }
