@@ -703,7 +703,7 @@ function HoverReadout({ model, hover, rows, xValue, palette, xDecimals, yDecimal
     const by = Math.max(plot.t + 2, Math.min(plot.b - boxH - 2, hover.y - boxH / 2));
     return (
         <g transform={`translate(${bx.toFixed(1)},${by.toFixed(1)})`} fontSize={fs}>
-            <rect width={boxW} height={boxH} rx={3} fill={palette.background.paper} fillOpacity={0.94} stroke={palette.divider} />
+            <rect width={boxW} height={boxH} rx={3} fill={palette.background.paper} fillOpacity={0.82} stroke={palette.divider} />
             <text x={5} y={3 + lineH * 0.8} fill={palette.text.secondary} fontWeight={600}>{header}</text>
             {lines.map((l, i) => (
                 <g key={i} transform={`translate(5,${3 + lineH * (i + 1.8)})`}>
