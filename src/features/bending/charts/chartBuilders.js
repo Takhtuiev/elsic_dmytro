@@ -24,10 +24,11 @@ export const extractThemeColors = (palette) => ({
     successDark: palette.success.dark,
     infoMain: palette.info.main,
     divider: palette.divider,
-    // этапы на графике по толщине: цвета, которые больше нигде не заняты (слои — оранжевый/зелёный/красный,
-    // зоны шкалы и нейтральная ось — синие); в тёмной теме — светлее
-    heatingPhase: palette.mode === "dark" ? "#f06292" : "#ad1457",   // пурпурный — конец нагрева, горячо
-    pausePhase: palette.mode === "dark" ? "#4dd0e1" : "#00838f",     // бирюзовый — после паузы, остыл
+    // этапы на графике по толщине: один цвет, который больше нигде не занят (слои — оранжевый/зелёный/
+    // красный, зоны шкалы и нейтральная ось — синие); главная кривая (после паузы, момент гибки) — насыщенная,
+    // конец нагрева — светлая. В тёмной теме яркость наоборот: насыщенная — светлее фона
+    heatingPhase: palette.mode === "dark" ? "#7e57c2" : "#b39ddb",   // светло-фиолетовый — конец нагрева
+    pausePhase: palette.mode === "dark" ? "#d1c4e9" : "#5e35b1",     // тёмно-фиолетовый — после паузы
 });
 
 export const getLayerColors = (colors) => ({
@@ -407,7 +408,7 @@ export const buildSpatialCharts = (rawData, baseYAxis, processYAxis, matKFactor,
         bendZoneLevel,
         verticalSlice: {
             graphs: [
-                // конец нагрева — пурпурный (горячо), после паузы (момент гибки, остыл) — бирюзовый
+                // один цвет: конец нагрева — светлая тонкая, после паузы (момент гибки) — насыщенная толстая
                 { name: "End of heating", points: vertPointsHeating || [], nodePoints: vertNodesHeating, color: colors.heatingPhase, opacity: 1, lineWidth: 1 },
                 { name: "After pause (bending)", points: vertPointsPause || [], nodePoints: vertNodesPause, color: colors.pausePhase, opacity: 1, lineWidth: 1.6 },
             ],
