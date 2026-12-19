@@ -334,7 +334,7 @@ const PhaseCell = ({ value, selected, onClick, title, tone, big, stretch }) => (
             justifyContent: "center", px: 1.25, py: 0.375, borderRadius: 1, minWidth: 0, width: "100%", whiteSpace: "nowrap",
             ...(stretch && { flexDirection: "column", alignItems: "stretch", height: "100%" }),
             // без фона: выбранная (её показывают графики) — синяя рамка, остальные — серая
-            ...NUMERIC_SX, fontSize: big ? "1rem" : "0.82rem", fontWeight: big ? 700 : 600,
+            ...NUMERIC_SX, fontSize: big ? "1rem" : "0.82rem", fontWeight: selected ? (big ? 700 : 600) : 400,
             color: tone ? theme.palette[tone].main : theme.palette.text.primary,
             border: "1px solid",
             borderColor: selected ? theme.palette.primary.main : theme.palette.divider,
@@ -402,7 +402,7 @@ const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC, form
                                     value={rows.map((rw) => (
                                         <Box key={rw.label} component="span"
                                              sx={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
-                                                   fontSize: rw.big ? "1rem" : "0.82rem", fontWeight: rw.big ? 700 : 600,
+                                                   fontSize: rw.big ? "1rem" : "0.82rem", fontWeight: view == null ? (rw.big ? 700 : 600) : 400,
                                                    color: toneOf(rw, rw.mean) ? `${toneOf(rw, rw.mean)}.main` : "text.primary" }}>
                                             {Number.isFinite(rw.mean) ? rw.fmt(rw.mean) : "—"}
                                             {toneOf(rw, rw.mean) && <WarningAmberIcon sx={{ fontSize: "0.9rem", ml: 0.25 }} />}
