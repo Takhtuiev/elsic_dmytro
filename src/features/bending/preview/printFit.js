@@ -16,6 +16,8 @@ const FIT_RESERVE = 0.02;
 const PRINT_LAYOUT_WIDTH_PX = 1000;
 // узкая — уже экрана телефона (граница sm в MUI)
 const NARROW_PANEL_PX = 600;
+// высота чертежа профиля, как на компьютере (верхний предел clamp(220px, 42vw, 440px) в BendingPreview)
+const PRINT_DRAWING_HEIGHT_PX = 440;
 // Время на перерисовку под новый размер (ResizeObserver → кадр анимации → рендер React)
 const RELAYOUT_WAIT_MS = 300;
 // Мобильные браузеры могут сообщить о конце печати раньше, чем снимут страницу, — возврат с запасом
@@ -56,10 +58,9 @@ const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => res
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const settle = async () => { await nextFrame(); await nextFrame(); await wait(RELAYOUT_WAIT_MS); };
 
-// Печать кнопкой: панель подгоняется под лист и перерисовывается, затем печать, после — как было.
-// 1) телефон — раскладка в ширину настольного экрана;
-// 2) лист заполняется до низа: если по ширине место есть, а внизу остаётся пусто, чертёж профиля
-//    выше на эту разницу (профиль перерисовывается крупнее, насколько позволяет его ширина)
+// Печать кнопкой: на телефоне панель перед печатью раскладывается как на компьютере — в ширину
+// настольного экрана и с чертежом профиля компьютерной высоты, перерисовывается, затем печать,
+// после — как было. На компьютере печать без изменений
 export async function printOnePage() {
     const preview = document.querySelector(".bend-preview");
     const restores = [];
@@ -71,18 +72,9 @@ export async function printOnePage() {
     if (preview) {
         if (preview.offsetWidth > 0 && preview.offsetWidth < NARROW_PANEL_PX) {
             setStyle(preview, { width: `${PRINT_LAYOUT_WIDTH_PX}px`, maxWidth: "none" });
+            const drawing = preview.querySelector(".bend-preview-drawing");
+            if (drawing) setStyle(drawing, { height: `${PRINT_DRAWING_HEIGHT_PX}px` });
             await settle();
-        }
-        const drawing = preview.querySelector(".bend-preview-drawing");
-        const { width, height } = measurePrinted(preview);
-        if (drawing && width > 0 && height > 0) {
-            // высота панели, при которой она по ширине и по высоте ровно занимает лист
-            const fullHeight = (pageHeightPx() * width) / pageWidthPx();
-            const extra = Math.floor(fullHeight - height);
-            if (extra > 1) {
-                setStyle(drawing, { height: `${drawing.offsetHeight + extra}px` });
-                await settle();
-            }
         }
     }
     if (restores.length) {
