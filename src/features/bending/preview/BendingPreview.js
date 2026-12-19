@@ -346,7 +346,9 @@ const PhaseCell = ({ value, selected, onClick, title, tone }) => (
     </ButtonBase>
 );
 
-const PhaseRangePanel = ({ phaseRange, view, onChange, mean, decompositionC }) => {
+// Основной результат (средняя температура ТЭНов) — в показателях над панелью; панель — только разброс
+// по фазе: нажатие показывает этот случай во всех показателях и графиках, повторное — возвращает основной
+const PhaseRangePanel = ({ phaseRange, view, onChange, decompositionC }) => {
     if (!phaseRange || phaseRange.status === "none" || phaseRange.status === "error") return null;
     const caption = (text, sx) => <Typography noWrap sx={{ fontSize: "0.7rem", color: "text.secondary", ...sx }}>{text}</Typography>;
     // часть панели показателей нагрева: на всю ширину её сетки, отделена линией
@@ -368,8 +370,8 @@ const PhaseRangePanel = ({ phaseRange, view, onChange, mean, decompositionC }) =
     if (!t?.min || !t?.max) return null;
     const limit = Number(decompositionC);
     const rows = [
-        { label: "Heating time", min: t.min, max: t.max, kMin: "tmin", kMax: "tmax", fmt: (v) => formatTime(v), mean: mean?.timeS },
-        p?.min && p?.max && { label: "Hot surface T", min: p.min, max: p.max, kMin: "pmin", kMax: "pmax", fmt: (v) => `${v.toFixed(1)} °C`, mean: mean?.peakC, limit }
+        { label: "Heating time", min: t.min, max: t.max, kMin: "tmin", kMax: "tmax", fmt: (v) => formatTime(v) },
+        p?.min && p?.max && { label: "Hot surface T", min: p.min, max: p.max, kMin: "pmin", kMax: "pmax", fmt: (v) => `${v.toFixed(1)} °C`, limit }
     ].filter(Boolean);
     const extreme = (row, pt, k) => {
         const over = Number.isFinite(row.limit) && pt.value > row.limit;
@@ -384,34 +386,21 @@ const PhaseRangePanel = ({ phaseRange, view, onChange, mean, decompositionC }) =
             />
         );
     };
-    const meanOk = Number.isFinite(mean?.timeS);
     return (
         <Box sx={frameSx} title={`Phase of the regulator cycle when the sheet enters is random. Searched over the whole cycle (${formatTime(r.period)}), ${r.runs} simulations.`}>
             <Box sx={{ display: "grid", gridTemplateColumns: "auto 8.5rem 1.25rem 8.5rem 1fr", columnGap: 0.5, rowGap: 0.5, alignItems: "center" }}>
-                {caption("Base: mean heaters", { fontSize: "0.72rem", pr: 1 })}
-                <Box sx={{ gridColumn: "2 / span 3" }}>
-                    {meanOk
-                        ? <PhaseCell
-                            value={<>
-                                <Box component="span" sx={{ fontWeight: 400, fontSize: "0.7rem", color: "text.secondary", mr: 0.5 }}>heating</Box>
-                                {formatTime(mean.timeS)}
-                                {Number.isFinite(mean.peakC) && <>
-                                    <Box component="span" sx={{ fontWeight: 400, fontSize: "0.7rem", color: "text.secondary", ml: 1.5, mr: 0.5 }}>hot surface</Box>
-                                    {mean.peakC.toFixed(1)} °C
-                                </>}
-                            </>}
-                            selected={view == null} onClick={() => onChange(null)}
-                            title="Main result: heaters at the mean regulator temperature, without oscillation — practically the average over all phases. Click to show its charts." />
-                        : caption("—")}
-                </Box>
-                <span />
                 {rows.map((row) => (
                     <React.Fragment key={row.label}>
-                        {caption(`${row.label} by phase`, { fontSize: "0.72rem", pr: 1 })}
+                        {caption(`${row.label} by PID phase`, { fontSize: "0.72rem", pr: 1 })}
                         {extreme(row, row.min, row.kMin)}
                         <Typography sx={{ fontSize: "0.8rem", color: "text.secondary", textAlign: "center" }}>–</Typography>
                         {extreme(row, row.max, row.kMax)}
-                        <span />
+                        {view === row.kMin || view === row.kMax
+                            ? <ButtonBase onClick={() => onChange(null)} title="Show the main result: heaters at the mean regulator temperature"
+                                          sx={{ justifySelf: "start", ml: 1, fontSize: "0.72rem", color: "primary.main", "&:hover": { textDecoration: "underline" } }}>
+                                ← back to mean heaters
+                              </ButtonBase>
+                            : <span />}
                     </React.Fragment>
                 ))}
             </Box>
@@ -638,16 +627,7 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
     // худшая фаза: пиковая температура поверхности выше температуры разложения материала
     const phasePeakMax = phaseRange?.status === "done" ? phaseRange.range?.peakSurface?.max : null;
     const decompositionC = profile?.material?.decompositionTemp;
-    // основной расчёт (средняя температура ТЭНов) — точка на полосах диапазона; запоминается, пока
-    // смотрят графики при другой фазе
-    const [meanResult, setMeanResult] = useState(null);
-    useEffect(() => { setMeanResult(null); }, [physicsProfile]);
-    useEffect(() => {
-        // только результат, посчитанный при средней температуре ТЭНов (не прежний результат другой фазы)
-        if (result2D && result2D.viewPhase === null && isNum(result2D.heatingTimeSeconds)) {
-            setMeanResult({ timeS: result2D.heatingTimeSeconds, peakC: result2D.heatingPeakTemperature?.valueC });
-        }
-    }, [result2D]);
+    const heatPeak = result2D?.heatingPeakTemperature;
     const phaseOverheat = phasePeakMax && Number.isFinite(Number(decompositionC)) && phasePeakMax.value > Number(decompositionC) ? phasePeakMax : null;
 
     const themeColors = useMemo(() => extractThemeColors(theme.palette), [theme.palette]);
@@ -833,12 +813,17 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
                         <Stat
                             label="Heating time"
                             value={isNum(result2D?.heatingTimeSeconds) ? formatTime(result2D.heatingTimeSeconds) : null}
-                            sub={<>
-                                {isNum(heatingDeltaT) && <>ΔT = <SubNum>{heatingDeltaT.toFixed(1)} °C</SubNum>{phaseOverride != null && " · "}</>}
-                                {phaseOverride != null && `PID phase ${formatTime(phaseOverride)}`}
-                            </>}
+                            note={phaseOverride != null ? `PID phase ${formatTime(phaseOverride)}` : undefined}
+                            sub={isNum(heatingDeltaT) ? <>ΔT = <SubNum>{heatingDeltaT.toFixed(1)} °C</SubNum></> : undefined}
                             tone={status?.type === "error" ? "error" : undefined}
                             hero
+                        />
+                        <Stat
+                            label="Hot surface"
+                            value={isNum(heatPeak?.valueC) ? heatPeak.valueC.toFixed(1) : null}
+                            unit="°C"
+                            sub={heatPeak ? `max during heating · ${heatPeak.side}` : undefined}
+                            tone={isNum(heatPeak?.valueC) && Number.isFinite(Number(decompositionC)) && heatPeak.valueC > Number(decompositionC) ? "error" : undefined}
                         />
                         <Stat
                             label="Pause"
@@ -868,7 +853,7 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
                             ].filter(Boolean).join(" · ") || undefined}
                         />
                         <PhaseRangePanel phaseRange={phaseRange} view={phaseView} onChange={setPhaseView}
-                                         mean={meanResult} decompositionC={decompositionC} />
+                                         decompositionC={decompositionC} />
                     </StatPanel>
 
                     {phaseOverheat && (
