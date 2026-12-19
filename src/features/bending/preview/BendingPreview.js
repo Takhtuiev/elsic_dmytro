@@ -362,7 +362,6 @@ const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC, cold
     const r = status === "done" ? phaseRange.range : null;
     const showPhase = status === "running" || (r && r.peakSurface?.min && r.peakSurface?.max);
     const rows = [
-        { label: "Heating time", fmt: (v) => formatTime(v), mean: mean?.timeS, big: true },
         { label: "Hot surface", fmt: (v) => `${v.toFixed(1)} °C`, mean: mean?.peakC, min: r?.peakSurface?.min, max: r?.peakSurface?.max, kMin: "pmin", kMax: "pmax", checkLimit: true },
         { label: "Cold point", fmt: (v) => `${v.toFixed(1)} °C`, mean: mean?.coldC, min: r?.coldPoint?.min, max: r?.coldPoint?.max, kMin: "cmin", kMax: "cmax", checkUnder: true }
     ];
@@ -377,14 +376,14 @@ const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC, cold
         : <span key={k} />);
     const pct = status === "running" && phaseRange.total ? Math.min(100, (100 * (phaseRange.done || 0)) / phaseRange.total) : 0;
     return (
-        <Box sx={(theme) => ({ gridColumn: "1 / -1", pb: 1, mb: 0.25, borderBottom: "1px solid", borderColor: theme.palette.divider })}
+        <Box sx={(theme) => ({ gridColumn: "1 / -1", pt: 1, borderTop: "1px solid", borderColor: theme.palette.divider })}
              title={r ? `PID phase range over the whole regulator cycle (${formatTime(r.period)}), ${r.runs} simulations` : undefined}>
             <Box sx={{ display: "grid", gridTemplateColumns: showPhase ? "auto 9rem 1.5rem 8rem 1.25rem 8rem" : "auto 9rem", columnGap: 0.5, rowGap: 0.5, alignItems: "center", justifyContent: "start" }}>
                 <span />
                 {caption("Mean heaters", { px: 1 })}
                 {showPhase && <>
                     <span />
-                    {caption(r ? `By PID phase, heated ${formatTime(r.heatingTimeS)}: min – max` : "By PID phase: min – max", { gridColumn: "span 3", px: 1 })}
+                    {caption("By PID phase, same heating time: min – max", { gridColumn: "span 3", px: 1 })}
                 </>}
                 {rows.map((row, i) => (
                     <React.Fragment key={row.label}>
@@ -844,16 +843,13 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
                     {/* Зона: «need» — нужная ширина по самому требовательному гибу (при нескольких — его номер)
                         и запас; полностью — в подсказке */}
                     <StatPanel>
-                        <HeatingSummary mean={meanResult} phaseRange={phaseRange} view={phaseView} onChange={setPhaseView}
-                                        decompositionC={decompositionC}
-                                        coldTargetC={profile?.simulation?.target?.type === "minTemperature" ? Number(profile.simulation.target.value) : undefined} />
                         <Stat
-                            label="ΔT at end of heating"
-                            value={isNum(heatingDeltaT) ? heatingDeltaT.toFixed(1) : null}
-                            unit="°C"
-                            note={phaseOverride ? `PID phase ${formatTime(phaseOverride.phase)}` : undefined}
-                            sub="through the thickness"
+                            label="Heating time"
+                            value={isNum(meanResult?.timeS) ? formatTime(meanResult.timeS)
+                                : (result2D?.viewPhase === null && isNum(result2D?.heatingTimeSeconds) ? formatTime(result2D.heatingTimeSeconds) : null)}
+                            sub={isNum(heatingDeltaT) ? <>ΔT = <SubNum>{heatingDeltaT.toFixed(1)} °C</SubNum>{phaseOverride ? ` · PID phase ${formatTime(phaseOverride.phase)}` : ""}</> : undefined}
                             tone={status?.type === "error" ? "error" : undefined}
+                            hero
                         />
                         <Stat
                             label="Pause"
@@ -882,6 +878,9 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
                                 governingBend && `bend ${governingBend.index + 1}: ${Math.round(180 - governingBend.angle)}°, r ${toolRadius} mm`
                             ].filter(Boolean).join(" · ") || undefined}
                         />
+                        <HeatingSummary mean={meanResult} phaseRange={phaseRange} view={phaseView} onChange={setPhaseView}
+                                        decompositionC={decompositionC}
+                                        coldTargetC={profile?.simulation?.target?.type === "minTemperature" ? Number(profile.simulation.target.value) : undefined} />
                     </StatPanel>
 
                     {phaseOverheat && (
