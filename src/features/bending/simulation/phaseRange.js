@@ -147,8 +147,10 @@ export async function computePhaseRange(profile, { heatingTimeS, onProgress, sho
     };
     // Расчёт по толщине (1D) — в десятки раз дешевле 2D: по нему ищутся фазы экстремумов
     const simulation1D = { ...simulation, oneDimensional: true };
+    let runs1D = 0;
     const evaluate1D = async (phase) => {
         if (shouldStop()) throw new Error("stopped");
+        runs1D++;
         const res = simulate2DHeating({
             thicknessMm: profile.thickness,
             material: profile.material,
@@ -297,7 +299,9 @@ export async function computePhaseRange(profile, { heatingTimeS, onProgress, sho
         return {
             period,
             heatingTimeS,
+            // полных 2D-расчётов и расчётов по толщине (1D, в десятки раз дешевле — для поиска фаз)
             runs: cache.size,
+            runs1D,
             points: [...cache.values()].sort((p, q) => p.phase - q.phase),
             peakSurface: { min: pick("peakSurface", "min"), max: pick("peakSurface", "max") },
             coldPoint: { min: pick("coldPoint", "min"), max: pick("coldPoint", "max") }

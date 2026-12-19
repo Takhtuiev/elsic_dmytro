@@ -380,7 +380,7 @@ const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC, form
     const pct = status === "running" && phaseRange.total ? Math.min(100, (100 * (phaseRange.done || 0)) / phaseRange.total) : 0;
     return (
         <Box sx={(theme) => ({ gridColumn: "1 / -1", pt: 1, borderTop: "1px solid", borderColor: theme.palette.divider })}
-             title={r ? `PID phase range over the whole regulator cycle (${formatTime(r.period)}), ${r.runs} simulations` : undefined}>
+             title={r ? `PID phase range over the whole regulator cycle (${formatTime(r.period)}): ${r.runs} 2D simulations${r.runs1D ? ` + ${r.runs1D} through-thickness (1D) to locate the phases` : ""}` : undefined}>
             <Box sx={{ display: "grid", gridTemplateColumns: showPhase ? "auto 9rem 1.5rem 8rem 1.25rem 8rem" : "auto 9rem", columnGap: 0.5, rowGap: 0.5, alignItems: "center", justifyContent: "start" }}>
                 <span />
                 {caption("Mean heaters", { px: 1 })}
