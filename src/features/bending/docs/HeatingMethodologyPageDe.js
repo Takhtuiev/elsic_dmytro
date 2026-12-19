@@ -192,7 +192,9 @@ const sections = [
                     Goldenen Schnitt bis auf 1 s Phase. Ergebnis ist der Bereich der Höchsttemperatur der heißen
                     Oberfläche während
                     der gesamten Heizung (nicht nur an ihrem Ende: bei schwankenden Heizkörpern kann die Oberfläche
-                    die verbotene Zone durchlaufen und bis zum Ende wieder abkühlen) von der günstigsten bis zur ungünstigsten Phase. Überschreitet die Oberfläche bei
+                    die verbotene Zone durchlaufen und bis zum Ende wieder abkühlen) sowie der Bereich der Temperatur
+                    des kältesten Punkts über die Dicke am Ende der Heizung — ob die Platte bei jeder Phase das Ziel
+                    erreicht — von der günstigsten bis zur ungünstigsten Phase. Überschreitet die Oberfläche bei
                     ungünstiger Phase die Zersetzungstemperatur des Werkstoffs, erscheint eine Warnung. Alle Diagramme
                     lassen sich für die Phase jedes gefundenen Extremfalls neu berechnen.
                 </P>

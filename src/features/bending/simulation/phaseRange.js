@@ -20,9 +20,31 @@ const goldenSteps = (bracket) => (bracket > PHASE_RESOLUTION_S ? 2 + Math.ceil(M
 
 // Экстремумы при заданном времени нагрева (из основного расчёта при средней температуре ТЭНов — как
 // на станке, где задаётся время): пиковая температура горячей поверхности за нагрев (min, max)
+// и температура холодной точки по толщине в конце нагрева (min, max)
 const GOALS = [
-    { key: "peakSurface", sign: 1 }, { key: "peakSurface", sign: -1 }
+    { key: "peakSurface", sign: 1 }, { key: "peakSurface", sign: -1 },
+    { key: "coldPoint", sign: 1 }, { key: "coldPoint", sign: -1 }
 ];
+
+// Холодная точка по толщине в середине листа (y = 0) в конце нагрева, °C: минимум по узлам, уточнённый
+// вершиной параболы через узел минимума и его соседей (как при определении цели расчёта)
+export function coldPointC(result) {
+    const P = result?.temperatureProfile, H = P?.heating;
+    if (!H?.T || !H.xCoordinatesMm || !(H.Nx > 0)) return null;
+    const Ny = P.Ny, x = H.xCoordinatesMm, T = (i) => H.T[i * Ny];
+    let k = 0;
+    for (let i = 1; i < H.Nx; i++) if (T(i) < T(k)) k = i;
+    if (k === 0 || k === H.Nx - 1) return T(k);
+    const x0 = x[k - 1], x1 = x[k], x2 = x[k + 1], y0 = T(k - 1), y1 = T(k), y2 = T(k + 1);
+    const d = (x0 - x1) * (x0 - x2) * (x1 - x2);
+    const a = (x2 * (y1 - y0) + x1 * (y0 - y2) + x0 * (y2 - y1)) / d;
+    const b = (x2 * x2 * (y0 - y1) + x1 * x1 * (y2 - y0) + x0 * x0 * (y1 - y2)) / d;
+    if (!(a > 0)) return y1;
+    const xv = -b / (2 * a);
+    if (xv < x0 || xv > x2) return y1;
+    const c = y1 - a * x1 * x1 - b * x1;
+    return Math.min(y1, a * xv * xv + b * xv + c);
+}
 
 // Станок с ТЭНами на средней температуре регулятора (без колебаний): результат практически совпадает
 // со средним по всем фазам (нелинейность излучения при амплитуде в десятки градусов почти не сдвигает
@@ -84,7 +106,8 @@ export async function computePhaseRange(profile, { heatingTimeS, onProgress, sho
             // пройти через запретную зону и к концу нагрева остыть ниже
             peakSurface: ok && res.heatingPeakTemperature ? res.heatingPeakTemperature.valueC : NaN,
             peakSide: res?.heatingPeakTemperature?.side,
-            peakTime: res?.heatingPeakTemperature?.timeSeconds
+            peakTime: res?.heatingPeakTemperature?.timeSeconds,
+            coldPoint: ok ? coldPointC(res) ?? NaN : NaN
         };
         cache.set(phase, point);
         // уступить очередь сообщений (новые параметры — прервать обход)
@@ -121,7 +144,8 @@ export async function computePhaseRange(profile, { heatingTimeS, onProgress, sho
             heatingTimeS,
             runs: cache.size,
             points: [...cache.values()].sort((p, q) => p.phase - q.phase),
-            peakSurface: { min: pick("peakSurface", "min"), max: pick("peakSurface", "max") }
+            peakSurface: { min: pick("peakSurface", "min"), max: pick("peakSurface", "max") },
+            coldPoint: { min: pick("coldPoint", "min"), max: pick("coldPoint", "max") }
         };
     } catch (e) {
         if (e?.message === "stopped") return undefined;

@@ -12,6 +12,7 @@ import { validateProfile } from "../geometry/profileValidation";
 import { formatTime } from "../ui/formatters";
 import { calculateMass, calculatePlasticZoneWidth, calculateRequiredZoneWidth, findGoverningBend, formingFractionWithin } from "../simulation/bendingMetrics";
 import { useHeatingSimulation } from "../simulation/useHeatingSimulation";
+import { coldPointC } from "../simulation/phaseRange";
 import { resolveMachine, useCatalog } from "../data/catalog";
 import { ChartCard, NUMERIC_SX, SectionHeader } from "../ui/uiKit";
 import { ACCURACY_TOLERANCES, HEATING_TIME_SENSITIVITY_WARNING_S_PER_K } from "../simulation/heating2DModel";
@@ -322,7 +323,9 @@ const Stat = ({ label, value, unit, note, sub, subTitle, tone, emphasis, hero, s
 // Пока идёт фоновый обход — прогресс
 const PHASE_VIEWS = [
     { key: "pmin", pick: (r) => r.peakSurface?.min },
-    { key: "pmax", pick: (r) => r.peakSurface?.max }
+    { key: "pmax", pick: (r) => r.peakSurface?.max },
+    { key: "cmin", pick: (r) => r.coldPoint?.min },
+    { key: "cmax", pick: (r) => r.coldPoint?.max }
 ];
 const PhaseCell = ({ value, selected, onClick, title, tone, big, stretch }) => (
     <ButtonBase
@@ -341,7 +344,7 @@ const PhaseCell = ({ value, selected, onClick, title, tone, big, stretch }) => (
         })}
     >
         {value}
-        {tone === "error" && <WarningAmberIcon sx={{ fontSize: "0.9rem", ml: 0.25 }} />}
+        {tone && <WarningAmberIcon sx={{ fontSize: "0.9rem", ml: 0.25 }} />}
     </ButtonBase>
 );
 
@@ -349,22 +352,28 @@ const PhaseCell = ({ value, selected, onClick, title, tone, big, stretch }) => (
 // столбец «Mean heaters» — основной расчёт (средняя температура ТЭНов, без колебаний), «By PID phase» —
 // разброс min – max по фазе регулятора. Все значения — кнопки: выбранный случай показывают графики и
 // показатели ниже; значения основного расчёта видны всегда. Пока идёт поиск по фазе — прогресс
-const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC }) => {
+const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC, coldTargetC }) => {
     const caption = (text, sx) => <Typography noWrap sx={{ fontSize: "0.7rem", color: "text.secondary", ...sx }}>{text}</Typography>;
     const limit = Number(decompositionC);
     const over = (v) => Number.isFinite(limit) && Number.isFinite(v) && v > limit;
+    // холодная точка ниже цели расчёта (минимальной температуры по толщине) — лист недогрет
+    const under = (v) => Number.isFinite(coldTargetC) && Number.isFinite(v) && v < coldTargetC - 0.05;
     const status = phaseRange?.status;
     const r = status === "done" ? phaseRange.range : null;
     const showPhase = status === "running" || (r && r.peakSurface?.min && r.peakSurface?.max);
     const rows = [
         { label: "Heating time", fmt: (v) => formatTime(v), mean: mean?.timeS, big: true },
-        { label: "Hot surface", fmt: (v) => `${v.toFixed(1)} °C`, mean: mean?.peakC, min: r?.peakSurface?.min, max: r?.peakSurface?.max, kMin: "pmin", kMax: "pmax", checkLimit: true }
+        { label: "Hot surface", fmt: (v) => `${v.toFixed(1)} °C`, mean: mean?.peakC, min: r?.peakSurface?.min, max: r?.peakSurface?.max, kMin: "pmin", kMax: "pmax", checkLimit: true },
+        { label: "Cold point", fmt: (v) => `${v.toFixed(1)} °C`, mean: mean?.coldC, min: r?.coldPoint?.min, max: r?.coldPoint?.max, kMin: "cmin", kMax: "cmax", checkUnder: true }
     ];
+    const toneOf = (row, v) => (row.checkLimit && over(v) ? "error" : row.checkUnder && under(v) ? "warning" : undefined);
+    const toneNote = (row, v) => (row.checkLimit && over(v) ? ` — above the decomposition temperature ${limit} °C`
+        : row.checkUnder && under(v) ? ` — below the target ${coldTargetC} °C: the sheet is underheated` : "");
     const meanTitle = "Main result: heaters at the mean regulator temperature, without oscillation — practically the average over all phases. Click to show its charts.";
     const extreme = (row, pt, k) => (pt
-        ? <PhaseCell key={k} value={row.fmt(pt.value)} tone={row.checkLimit && over(pt.value) ? "error" : undefined}
+        ? <PhaseCell key={k} value={row.fmt(pt.value)} tone={toneOf(row, pt.value)}
                      selected={view === k} onClick={() => onChange(view === k ? null : k)}
-                     title={`Heated ${formatTime(r.heatingTimeS)} at PID phase ${formatTime(pt.phase)}${pt.side ? `, ${pt.side} surface` : ""}${row.checkLimit && over(pt.value) ? ` — above the decomposition temperature ${limit} °C` : ""}. Click to show all charts at this phase.`} />
+                     title={`Heated ${formatTime(r.heatingTimeS)} at PID phase ${formatTime(pt.phase)}${pt.side ? `, ${pt.side} surface` : ""}${toneNote(row, pt.value)}. Click to show all charts at this phase.`} />
         : <span key={k} />);
     const pct = status === "running" && phaseRange.total ? Math.min(100, (100 * (phaseRange.done || 0)) / phaseRange.total) : 0;
     return (
@@ -382,7 +391,7 @@ const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC }) =>
                         {caption(row.label, { fontSize: "0.75rem", pr: 1.5 })}
                         {i === 0 && (
                             // одна кнопка на обе строки: время и температура основного расчёта — один случай
-                            <Box sx={{ gridColumn: 2, gridRow: "2 / span 2", alignSelf: "stretch", display: "flex" }}>
+                            <Box sx={{ gridColumn: 2, gridRow: `2 / span ${rows.length}`, alignSelf: "stretch", display: "flex" }}>
                                 <PhaseCell
                                     stretch
                                     selected={view == null}
@@ -392,9 +401,9 @@ const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC }) =>
                                         <Box key={rw.label} component="span"
                                              sx={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
                                                    fontSize: rw.big ? "1rem" : "0.82rem", fontWeight: rw.big ? 700 : 600,
-                                                   color: rw.checkLimit && over(rw.mean) ? "error.main" : "text.primary" }}>
+                                                   color: toneOf(rw, rw.mean) ? `${toneOf(rw, rw.mean)}.main` : "text.primary" }}>
                                             {Number.isFinite(rw.mean) ? rw.fmt(rw.mean) : "—"}
-                                            {rw.checkLimit && over(rw.mean) && <WarningAmberIcon sx={{ fontSize: "0.9rem", ml: 0.25 }} />}
+                                            {toneOf(rw, rw.mean) && <WarningAmberIcon sx={{ fontSize: "0.9rem", ml: 0.25 }} />}
                                         </Box>
                                     ))}
                                 />
@@ -402,7 +411,7 @@ const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC }) =>
                         )}
                         {showPhase && <span />}
                         {status === "running" && i === 0 && (
-                            <Box sx={{ gridColumn: "4 / span 3", gridRow: "2 / span 2", display: "flex", alignItems: "center", gap: 1, px: 1 }}>
+                            <Box sx={{ gridColumn: "4 / span 3", gridRow: `2 / span ${rows.length}`, display: "flex", alignItems: "center", gap: 1, px: 1 }}>
                                 <LinearProgress variant="determinate" value={pct} sx={{ flexGrow: 1, height: 4, borderRadius: 2 }} />
                                 <Typography sx={{ ...NUMERIC_SX, fontSize: "0.7rem", color: "text.secondary", minWidth: "2.5em", textAlign: "right" }}>{Math.round(pct)}%</Typography>
                             </Box>
@@ -675,7 +684,7 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
     useEffect(() => { setMeanResult(null); }, [physicsProfile]);
     useEffect(() => {
         if (result2D && result2D.viewPhase === null && isNum(result2D.heatingTimeSeconds)) {
-            setMeanResult({ timeS: result2D.heatingTimeSeconds, peakC: result2D.heatingPeakTemperature?.valueC, side: result2D.heatingPeakTemperature?.side });
+            setMeanResult({ timeS: result2D.heatingTimeSeconds, peakC: result2D.heatingPeakTemperature?.valueC, side: result2D.heatingPeakTemperature?.side, coldC: coldPointC(result2D) });
         }
     }, [result2D]);
     const heatTimeSec = Number(result2D?.heatingTimeSeconds || 0);
@@ -836,7 +845,8 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
                         и запас; полностью — в подсказке */}
                     <StatPanel>
                         <HeatingSummary mean={meanResult} phaseRange={phaseRange} view={phaseView} onChange={setPhaseView}
-                                        decompositionC={decompositionC} />
+                                        decompositionC={decompositionC}
+                                        coldTargetC={profile?.simulation?.target?.type === "minTemperature" ? Number(profile.simulation.target.value) : undefined} />
                         <Stat
                             label="ΔT at end of heating"
                             value={isNum(heatingDeltaT) ? heatingDeltaT.toFixed(1) : null}
