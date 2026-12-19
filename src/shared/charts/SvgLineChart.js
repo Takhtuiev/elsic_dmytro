@@ -137,7 +137,11 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
                 showMarker: g.showMarker !== false,
                 // узлы расчёта, когда линия — частая выборка гладкой кривой между ними: точки рисуются по ним
                 nodePoints: Array.isArray(g.nodePoints) ? g.nodePoints.filter(p => Array.isArray(p) && isNum(p[0]) && isNum(p[1])) : null,
-                dashArray: g.dashArray || null
+                dashArray: g.dashArray || null,
+                // dots: false — точки узлов не рисовать (кривая построена не по узлам расчёта)
+                noDots: g.dots === false,
+                // цвет вдоль оси X: [[x, цвет], …] по возрастанию x (например, по толщине: верх → середина → низ)
+                strokeGradient: Array.isArray(g.strokeGradient) && g.strokeGradient.length >= 2 ? g.strokeGradient : null
             };
         })
         .filter(g => g.segments.length > 0);
@@ -303,7 +307,7 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
             .join(" ");
         let dots = "";
         // dots: false — кривая не из узлов расчёта (например, построена по формуле), точки не нужны
-        if (!showPoints || g.dots === false) {
+        if (!showPoints || g.noDots) {
             // без точек
         } else if (g.nodePoints) {
             const vis = g.nodePoints.filter(p => p[0] >= xMinV && p[0] <= xMaxV);
@@ -664,12 +668,36 @@ const HoverLayer = memo(function HoverLayer({ model, hover, palette }) {
             )}
             {/* Обычные графики: точки на кривых в позиции курсора (на графике зон — нет) */}
             {rows.map(({ s, v }) => (
-                <circle key={s.index} cx={hover.x} cy={ys(v)} r={2.6} fill={s.color} stroke={palette.background.paper} strokeWidth={1} />
+                <circle key={s.index} cx={hover.x} cy={ys(v)} r={2.6} fill={seriesColorAt(s, xValue)} stroke={palette.background.paper} strokeWidth={1} />
             ))}
             <HoverReadout model={model} hover={hover} rows={rows} xValue={xValue} palette={palette} xDecimals={xDecimals} yDecimals={yDecimals} />
         </g>
     );
 });
+
+// Цвет градиента кривой в точке x (для точки под курсором и значка в табличке): линейно между
+// соседними опорными цветами; цвета не в виде #rgb/#rrggbb — ближайший опорный
+const parseHex = (c) => {
+    const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(c || "").trim());
+    if (!m) return null;
+    const h = m[1].length === 3 ? m[1].split("").map(ch => ch + ch).join("") : m[1];
+    return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
+};
+export function gradientColorAt(stops, x) {
+    if (!stops?.length) return null;
+    if (x <= stops[0][0]) return stops[0][1];
+    for (let i = 1; i < stops.length; i++) {
+        const [x0, c0] = stops[i - 1], [x1, c1] = stops[i];
+        if (x <= x1) {
+            const t = x1 > x0 ? (x - x0) / (x1 - x0) : 0;
+            const a = parseHex(c0), b = parseHex(c1);
+            if (!a || !b) return t < 0.5 ? c0 : c1;
+            return `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * t)).join(",")})`;
+        }
+    }
+    return stops[stops.length - 1][1];
+}
+const seriesColorAt = (s, x) => (s.strokeGradient ? gradientColorAt(s.strokeGradient, x) : s.color);
 
 function HoverReadout({ model, hover, rows, xValue, palette, xDecimals, yDecimals }) {
     const { plot, units, ys, probe } = model;
@@ -683,7 +711,7 @@ function HoverReadout({ model, hover, rows, xValue, palette, xDecimals, yDecimal
     } else {
         header = `${formatNumber(xValue, xDecimals + 1)}${unitSuffix(units.x)}`;
         lines = rows.length
-            ? rows.slice(0, 8).map(({ s, v }) => ({ color: s.color, text: `${formatNumber(v, yDecimals + 1)}${unitSuffix(units.y)}`, name: s.name }))
+            ? rows.slice(0, 8).map(({ s, v }) => ({ color: seriesColorAt(s, xValue), text: `${formatNumber(v, yDecimals + 1)}${unitSuffix(units.y)}`, name: s.name }))
             : [{ color: null, text: `${formatNumber(yValue, yDecimals + 1)}${unitSuffix(units.y)}`, name: "" }];
     }
     const fs = 8.5;
@@ -880,6 +908,15 @@ const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
                         <clipPath id={clipId}>
                             <rect x={model.plot.l} y={model.plot.t} width={model.plot.r - model.plot.l} height={model.plot.b - model.plot.t} />
                         </clipPath>
+                        {model.series.filter(s => s.strokeGradient).map(s => {
+                            const g = s.strokeGradient, x0 = g[0][0], x1 = g[g.length - 1][0];
+                            return (
+                                <linearGradient key={s.index} id={`${clipId}-g${s.index}`} gradientUnits="userSpaceOnUse"
+                                                x1={model.xs(x0)} x2={model.xs(x1)} y1={0} y2={0}>
+                                    {g.map(([x, c], i) => <stop key={i} offset={x1 > x0 ? (x - x0) / (x1 - x0) : 0} stopColor={c} />)}
+                                </linearGradient>
+                            );
+                        })}
                     </defs>
 
                     {/* Фон области графика */}
@@ -931,11 +968,11 @@ const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
                     {/* Кривые */}
                     <g clipPath={`url(#${clipId})`} fill="none" strokeLinecap="round" strokeLinejoin="round">
                         {model.series.map(s => (
-                            <path key={`s-${s.index}`} d={s.path} stroke={s.color} strokeWidth={s.lineWidth} opacity={s.opacity} strokeDasharray={s.dashArray || undefined} />
+                            <path key={`s-${s.index}`} d={s.path} stroke={s.strokeGradient ? `url(#${clipId}-g${s.index})` : s.color} strokeWidth={s.lineWidth} opacity={s.opacity} strokeDasharray={s.dashArray || undefined} />
                         ))}
                         {model.series.map(s => s.dots && (
                             <g key={`d-${s.index}`}>
-                                <path d={s.dots} stroke={s.color} strokeWidth={Math.max(1.6, s.lineWidth * 1.6)} opacity={s.opacity * DOT_OPACITY} />
+                                <path d={s.dots} stroke={s.strokeGradient ? `url(#${clipId}-g${s.index})` : s.color} strokeWidth={Math.max(1.6, s.lineWidth * 1.6)} opacity={s.opacity * DOT_OPACITY} />
                                 {theme.palette.mode === "light" && (
                                     <path d={s.dots} stroke="#fff" strokeWidth={Math.max(1.6, s.lineWidth * 1.6) * DOT_INNER_FRACTION} opacity={s.opacity * DOT_OPACITY} />
                                 )}

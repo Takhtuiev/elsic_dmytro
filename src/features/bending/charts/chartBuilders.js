@@ -393,6 +393,8 @@ export const buildSpatialCharts = (rawData, baseYAxis, processYAxis, matKFactor,
     const legend = contourViews[0].legend;
     const probe = contourViews[0].probe;
 
+    // x = 0 — верхняя поверхность, x = толщина — нижняя
+    const thicknessGradient = thickness > 0 ? [[0, layerColors.top], [thickness / 2, layerColors.center], [thickness, layerColors.bottom]] : null;
     const lastXCoord = Array.isArray(xCoordinatesMm) && xCoordinatesMm.length > 0 ? xCoordinatesMm[xCoordinatesMm.length - 1] : -10;
     const contoursHalfWidth = getContoursHalfWidth(width, contourGraphsRaw);
     const fullWidthXAxis = createHorizontalXAxis(width, colors);
@@ -403,8 +405,10 @@ export const buildSpatialCharts = (rawData, baseYAxis, processYAxis, matKFactor,
         bendZoneLevel,
         verticalSlice: {
             graphs: [
-                { name: "Heating (Vertical Slice)", points: vertPointsHeating || [], nodePoints: vertNodesHeating, color: colors.textSecondary, opacity: 1, lineWidth: 1 },
-                { name: "Cooling (Vertical Slice)", points: vertPointsPause || [], nodePoints: vertNodesPause, color: colors.textPrimary, opacity: 1, lineWidth: 1.6 },
+                // цвет по толщине — как слои на других графиках: верхняя поверхность → середина → нижняя;
+                // конец нагрева — тонкая бледная линия, после паузы (момент гибки) — толстая
+                { name: "End of heating", points: vertPointsHeating || [], nodePoints: vertNodesHeating, color: layerColors.center, strokeGradient: thicknessGradient, opacity: 0.55, lineWidth: 1 },
+                { name: "After pause (bending)", points: vertPointsPause || [], nodePoints: vertNodesPause, color: layerColors.center, strokeGradient: thicknessGradient, opacity: 1, lineWidth: 1.6 },
             ],
             axes: {
                 x: { unit: "mm", lines: [{ value: thickness * matKFactor, color: colors.infoMain }, { value: thickness / 2, color: colors.textSecondary }], ranges: [] },
