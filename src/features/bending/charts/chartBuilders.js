@@ -286,8 +286,9 @@ export const buildHeaterDynamicsChart = (
     }, 0);
 
     const styleMap = {
-        topHeater:    { color: layerColors.top,    opacity: 1, lineWidth: 1.5, showMarker: false },
-        bottomHeater: { color: layerColors.bottom, opacity: 1, lineWidth: 1.5, showMarker: false },
+        // кривая ТЭНа построена по формуле регулятора — узлов расчёта на ней нет
+        topHeater:    { color: layerColors.top,    opacity: 1, lineWidth: 1.5, showMarker: false, dots: false },
+        bottomHeater: { color: layerColors.bottom, opacity: 1, lineWidth: 1.5, showMarker: false, dots: false },
     };
 
     const heaterGraphs = rawData.graphsHeaterRaw.map((g) => ({ ...g, ...styleMap[g.typeKey] }));

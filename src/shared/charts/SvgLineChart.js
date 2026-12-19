@@ -47,7 +47,7 @@ const RANGE_OPACITY = 0.07;
 const EDGE_MARK_PRIORITY = Infinity;  // подписи краёв оси X главнее любых отметок
 const TOP_HEADROOM_STEPS = 0.5;     // запас над максимумом данных, доля шага сетки
 const SMOOTH_MAX_POINTS_PER_PX = 1 / 3;  // сглаживать, если точек не больше 1 на 3 px
-const DOTS_MAX_POINTS_PER_PX = 1 / 5;    // точки узлов рисовать, если не гуще 1 на 5 px
+const DOTS_MAX_POINTS_PER_PX = 1 / 3;    // точки узлов рисовать, если не гуще 1 на 3 px (точка ~2 px — ещё раздельны)
 const DECIMATE_POINTS_PER_PX = 1.5;      // прореживать, если гуще 1,5 точки на px
 
 const textWidth = (text, fontSize) => String(text).length * fontSize * CHAR_WIDTH;
@@ -300,10 +300,13 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
             .filter(Boolean)
             .join(" ");
         let dots = "";
-        if (showPoints && g.nodePoints) {
+        // dots: false — кривая не из узлов расчёта (например, построена по формуле), точки не нужны
+        if (!showPoints || g.dots === false) {
+            // без точек
+        } else if (g.nodePoints) {
             const vis = g.nodePoints.filter(p => p[0] >= xMinV && p[0] <= xMaxV);
             if (vis.length <= wPlot * DOTS_MAX_POINTS_PER_PX) for (const p of vis) dots += `M${xs(p[0]).toFixed(1)} ${ys(p[1]).toFixed(1)}h0`;
-        } else if (showPoints && visibleCount <= wPlot * DOTS_MAX_POINTS_PER_PX) {
+        } else if (visibleCount <= wPlot * DOTS_MAX_POINTS_PER_PX) {
             for (const s of pixelSegments) {
                 for (let i = 0; i < s.px.length; i++) {
                     if (s.px[i] >= plot.l - 0.5 && s.px[i] <= plot.r + 0.5) dots += `M${s.px[i].toFixed(1)} ${s.py[i].toFixed(1)}h0`;
