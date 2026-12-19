@@ -8,8 +8,7 @@ import {
 import { niceStep } from "../../../shared/charts/chartMath";
 import {
     chartDataCH1,
-    chartDataCH2, chartDataCH3, chartDataCH4,
-    chartDataCH1Clean, chartDataCH2Clean
+    chartDataCH2, chartDataCH3, chartDataCH4
 } from "../data/machineChartData";
 
 export const extractThemeColors = (palette) => ({
@@ -257,8 +256,8 @@ export const buildTimeDynamicsChart = (rawData, heatTimeSec, processYAxis, color
 };
 
 const MACHINE_CHARTS = {
-    // top/bottom — запись логгера (Line 2 — уже исправленная); *Clean — исправленная рядом с исходной (Line 1)
-    "H.P. Burger Line 1": { offsetSeconds: 105, top: chartDataCH1, bottom: chartDataCH2, topClean: chartDataCH1Clean, bottomClean: chartDataCH2Clean },
+    // top/bottom — исправленная запись логгера
+    "H.P. Burger Line 1": { offsetSeconds: 105, top: chartDataCH1, bottom: chartDataCH2 },
     "Line 2":             { offsetSeconds: 27,  top: chartDataCH3, bottom: chartDataCH4 },
 };
 
@@ -325,12 +324,6 @@ export const buildHeaterDynamicsChart = (
         },
     ];
 
-    if (config.topClean && config.bottomClean) {
-        extraGraphs.push(
-            { name: "CH1 cleaned", points: sliceAndShiftPoints(config.topClean), color: layerColors.top, opacity: 1, lineWidth: 1, dashArray: "4 2", showMarker: false },
-            { name: "CH2 cleaned", points: sliceAndShiftPoints(config.bottomClean), color: layerColors.bottom, opacity: 1, lineWidth: 1, dashArray: "4 2", showMarker: false }
-        );
-    }
 
     return {
         graphs: [...heaterGraphs, ...extraGraphs],

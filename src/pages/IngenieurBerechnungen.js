@@ -14,13 +14,11 @@ import {
     chartDataCH4,
     chartDataCH5,
     chartDataCH6,
-    chartDataCH7, chartDataCH8,
-    chartDataCH1Clean, chartDataCH2Clean
+    chartDataCH7, chartDataCH8
 } from "../features/bending/data/machineChartData";
 
 import {alpha} from "@mui/material/styles";
 // Исправленная запись (без сбоев датчика) — пунктиром поверх исходной, контрастным цветом
-const cleaned = (name, color, points, index) => ({ index, name, color, lineWidth: 1.2, dashArray: "5 3", showMarker: false, points });
 // Импортируем ваш собственный SVG-компонент графика
 
 function IngenieurBerechnungen() {
@@ -120,9 +118,7 @@ function IngenieurBerechnungen() {
                 lineWidth: 0.7,
                 showMarker: true,
                 points: chartDataCH3
-            },
-            cleaned("Belastung (cleaned)", theme.palette.error.main, chartDataCH1Clean, 4),
-            cleaned("Verformung (cleaned)", theme.palette.error.main, chartDataCH2Clean, 5)
+            }
         ]
     };
 
