@@ -11,9 +11,9 @@ import { getPidPhaseRangeSeconds, machineHasPid } from "../optimizer/optimizer.c
 //    по равномерным фазам общего цикла регуляторов, и экстремумы находятся по нему. Горячая поверхность —
 //    большая из верхней и нижней, у неё излом, где горячей становится другая сторона: каждая поверхность
 //    восстанавливается отдельно (гладкие), потом берётся большая.
-// 2. Каждый экстремум проверяется в 2D: найденная фаза и соседние; если сосед заметно лучше — шаги в его
-//    сторону. Минимум горячей поверхности на изломе сдвинут в 2D сильнее (влияние краёв листа на верх и
-//    низ разное) — излом в 2D ищется методом секущих по разности верха и низа.
+// 2. В 2D — по одному расчёту в найденных фазах; по ним проверяется, повторяет ли 2D форму 1D-кривой.
+//    Повторяет — фазы верны; нет — проверяются соседние фазы и шаги в сторону лучшей. Излом горячей
+//    поверхности в 2D сдвинут (края листа по-разному влияют на верх и низ) — уточняется методом секущих.
 // Если узлов восстановления слишком много (несоизмеримые периоды), — обход и золотое сечение в 2D.
 // Расчёты — с сетками основного расчёта (кэш плана)
 // ============================================================================
@@ -114,8 +114,8 @@ function fourierPlan(machine, period) {
 export function phaseRangeTotal(machine) {
     const period = getPidPhaseRangeSeconds({ machine });
     const n = fourierPlan(machine, period);
-    // 2D-расчёты: по три на гладкий экстремум, около пяти на излом (1D — не в счёт: в десятки раз дешевле)
-    return n > 0 ? n * COST_1D + 3 * GOALS.length + 2 : SCAN_POINTS + GOALS.length * goldenSteps(2 * period / SCAN_POINTS);
+    // 2D-расчёты: по одному на экстремум и около двух на уточнение излома
+    return n > 0 ? n * COST_1D + GOALS.length + 2 : SCAN_POINTS + GOALS.length * goldenSteps(2 * period / SCAN_POINTS);
 }
 
 // profile — { thickness, material, machine, simulation }; heatingTimeS — время нагрева (с) для всех фаз;
@@ -236,15 +236,38 @@ export async function computePhaseRange(profile, { heatingTimeS, onProgress, sho
                     }
                     return bestX;
                 };
-                // 2. Проверка и уточнение в 2D. Гладкий экстремум: в 2D он сдвинут на 0–1 с — проверяются
-                // фаза и соседние ±GUARD_S; если сосед лучше — золотое сечение в вилке ± шаг восстановления.
-                // Минимум горячей поверхности на изломе (там, где горячей становится другая сторона): его фаза
-                // в 2D сдвинута сильнее (края листа) — излом ищется методом секущих по разности верха и низа
-                for (const { key, sign } of GOALS) {
-                    const better = betterOf(key, sign);
+                // 2. В 2D: по одному расчёту в найденных фазах. Каждый даёт все величины сразу (пик верха,
+                // пик низа, холодная точка) — по этим точкам проверяется, повторяет ли 2D форму 1D-кривой
+                // (2D ≈ a + b·1D, отклонение не больше погрешности расчёта). Повторяет — фаза из 1D верна, и
+                // расчёт в ней и есть экстремум; нет — проверяются соседние фазы ±GUARD_S и шаги в сторону
+                // лучшей. Минимум горячей поверхности на изломе (горячей становится другая сторона): пик
+                // другой стороны 1D повторяет хуже, и излом в 2D сдвинут — он ищется методом секущих
+                const goals = GOALS.map(({ key, sign }) => {
                     const x = argExt(curve[key], sign);
                     const kink = key === "peakSurface" && sign < 0 && fBottom
                         && Math.sign(fTop(x - PHASE_RESOLUTION_S) - fBottom(x - PHASE_RESOLUTION_S)) !== Math.sign(fTop(x + PHASE_RESOLUTION_S) - fBottom(x + PHASE_RESOLUTION_S));
+                    // величина, по которой проверяется форма: холодная точка или пик горячей стороны в этой фазе
+                    const quantity = key === "coldPoint" ? "coldPoint" : (!fBottom || fTop(x) >= fBottom(x) ? "peakTop" : "peakBottom");
+                    return { key, sign, x, kink, quantity };
+                });
+                const first = [];
+                for (const g of goals) first.push(await evaluate(g.x));
+                const curves1D = { coldPoint: fCold, peakTop: fTop, peakBottom: fBottom };
+                const shapeOk = (quantity) => {
+                    const f1 = curves1D[quantity];
+                    const pts = [...new Map(first.filter((p) => p.ok && Number.isFinite(p[quantity])).map((p) => [p.phase, p])).values()];
+                    if (!f1 || pts.length < 3) return false;
+                    const xs = pts.map((p) => f1(p.phase)), ys = pts.map((p) => p[quantity]);
+                    const n = xs.length, mx = xs.reduce((u, v) => u + v) / n, my = ys.reduce((u, v) => u + v) / n;
+                    let sxy = 0, sxx = 0;
+                    for (let i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; }
+                    if (!(sxx > 0)) return false;
+                    const bb = sxy / sxx, aa = my - bb * mx;
+                    const tol = Math.max(...pts.map((p) => p.errorBoundC || 0), VALUE_TOLERANCE_K);
+                    return bb > 0 && ys.every((y, i) => Math.abs(y - aa - bb * xs[i]) <= tol);
+                };
+                for (const { key, sign, x, kink, quantity } of goals) {
+                    const better = betterOf(key, sign);
                     let best;
                     if (kink) {
                         const g1D = (u) => fTop(u) - fBottom(u);
@@ -252,29 +275,39 @@ export async function computePhaseRange(profile, { heatingTimeS, onProgress, sho
                         let x0 = x, p0 = await evaluate(x0);
                         best = p0;
                         let g0 = p0.peakTop - p0.peakBottom, s0 = slope;
+                        const tried = [p0];
                         for (let it = 0; it < SECANT_ITERATIONS && Number.isFinite(g0) && s0 !== 0; it++) {
                             const x1 = x0 - g0 / s0;
                             if (Math.abs(x1 - x0) < PHASE_RESOLUTION_S || Math.abs(x1 - x) > h) break;
                             const p1 = await evaluate(x1);
+                            tried.push(p1);
                             best = better(p1, best);
                             const g1 = p1.peakTop - p1.peakBottom;
                             s0 = (g1 - g0) / (p1.phase - p0.phase || PHASE_RESOLUTION_S);
                             x0 = p1.phase; p0 = p1; g0 = g1;
                         }
-                        // излом найден с точностью до разрешения: соседние фазы
-                        best = [await evaluate(best.phase - PHASE_RESOLUTION_S), await evaluate(best.phase + PHASE_RESOLUTION_S)].reduce((q, p) => better(p, q), best);
+                        // излом зажат между соседними фазами (разность верха и низа меняет знак) — найден с точностью
+                        // до разрешения; иначе — соседние фазы лучшей
+                        const gOf = (p) => p.peakTop - p.peakBottom;
+                        const bracketed = tried.some((p) => tried.some((q) => Math.abs(p.phase - q.phase) <= PHASE_RESOLUTION_S && gOf(p) * gOf(q) <= 0 && p !== q));
+                        if (!bracketed) {
+                            best = [await evaluate(best.phase - PHASE_RESOLUTION_S), await evaluate(best.phase + PHASE_RESOLUTION_S)].reduce((q, p) => better(p, q), best);
+                        }
                     } else {
                         const c = await evaluate(x);
-                        const l = await evaluate(x - GUARD_S), r = await evaluate(x + GUARD_S);
-                        best = better(better(l, r), c);
-                        // сосед заметно лучше — экстремум в 2D дальше: шаги в его сторону, пока есть выигрыш
-                        const gain = (p, q) => sign * (p[key] - q[key]);
-                        if (best !== c && gain(best, c) > VALUE_TOLERANCE_K) {
-                            const dir = best === l ? -1 : 1;
-                            for (let k = 2; k * GUARD_S <= h; k++) {
-                                const next = await evaluate(x + dir * k * GUARD_S);
-                                if (!(gain(next, best) > VALUE_TOLERANCE_K)) { best = better(next, best); break; }
-                                best = next;
+                        best = first.reduce((q, p) => better(p, q), c);
+                        if (!shapeOk(quantity)) {
+                            const l = await evaluate(x - GUARD_S), r = await evaluate(x + GUARD_S);
+                            best = better(better(l, r), best);
+                            // сосед заметно лучше — экстремум в 2D дальше: шаги в его сторону, пока есть выигрыш
+                            const gain = (p, q) => sign * (p[key] - q[key]);
+                            if (best !== c && gain(best, c) > VALUE_TOLERANCE_K) {
+                                const dir = best === l ? -1 : 1;
+                                for (let k = 2; k * GUARD_S <= h; k++) {
+                                    const next = await evaluate(x + dir * k * GUARD_S);
+                                    if (!(gain(next, best) > VALUE_TOLERANCE_K)) { best = better(next, best); break; }
+                                    best = next;
+                                }
                             }
                         }
                     }

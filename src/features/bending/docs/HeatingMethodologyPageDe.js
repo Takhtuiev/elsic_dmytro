@@ -194,12 +194,14 @@ const sections = [
                     aus 16 gleichmäßigen Phasen je kürzester Reglerperiode rekonstruiert, und alle Extrema werden
                     daraus auf einmal bestimmt. Die Temperatur der heißen Oberfläche wird für Ober- und Unterseite
                     getrennt rekonstruiert: Ihr Maximum hat einen Knick dort, wo die andere Seite heißer wird. Danach
-                    wird jedes Extremum mit einer vollen 2D-Rechnung bei der gefundenen und den benachbarten Phasen
-                    geprüft; ist eine Nachbarphase deutlich besser, wird in ihre Richtung weitergesucht. Der Knick der
+                    wird bei jeder gefundenen Phase eine volle 2D-Rechnung ausgeführt. Jede liefert alle Größen auf
+                    einmal; an diesen Punkten wird geprüft, ob 2D die Form der 1D-Kurve wiedergibt (2D ≈ a + b·1D
+                    innerhalb der Rechengenauigkeit). Wenn ja, ist die gefundene Phase richtig; wenn nicht, werden die
+                    Nachbarphasen geprüft und in Richtung der besseren weitergesucht. Der Knick der
                     heißen Oberfläche ist in 2D stärker verschoben (die Plattenränder wirken auf Ober- und Unterseite
                     unterschiedlich) und wird mit dem Sekantenverfahren über die Temperaturdifferenz von Ober- und
                     Unterseite verfeinert. Prüfung an 48 Phasen: gleiches Ergebnis wie die direkte Suche mit dem
-                    Goldenen Schnitt bei 10–15 vollen Rechnungen statt 24–41. Ergebnis ist der Bereich der Höchsttemperatur der heißen
+                    Goldenen Schnitt bei 4–11 vollen Rechnungen statt 24–49. Ergebnis ist der Bereich der Höchsttemperatur der heißen
                     Oberfläche während
                     der gesamten Heizung (nicht nur an ihrem Ende: bei schwankenden Heizkörpern kann die Oberfläche
                     die verbotene Zone durchlaufen und bis zum Ende wieder abkühlen) sowie der Bereich der Temperatur
