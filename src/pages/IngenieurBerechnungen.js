@@ -18,9 +18,9 @@ import {
     chartDataCH1Clean, chartDataCH2Clean, chartDataCH3Clean, chartDataCH4Clean
 } from "../features/bending/data/machineChartData";
 
+import {alpha} from "@mui/material/styles";
 // Исправленная запись (без сбоев датчика) — пунктиром поверх исходной, контрастным цветом
 const cleaned = (name, color, points, index) => ({ index, name, color, lineWidth: 1.2, dashArray: "5 3", showMarker: false, points });
-import {alpha} from "@mui/material/styles";
 // Импортируем ваш собственный SVG-компонент графика
 
 function IngenieurBerechnungen() {
