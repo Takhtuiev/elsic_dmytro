@@ -333,13 +333,17 @@ const PhaseCell = ({ value, selected, onClick, title, tone, big, stretch }) => (
         sx={(theme) => ({
             justifyContent: "center", px: 1.25, py: 0.375, borderRadius: 1, minWidth: 0, width: "100%", whiteSpace: "nowrap",
             ...(stretch && { flexDirection: "column", alignItems: "stretch", height: "100%" }),
-            ...NUMERIC_SX, fontSize: big ? "1rem" : "0.82rem", fontWeight: big ? 700 : 600, color: tone ? `${tone}.main` : "text.primary",
+            // выбранная (её показывают графики) — залита основным цветом, остальные — контурные
+            ...NUMERIC_SX, fontSize: big ? "1rem" : "0.82rem", fontWeight: big ? 700 : 600,
+            color: selected ? theme.palette.primary.contrastText : tone ? theme.palette[tone].main : theme.palette.text.primary,
             border: "1px solid",
             borderColor: selected ? theme.palette.primary.main : theme.palette.divider,
-            bgcolor: selected ? alpha(theme.palette.primary.main, 0.1) : alpha(theme.palette.text.primary, 0.03),
-            boxShadow: selected ? `inset 0 0 0 1px ${theme.palette.primary.main}` : "none",
-            transition: "background-color 120ms, border-color 120ms",
-            "&:hover": { borderColor: theme.palette.primary.main, bgcolor: alpha(theme.palette.primary.main, selected ? 0.14 : 0.06) }
+            bgcolor: selected ? theme.palette.primary.main : alpha(theme.palette.text.primary, 0.03),
+            boxShadow: selected ? theme.shadows[2] : "none",
+            transition: "background-color 120ms, border-color 120ms, color 120ms",
+            "&:hover": selected
+                ? { bgcolor: theme.palette.primary.dark }
+                : { borderColor: theme.palette.primary.main, bgcolor: alpha(theme.palette.primary.main, 0.06) }
         })}
     >
         {value}
@@ -402,7 +406,7 @@ const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC, form
                                         <Box key={rw.label} component="span"
                                              sx={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
                                                    fontSize: rw.big ? "1rem" : "0.82rem", fontWeight: rw.big ? 700 : 600,
-                                                   color: toneOf(rw, rw.mean) ? `${toneOf(rw, rw.mean)}.main` : "text.primary" }}>
+                                                   color: view == null ? "inherit" : toneOf(rw, rw.mean) ? `${toneOf(rw, rw.mean)}.main` : "text.primary" }}>
                                             {Number.isFinite(rw.mean) ? rw.fmt(rw.mean) : "—"}
                                             {toneOf(rw, rw.mean) && <WarningAmberIcon sx={{ fontSize: "0.9rem", ml: 0.25 }} />}
                                         </Box>
