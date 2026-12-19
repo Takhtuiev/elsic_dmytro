@@ -1086,6 +1086,32 @@ function getDynamicHeaterTempK(heater, ambT, timeSeconds) {
     return toKelvin(effectiveTempC);
 }
 
+// Кривая температуры ТЭНа за нагрев для графика — прямо по формуле регулятора, а не по шагам
+// расчёта (шаг по времени бывает в несколько секунд — пики колебаний срезались бы по-разному).
+// Узлы: равномерно, не реже POINTS_PER_HEATER_PERIOD на период, плюс точные моменты экстремумов
+const POINTS_PER_HEATER_PERIOD = 64;
+function heaterCurveC(heater, ambT, tEnd) {
+    const pid = heater.pid;
+    const oscillates = pid && pid.amplitudeC > 0 && pid.periodSeconds > 0;
+    const step = oscillates ? Math.min(1, pid.periodSeconds / POINTS_PER_HEATER_PERIOD) : tEnd;
+    const times = [];
+    for (let k = 0, n = Math.max(1, Math.ceil(tEnd / step)); k <= n; k++) times.push(Math.min(tEnd, k * step));
+    if (oscillates) {
+        // sin(ω(t + φ)) = ±1  ⇔  t = P/4 − φ + k·P/2
+        const half = pid.periodSeconds / 2;
+        let t0 = pid.periodSeconds / 4 - (pid.phaseSeconds || 0);
+        t0 -= Math.floor(t0 / half) * half;
+        for (let t = t0; t < tEnd; t += half) times.push(t);
+        times.sort((a, b) => a - b);
+    }
+    const points = [];
+    for (const t of times) {
+        if (points.length && t - points[points.length - 1][0] < 1e-6) continue;
+        points.push([t, getDynamicHeaterTempK(heater, ambT, t) - 273.15]);
+    }
+    return points;
+}
+
 function getExcessEnthalpy(t, tg, jumpFactor, width, baseCp) {
     const halfWidth = width / 2;
     const tStart = tg - halfWidth;
@@ -3829,7 +3855,7 @@ export function simulate2DHeating(args) {
                 topC: heatingPeak.topK - 273.15, bottomC: Number.isFinite(heatingPeak.bottomK) ? heatingPeak.bottomK - 273.15 : null
             }
             : null,
-        ...(storeHistory && { history }),
+        ...(storeHistory && { history: { ...history, heaterCurveC: { top: heaterCurveC(mach.heaters[0], ambT, time), bottom: heaterCurveC(mach.heaters[1], ambT, time) } } }),
         ...(simulation.exportErrorFields && { errorSnapshots: [gridErr.heatingEnd, gridErr.now].filter(Boolean).map((o) => ({ axis: o.axis, zone: o.zone, crit: o === gridErr.heatingEnd || !gridErr.heatingEnd ? gridErr.heatingTime : null })) }),
         temperatureProfile: {
             yCoordinatesMm: Array.from(gridY.y),

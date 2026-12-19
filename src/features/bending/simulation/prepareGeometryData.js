@@ -271,9 +271,11 @@ export function prepareGeometryData(material, result2D, ui = {}) {
             }
         }
 
+        // точная кривая по формуле регулятора, если расчёт её дал (иначе — по шагам расчёта)
+        const curve = hist2D.heaterCurveC;
         graphsHeaterRaw.push(
-            { name: "Top Heater", points: topHeaterPoints, typeKey: "topHeater" },
-            { name: "Bottom Heater", points: bottomHeaterPoints, typeKey: "bottomHeater" }
+            { name: "Top Heater", points: curve?.top?.length ? curve.top : topHeaterPoints, typeKey: "topHeater" },
+            { name: "Bottom Heater", points: curve?.bottom?.length ? curve.bottom : bottomHeaterPoints, typeKey: "bottomHeater" }
         );
     }
 
