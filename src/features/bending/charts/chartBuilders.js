@@ -9,7 +9,7 @@ import { niceStep } from "../../../shared/charts/chartMath";
 import {
     chartDataCH1,
     chartDataCH2, chartDataCH3, chartDataCH4,
-    chartDataCH1Clean, chartDataCH2Clean, chartDataCH3Clean, chartDataCH4Clean
+    chartDataCH1Clean, chartDataCH2Clean
 } from "../data/machineChartData";
 
 export const extractThemeColors = (palette) => ({
@@ -257,9 +257,9 @@ export const buildTimeDynamicsChart = (rawData, heatTimeSec, processYAxis, color
 };
 
 const MACHINE_CHARTS = {
-    // top/bottom — запись логгера как есть; *Clean — она же без сбоев датчика (для сравнения оба)
+    // top/bottom — запись логгера (Line 2 — уже исправленная); *Clean — исправленная рядом с исходной (Line 1)
     "H.P. Burger Line 1": { offsetSeconds: 105, top: chartDataCH1, bottom: chartDataCH2, topClean: chartDataCH1Clean, bottomClean: chartDataCH2Clean },
-    "Line 2":             { offsetSeconds: 27,  top: chartDataCH3, bottom: chartDataCH4, topClean: chartDataCH3Clean, bottomClean: chartDataCH4Clean },
+    "Line 2":             { offsetSeconds: 27,  top: chartDataCH3, bottom: chartDataCH4 },
 };
 
 // Добавили параметр pidPhaseOffsetSeconds = 0 в конец аргументов
