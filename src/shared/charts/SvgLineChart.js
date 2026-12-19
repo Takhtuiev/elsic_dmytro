@@ -672,7 +672,7 @@ const HoverLayer = memo(function HoverLayer({ model, hover, palette }) {
 });
 
 function HoverReadout({ model, hover, rows, xValue, palette, xDecimals, yDecimals }) {
-    const { plot, units, ys, probe, width } = model;
+    const { plot, units, ys, probe } = model;
     const yValue = ys.invert(hover.y);
     let header;
     let lines;
@@ -695,11 +695,12 @@ function HoverReadout({ model, hover, rows, xValue, palette, xDecimals, yDecimal
     );
     const boxW = widthText + 10;
     const boxH = lineH * (lines.length + 1) + 6;
-    const placeRight = hover.x + 10 + boxW <= plot.r;
-    // табличка целиком в пределах графика; если не помещается по ширине — виден левый край (начало строк)
+    // справа от курсора, если влезает; иначе слева. Если слева упирается в левый край — снова справа
+    // (правый край может обрезаться, левый — начало строк — всегда виден). Табличка всегда идёт за курсором
     const EDGE = 2;
-    const bxRaw = placeRight ? hover.x + 10 : hover.x - 10 - boxW;
-    const bx = Math.max(EDGE, Math.min(bxRaw, (isNum(width) ? width : plot.r) - EDGE - boxW));
+    const right = hover.x + 10;
+    const left = hover.x - 10 - boxW;
+    const bx = right + boxW <= plot.r || left < EDGE ? right : left;
     const by = Math.max(plot.t + 2, Math.min(plot.b - boxH - 2, hover.y - boxH / 2));
     return (
         <g transform={`translate(${bx.toFixed(1)},${by.toFixed(1)})`} fontSize={fs}>
