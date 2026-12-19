@@ -351,12 +351,13 @@ const PhaseCell = ({ value, selected, onClick, title, tone, big, stretch }) => (
 // столбец «Mean heaters» — основной расчёт (средняя температура ТЭНов, без колебаний), «By PID phase» —
 // разброс min – max по фазе регулятора. Все значения — кнопки: выбранный случай показывают графики и
 // показатели ниже; значения основного расчёта видны всегда. Пока идёт поиск по фазе — прогресс
-const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC, coldTargetC }) => {
+const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC, formingRangeC }) => {
     const caption = (text, sx) => <Typography noWrap sx={{ fontSize: "0.7rem", color: "text.secondary", ...sx }}>{text}</Typography>;
     const limit = Number(decompositionC);
     const over = (v) => Number.isFinite(limit) && Number.isFinite(v) && v > limit;
-    // холодная точка ниже цели расчёта (минимальной температуры по толщине) — лист недогрет
-    const under = (v) => Number.isFinite(coldTargetC) && Number.isFinite(v) && v < coldTargetC - 0.05;
+    // холодная точка вне допустимой зоны формования материала (T min … T max): ниже — лист недогрет
+    const [formMin, formMax] = formingRangeC || [];
+    const under = (v) => Number.isFinite(v) && ((Number.isFinite(formMin) && v < formMin) || (Number.isFinite(formMax) && v > formMax));
     const status = phaseRange?.status;
     const r = status === "done" ? phaseRange.range : null;
     const showPhase = status === "running" || (r && r.peakSurface?.min && r.peakSurface?.max);
@@ -366,7 +367,9 @@ const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC, cold
     ];
     const toneOf = (row, v) => (row.checkLimit && over(v) ? "error" : row.checkUnder && under(v) ? "warning" : undefined);
     const toneNote = (row, v) => (row.checkLimit && over(v) ? ` — above the decomposition temperature ${limit} °C`
-        : row.checkUnder && under(v) ? ` — below the target ${coldTargetC} °C: the sheet is underheated` : "");
+        : row.checkUnder && under(v) ? (Number.isFinite(formMin) && v < formMin
+            ? ` — below the minimum forming temperature ${formMin} °C: the sheet is underheated`
+            : ` — above the maximum forming temperature ${formMax} °C`) : "");
     const meanTitle = "Main result: heaters at the mean regulator temperature, without oscillation — practically the average over all phases. Click to show its charts.";
     const extreme = (row, pt, k) => (pt
         ? <PhaseCell key={k} value={row.fmt(pt.value)} tone={toneOf(row, pt.value)}
@@ -879,7 +882,7 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
                         />
                         <HeatingSummary mean={meanResult} phaseRange={phaseRange} view={phaseView} onChange={setPhaseView}
                                         decompositionC={decompositionC}
-                                        coldTargetC={profile?.simulation?.target?.type === "minTemperature" ? Number(profile.simulation.target.value) : undefined} />
+                                        formingRangeC={[Number(profile?.material?.minFormingTemp), Number(profile?.material?.maxFormingTemp)]} />
                     </StatPanel>
 
                     {phaseOverheat && (
