@@ -187,9 +187,14 @@ const sections = [
                     0,4 K Spitzentemperatur), da die Nichtlinearität der Strahlung bei einer Amplitude von einigen
                     zehn Grad das Mittel kaum verschiebt. Danach durchläuft das Programm im Hintergrund den ganzen
                     Reglerzyklus mit Schwankungen, bei derselben Heizzeit wie in der Hauptrechnung (an der Maschine wird
-                    die Zeit eingestellt): 8 gleichmäßige Punkte über die Periode (gemeinsames Vielfaches der Perioden
-                    von oberem und unterem Heizkörper), danach um den besten Punkt jedes Extremums eine Suche mit dem
-                    Goldenen Schnitt bis auf 1 s Phase. Ergebnis ist der Bereich der Höchsttemperatur der heißen
+                    die Zeit eingestellt). Die Abhängigkeit von der Phase ist glatt und periodisch (die Platte glättet
+                    die Schwankungen der Heizkörper); sie wird daher durch ein trigonometrisches Polynom aus 16
+                    gleichmäßigen Phasen des Zyklus rekonstruiert, und alle Extrema werden daraus auf einmal bestimmt;
+                    jedes wird durch eine Rechnung bei der gefundenen Phase geprüft. Die Temperatur der heißen
+                    Oberfläche wird für Ober- und Unterseite getrennt rekonstruiert: Ihr Maximum hat einen Knick dort,
+                    wo die andere Seite heißer wird. Weicht die Prüfung um mehr als die Rechengenauigkeit ab, wird das
+                    Extremum mit dem Goldenen Schnitt verfeinert. Prüfung an 48 Phasen: gleiches Ergebnis wie die
+                    direkte Suche mit dem Goldenen Schnitt bei halb so vielen Rechnungen (etwa 20 statt 40). Ergebnis ist der Bereich der Höchsttemperatur der heißen
                     Oberfläche während
                     der gesamten Heizung (nicht nur an ihrem Ende: bei schwankenden Heizkörpern kann die Oberfläche
                     die verbotene Zone durchlaufen und bis zum Ende wieder abkühlen) sowie der Bereich der Temperatur

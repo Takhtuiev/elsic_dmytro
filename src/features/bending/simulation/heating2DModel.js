@@ -3062,15 +3062,24 @@ export function simulate2DHeating(args) {
     // Максимум температуры за весь нагрев (по всем узлам, по принятым шагам): при колебаниях ТЭНов
     // поверхность может пройти через запретную зону и к концу нагрева вернуться ниже — по профилю
     // в конце нагрева это не видно. side — поверхность, у которой узел максимума
-    const heatingPeak = { K: -Infinity, timeS: 0, side: "top" };
+    // Максимум и отдельно по половинам толщины (верхняя и нижняя): каждый из них гладко зависит от фазы
+    // регулятора, а общий — большее из двух — имеет излом, где лидерство переходит к другой поверхности
+    const heatingPeak = { K: -Infinity, timeS: 0, side: "top", topK: -Infinity, bottomK: -Infinity };
     const trackHeatingPeak = (buf, tEnd) => {
-        let iMax = 0;
-        for (let i = 1; i < size2D; i++) if (buf[i] > buf[iMax]) iMax = i;
-        if (buf[iMax] > heatingPeak.K) {
-            const ix = strideX === 1 ? iMax % Nx : Math.floor(iMax / strideX);
-            heatingPeak.K = buf[iMax];
+        let topK = -Infinity, bottomK = -Infinity;
+        const half = lastX / 2;
+        for (let i = 0; i < size2D; i++) {
+            const ix = strideX === 1 ? i % Nx : Math.floor(i / strideX);
+            if (ix <= half) { if (buf[i] > topK) topK = buf[i]; }
+            else if (buf[i] > bottomK) bottomK = buf[i];
+        }
+        if (topK > heatingPeak.topK) heatingPeak.topK = topK;
+        if (bottomK > heatingPeak.bottomK) heatingPeak.bottomK = bottomK;
+        const maxK = topK >= bottomK ? topK : bottomK;
+        if (maxK > heatingPeak.K) {
+            heatingPeak.K = maxK;
             heatingPeak.timeS = tEnd;
-            heatingPeak.side = ix <= lastX / 2 ? "top" : "bottom";
+            heatingPeak.side = topK >= bottomK ? "top" : "bottom";
         }
     };
     mainSimulationLoop: while (true) {
@@ -3815,7 +3824,10 @@ export function simulate2DHeating(args) {
         warnings,
         // максимум температуры за нагрев: °C, момент от начала нагрева (с), поверхность
         heatingPeakTemperature: Number.isFinite(heatingPeak.K)
-            ? { valueC: heatingPeak.K - 273.15, timeSeconds: heatingPeak.timeS, side: heatingPeak.side }
+            ? {
+                valueC: heatingPeak.K - 273.15, timeSeconds: heatingPeak.timeS, side: heatingPeak.side,
+                topC: heatingPeak.topK - 273.15, bottomC: Number.isFinite(heatingPeak.bottomK) ? heatingPeak.bottomK - 273.15 : null
+            }
             : null,
         ...(storeHistory && { history }),
         ...(simulation.exportErrorFields && { errorSnapshots: [gridErr.heatingEnd, gridErr.now].filter(Boolean).map((o) => ({ axis: o.axis, zone: o.zone, crit: o === gridErr.heatingEnd || !gridErr.heatingEnd ? gridErr.heatingTime : null })) }),
