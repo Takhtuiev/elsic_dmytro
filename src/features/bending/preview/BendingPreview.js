@@ -326,12 +326,13 @@ const PHASE_VIEWS = [
     { key: "pmin", pick: (r) => r.peakSurface?.min },
     { key: "pmax", pick: (r) => r.peakSurface?.max }
 ];
-const PhaseCell = ({ value, selected, onClick, title, tone, big }) => (
+const PhaseCell = ({ value, selected, onClick, title, tone, big, stretch }) => (
     <ButtonBase
         onClick={onClick}
         title={title}
         sx={(theme) => ({
             justifyContent: "center", px: 1.25, py: 0.375, borderRadius: 1, minWidth: 0, width: "100%", whiteSpace: "nowrap",
+            ...(stretch && { flexDirection: "column", alignItems: "stretch", height: "100%" }),
             ...NUMERIC_SX, fontSize: big ? "1rem" : "0.82rem", fontWeight: big ? 700 : 600, color: tone ? `${tone}.main` : "text.primary",
             border: "1px solid",
             borderColor: selected ? theme.palette.primary.main : theme.palette.divider,
@@ -381,10 +382,26 @@ const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC }) =>
                 {rows.map((row, i) => (
                     <React.Fragment key={row.label}>
                         {caption(row.label, { fontSize: "0.75rem", pr: 1.5 })}
-                        {Number.isFinite(row.mean)
-                            ? <PhaseCell value={row.fmt(row.mean)} big={row.big} selected={view == null} onClick={() => onChange(null)} title={meanTitle}
-                                         tone={row.checkLimit && over(row.mean) ? "error" : undefined} />
-                            : caption("—", { px: 1 })}
+                        {i === 0 && (
+                            // одна кнопка на обе строки: время и температура основного расчёта — один случай
+                            <Box sx={{ gridColumn: 2, gridRow: "2 / span 2", alignSelf: "stretch", display: "flex" }}>
+                                <PhaseCell
+                                    stretch
+                                    selected={view == null}
+                                    onClick={() => onChange(null)}
+                                    title={meanTitle}
+                                    value={rows.map((rw) => (
+                                        <Box key={rw.label} component="span"
+                                             sx={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
+                                                   fontSize: rw.big ? "1rem" : "0.82rem", fontWeight: rw.big ? 700 : 600,
+                                                   color: rw.checkLimit && over(rw.mean) ? "error.main" : "text.primary" }}>
+                                            {Number.isFinite(rw.mean) ? rw.fmt(rw.mean) : "—"}
+                                            {rw.checkLimit && over(rw.mean) && <WarningAmberIcon sx={{ fontSize: "0.9rem", ml: 0.25 }} />}
+                                        </Box>
+                                    ))}
+                                />
+                            </Box>
+                        )}
                         {showPhase && <span />}
                         {status === "running" && i === 0 && (
                             <Box sx={{ gridColumn: "4 / span 3", gridRow: "2 / span 2", display: "flex", alignItems: "center", gap: 1, px: 1 }}>
