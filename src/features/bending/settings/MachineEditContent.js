@@ -4,7 +4,7 @@ import React, { useCallback } from "react";
 import { Box, MenuItem, TextField, Typography } from "@mui/material";
 import { useCatalog } from "../data/catalog";
 import { PropertyEditTable, TABLES_GRID_SX } from "./settingsKit";
-import { HEATER_COLUMNS, HEATER_GROUPS, getPath, pathKey } from "./MachineContent";
+import { BoxProfileTitle, HEATER_COLUMNS, HEATER_GROUPS, getPath, pathKey } from "./MachineContent";
 
 // Выбор профиля короба; у нижнего нагревателя пустой выбор — профиль верхнего
 function BoxProfileSelect({ label, value, onChange, profiles, allowInherit }) {
@@ -82,9 +82,7 @@ export default function MachineEditContent({ value = {}, onChange }) {
             />
             <Box sx={TABLES_GRID_SX}>
                 <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25 }}>
-                    <Typography sx={{ fontSize: "0.74rem", fontWeight: 700, color: "primary.main", pb: 0.35, borderBottom: "1px solid", borderColor: "text.disabled" }}>
-                        Box profile
-                    </Typography>
+                    <BoxProfileTitle />
                     <BoxProfileSelect label="Top" value={value?.heaters?.[0]?.boxProfileId} onChange={(id) => setBoxProfile(0, id)} profiles={boxProfiles} />
                     <BoxProfileSelect label="Bottom" value={value?.heaters?.[1]?.boxProfileId} onChange={(id) => setBoxProfile(1, id)} profiles={boxProfiles} allowInherit />
                 </Box>

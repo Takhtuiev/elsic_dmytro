@@ -132,8 +132,12 @@ SegmentedRow.displayName = "SegmentedRow";
 
 // Колонки: подпись тянется, значения — фиксированной ширины (подпись и число рядом, столбцы ровные)
 // Подписи — не уже 8.5rem: длинная занимает не больше двух строк и не рвётся посреди слова;
-// значения и единицы — узкие колонки по содержимому
-const tableTemplate = (n, valueWidth) => `minmax(8.5rem, 1fr) repeat(${n}, ${valueWidth}) 3.75rem`;
+// значения и единицы — узкие колонки по содержимому. На телефоне колонки уже: таблица с двумя
+// нагревателями помещается по ширине экрана
+const tableTemplate = (n) => ({
+    xs: `minmax(5rem, 1fr) repeat(${n}, 4.5rem) 3.75rem`,
+    sm: `minmax(8.5rem, 1fr) repeat(${n}, 5.25rem) 3.75rem`
+});
 // Ширина таблицы свойств: в окне её столько, сколько влезает в ряд (минимум — подписи и значения)
 export const TABLES_GRID_SX = {
     display: "grid",
@@ -160,36 +164,39 @@ const TableHead = ({ title, columns }) => (
     </>
 );
 
-// Таблица свойств «только чтение»: подпись | значение(я) | единица, строки через тонкую линию.
+// Высота строки и правый отступ числа — как у поля ввода (NumberInput): таблица чтения и таблица правки
+// совпадают по расположению, при переходе из справочника в правку ничего не сдвигается
+const TABLE_GAPS = { columnGap: 0.75, rowGap: 0.4 };
+const INPUT_HEIGHT = "calc(1.15rem + 6px)";
+const INPUT_PAD_RIGHT = "9px";
+
+// Таблица свойств «только чтение»: подпись | значение(я) | единица.
 // inherited[колонка] — значение унаследовано (серым)
 export const PropertyTable = memo(({ title, rows, columns }) => {
-    const cols = columns || [{ key: "value", label: "" }];
+    const cols = (columns || [{ key: "value", label: "" }]).map((c) => ({ ...c, inputPad: true }));
     return (
-        <Box sx={{ display: "grid", gridTemplateColumns: tableTemplate(cols.length, "3.75rem"), minWidth: 0 }}>
+        <Box sx={{ display: "grid", gridTemplateColumns: tableTemplate(cols.length), ...TABLE_GAPS, alignItems: "center", minWidth: 0 }}>
             {title && <TableHead title={title} columns={cols} />}
-            {rows.map((r, i) => {
-                const cell = { py: 0.3, borderBottom: i === rows.length - 1 ? "none" : "1px solid", borderColor: "divider" };
-                return (
-                    <React.Fragment key={r.key}>
-                        <Box sx={{ ...cell, minWidth: 0 }}><Label hint={r.hint}>{r.label}</Label></Box>
-                        {cols.map((c) => {
-                            const v = columns ? r.values?.[c.key] : r.value;
-                            const inherited = columns && r.inherited?.[c.key];
-                            return (
-                                <Typography
-                                    key={c.key}
-                                    noWrap
-                                    title={inherited ? "Same as top heater" : undefined}
-                                    sx={{ ...cell, ...NUMERIC_SX, pl: 1, fontSize: "0.78rem", fontWeight: inherited ? 400 : 600, color: inherited ? "text.disabled" : "text.primary", textAlign: "right" }}
-                                >
-                                    {v === undefined || v === null || v === "" ? "—" : v}
-                                </Typography>
-                            );
-                        })}
-                        <Typography sx={{ ...cell, fontSize: "0.72rem", lineHeight: 1.25, color: "text.secondary", pl: 0.75, whiteSpace: "nowrap" }}>{r.unit || ""}</Typography>
-                    </React.Fragment>
-                );
-            })}
+            {rows.map((r) => (
+                <React.Fragment key={r.key}>
+                    <Label hint={r.hint}>{r.label}</Label>
+                    {cols.map((c) => {
+                        const v = columns ? r.values?.[c.key] : r.value;
+                        const inherited = columns && r.inherited?.[c.key];
+                        return (
+                            <Typography
+                                key={c.key}
+                                noWrap
+                                title={inherited ? "Same as top heater" : undefined}
+                                sx={{ ...NUMERIC_SX, fontSize: "0.8rem", lineHeight: INPUT_HEIGHT, pr: INPUT_PAD_RIGHT, fontWeight: inherited ? 400 : 600, color: inherited ? "text.disabled" : "text.primary", textAlign: "right" }}
+                            >
+                                {v === undefined || v === null || v === "" ? "—" : v}
+                            </Typography>
+                        );
+                    })}
+                    <Unit>{r.unit}</Unit>
+                </React.Fragment>
+            ))}
         </Box>
     );
 });
@@ -199,7 +206,7 @@ PropertyTable.displayName = "PropertyTable";
 export const PropertyEditTable = memo(({ title, rows, columns, onChange }) => {
     const cols = (columns || [{ key: "value", label: "" }]).map((c) => ({ ...c, inputPad: true }));
     return (
-        <Box sx={{ display: "grid", gridTemplateColumns: tableTemplate(cols.length, "5.25rem"), columnGap: 0.75, rowGap: 0.4, alignItems: "center", minWidth: 0 }}>
+        <Box sx={{ display: "grid", gridTemplateColumns: tableTemplate(cols.length), ...TABLE_GAPS, alignItems: "center", minWidth: 0 }}>
             {title && <TableHead title={title} columns={cols} />}
             {rows.map((r) => (
                 <React.Fragment key={r.key}>
@@ -270,7 +277,7 @@ export const LibraryLayout = ({ title, items, isSelected, onSelect, getKey, getL
             </List>
             {footer}
         </Box>
-        <Box sx={{ flex: 1, minWidth: 0, p: 2 }}>
+        <Box sx={{ flex: 1, minWidth: 0, py: 2, px: { xs: 0, sm: 2 } }}>
             {children || (
                 <Box sx={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", py: 4 }}>
                     <Typography sx={{ fontSize: "0.82rem", color: "text.secondary" }}>{empty}</Typography>

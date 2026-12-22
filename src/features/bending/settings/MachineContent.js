@@ -1,7 +1,7 @@
 // Справочник станков (из базы): список слева, параметры выбранного справа. Короб и ТЭН — в справочнике
 // профилей коробов: у нагревателя ссылка на профиль и зазор до листа
 import React, { useCallback, useMemo } from "react";
-import { Box, Button, Typography } from "@mui/material";
+import { Box, Button, TextField, Typography } from "@mui/material";
 import { useDispatch, useSelector } from "react-redux";
 import { openDialog, selectCurrentDialog } from "../../../app/store/dialogSlice";
 import { sameCatalogItem, useCatalog } from "../data/catalog";
@@ -56,27 +56,38 @@ export function BoxProfileLines({ machine }) {
     const top = find(machine?.heaters?.[0]?.boxProfileId);
     const ownBottom = find(machine?.heaters?.[1]?.boxProfileId);
     const open = (profile) => dispatch(openDialog({ id: "box", dialogType: "box", title: "Box profiles", data: { value: profile } }));
-    const line = (label, profile, inherited) => (
-        <Box key={label} sx={{ display: "flex", alignItems: "center", gap: 1, minHeight: 28 }}>
-            <Typography sx={{ fontSize: "0.78rem", width: "4rem", color: "text.secondary" }}>{label}</Typography>
-            <Typography sx={{ fontSize: "0.8rem", fontWeight: inherited ? 400 : 600, color: inherited ? "text.disabled" : "text.primary", flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
-                {profile?.name ?? "—"}
-            </Typography>
-            {profile && (
-                <Button size="small" onClick={() => open(profile)} sx={{ textTransform: "none", minWidth: 0, py: 0 }}>Open</Button>
-            )}
-        </Box>
+    // поля только для чтения — такие же, как поля выбора в окне правки
+    const field = (label, profile, inherited) => (
+        <TextField
+            size="small"
+            fullWidth
+            label={label}
+            value={!profile ? "—" : inherited ? `Same as top (${profile.name})` : profile.name}
+            sx={inherited ? { "& input": { color: "text.disabled", fontStyle: "italic" } } : undefined}
+            slotProps={{
+                inputLabel: { shrink: true },
+                input: {
+                    readOnly: true,
+                    endAdornment: profile && (
+                        <Button size="small" onClick={() => open(profile)} sx={{ textTransform: "none", minWidth: 0, py: 0 }}>Open</Button>
+                    )
+                }
+            }}
+        />
     );
     return (
-        <Box>
-            <Typography sx={{ fontSize: "0.74rem", fontWeight: 700, color: "primary.main", pb: 0.35, mb: 0.25, borderBottom: "1px solid", borderColor: "text.disabled" }}>
-                Box profile
-            </Typography>
-            {line("Top", top, false)}
-            {line("Bottom", ownBottom || top, !ownBottom)}
+        <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25 }}>
+            <BoxProfileTitle />
+            {field("Top", top, false)}
+            {field("Bottom", ownBottom || top, !ownBottom)}
         </Box>
     );
 }
+export const BoxProfileTitle = () => (
+    <Typography sx={{ fontSize: "0.74rem", fontWeight: 700, color: "primary.main", pb: 0.35, borderBottom: "1px solid", borderColor: "text.disabled" }}>
+        Box profile
+    </Typography>
+);
 export const pathKey = (path) => path.join(".");
 const isSet = (v) => v !== undefined && v !== null && v !== "";
 

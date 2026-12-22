@@ -21,7 +21,9 @@ export default function MyDialog({
     onApply,
     onClose,
     saveDisabled = false,
-    applyLabel = "Save"
+    applyLabel = "Save",
+    // ширина окна, px; не задана — стандартная (md)
+    paperWidth
 }) {
     const theme = useTheme();
     const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
@@ -87,11 +89,12 @@ export default function MyDialog({
             }}
             onKeyDown={handleKeyDown}
             fullWidth
-            maxWidth="md"
+            maxWidth={paperWidth ? false : "md"}
             fullScreen={isMobile}
             slotProps={{
                 paper: {
                     sx: {
+                        ...(paperWidth && !isMobile && { maxWidth: paperWidth }),
                         borderRadius: isMobile ? 0 : 3,
                         backgroundImage: "none",
                         display: "flex",

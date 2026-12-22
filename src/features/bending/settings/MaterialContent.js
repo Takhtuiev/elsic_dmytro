@@ -72,10 +72,9 @@ export default function MaterialContent({ value, onChange }) {
                     <LibraryItemHeader name={value.name} editing={editing} />
                     <Box sx={TABLES_GRID_SX}>
                         {MATERIAL_SECTIONS.map((section) => {
-                            const rows = section.props
-                                .filter((p) => value?.[p.key] !== undefined && value?.[p.key] !== null)
-                                .map((p) => ({ key: p.key, label: p.label, hint: p.hint, unit: p.unit, value: value[p.key] }));
-                            return rows.length ? <PropertyTable key={section.title} title={section.title} rows={rows} /> : null;
+                            // незаданное свойство — прочерк: строки стоят там же, где в окне правки
+                            const rows = section.props.map((p) => ({ key: p.key, label: p.label, hint: p.hint, unit: p.unit, value: value?.[p.key] }));
+                            return <PropertyTable key={section.title} title={section.title} rows={rows} />;
                         })}
                     </Box>
                 </Box>
