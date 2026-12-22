@@ -351,8 +351,8 @@ const sections = [
                 <P first>Das Heizziel wird in den Berechnungseinstellungen gewählt:</P>
                 <Bullets
                     items={[
-                        <><b>Min. temperature</b> (Standard) — der kälteste Punkt über die Dicke auf der Schlitzachse erreicht das Ziel. Das Minimum wird am stetigen Profil bestimmt — Scheitel der Parabel durch den kältesten Knoten und seine Nachbarn, nicht nur an den Knoten ({OWN});</>,
-                        <><b>Forming centre</b> — im Moment des Biegens (nach der Pause) liegt die Mitte zwischen der kältesten und der heißesten Schicht über die Dicke in der Mitte des Umformbereichs des Werkstoffs: Der Abstand zu beiden Grenzen ist gleich. Die Heizzeit wird gesucht: zuerst mit Rechnungen nur über die Dicke, dann mit vollen Rechnungen. Ist die Streuung über die Dicke breiter als der Bereich, erscheint eine Warnung ({OWN});</>,
+                        <><b>Forming centre</b> (Standard) — im Moment des Biegens (nach der Pause) liegt die Mitte zwischen der kältesten und der heißesten Schicht über die Dicke in der Mitte des Umformbereichs des Werkstoffs: Der Abstand zu beiden Grenzen ist gleich. Die Heizzeit wird gesucht: zuerst mit Rechnungen nur über die Dicke, dann mit vollen Rechnungen. Ist die Streuung über die Dicke breiter als der Bereich, erscheint eine Warnung ({OWN});</>,
+                        <><b>Min. temperature</b> — der kälteste Punkt über die Dicke auf der Schlitzachse erreicht das Ziel. Das Minimum wird am stetigen Profil bestimmt — Scheitel der Parabel durch den kältesten Knoten und seine Nachbarn, nicht nur an den Knoten ({OWN});</>,
                         <><b>Surface</b> — die heißere Oberfläche auf der Achse erreicht das Ziel;</>,
                         <><b>Time</b> — die Erwärmung dauert die vorgegebene Zeit.</>
                     ]}

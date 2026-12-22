@@ -70,7 +70,8 @@ const createInitialState = (material, machine) => ({
     simulation: {
         // --- Физические параметры ---
         target: {
-            type: "minTemperature",
+            // середина зоны формования в момент гибки; value — для целей по температуре, если их выберут
+            type: FORMING_CENTER_TARGET,
             value: (material?.minFormingTemp + material?.maxFormingTemp) / 2
         },
         oneDimensional: false, // true — расчёт только по толщине (1D); ширина области в 2D считается сама

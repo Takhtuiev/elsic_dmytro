@@ -5,9 +5,9 @@ import { ACCURACY_MODES, ACCURACY_TOLERANCES, FORMING_CENTER_TARGET } from "../s
 import { NumberRow, SegmentedRow, SettingsSection, ToggleRow } from "./settingsKit";
 
 const TARGET_TYPES = [
-    { value: "minTemperature", label: "Min. temperature", unit: "°C", hint: "coldest point of the section" },
     // значение не вводится — диапазон формования берётся из материала
     { value: FORMING_CENTER_TARGET, label: "Forming centre", note: "At bending, after the pause, the middle between the coldest and the hottest layer lies in the middle of the material's forming range: equal margin to both limits." },
+    { value: "minTemperature", label: "Min. temperature", unit: "°C", hint: "coldest point of the section" },
     { value: "surfaceTemperature", label: "Surface", unit: "°C", hint: "hotter surface" },
     { value: "time", label: "Time", unit: "s", hint: "fixed heating time" }
 ];
