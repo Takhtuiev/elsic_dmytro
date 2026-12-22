@@ -231,7 +231,7 @@ export const PropertyEditTable = memo(({ title, rows, columns, onChange }) => {
 });
 PropertyEditTable.displayName = "PropertyEditTable";
 
-// Окно справочника: список слева, свойства выбранного справа
+// Окно со списком слева и свойствами выбранного справа (детали: их много, со схемами и поиском)
 // getIcon — необязательный значок перед названием (например, схема детали); footer — под списком (например, «Show more»)
 export const LibraryLayout = ({ title, items, isSelected, onSelect, getKey, getLabel, getIcon, footer, children, empty }) => (
     <Box sx={{ display: "flex", flexDirection: { xs: "column", md: "row" }, minHeight: { md: 360 } }}>
@@ -291,7 +291,8 @@ export const LibraryLayout = ({ title, items, isSelected, onSelect, getKey, getL
 export const useListKeyboardNav = (items, selectedIndex, onSelect, getKey, blocked) => {
     React.useEffect(() => {
         const onKey = (event) => {
-            if (blocked || !items.length) return;
+            // стрелку уже обработало раскрытое или выбранное поле выбора
+            if (event.defaultPrevented || blocked || !items.length) return;
             if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
             const tag = event.target?.tagName;
             if (tag === "INPUT" || tag === "TEXTAREA") return;

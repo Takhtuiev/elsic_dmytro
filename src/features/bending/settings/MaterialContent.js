@@ -1,11 +1,11 @@
-// Справочник материалов (из базы): список слева, свойства выбранного справа (по группам)
+// Справочник материалов (из базы): выбор сверху, под ним свойства по группам — на тех же местах, что в окне правки
 import React, { useCallback, useMemo } from "react";
 import { Box } from "@mui/material";
 import { useSelector } from "react-redux";
 import { selectCurrentDialog } from "../../../app/store/dialogSlice";
 import { sameCatalogItem } from "../data/catalog";
-import { LibraryLayout, PropertyTable, useListKeyboardNav, TABLES_GRID_SX } from "./settingsKit";
-import { LibraryItemHeader, useLibraryEditing } from "./libraryEditing";
+import { PropertyTable, useListKeyboardNav, TABLES_GRID_SX } from "./settingsKit";
+import { LibraryPicker, useLibraryEditing } from "./libraryEditing";
 
 export const MATERIAL_SECTIONS = [
     {
@@ -58,18 +58,10 @@ export default function MaterialContent({ value, onChange }) {
     useListKeyboardNav(entries, selectedIndex, select, getKey, Boolean(currentDialog));
 
     return (
-        <LibraryLayout
-            title="Materials"
-            items={entries}
-            isSelected={(e) => sameCatalogItem(e.item, value)}
-            onSelect={select}
-            getKey={getKey}
-            getLabel={(e) => e.item?.name || e.key}
-            empty="Choose a material in the list"
-        >
+        <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
+            <LibraryPicker label="Material" value={value} selectedIndex={selectedIndex} onSelect={select} editing={editing} />
             {value?.name && (
-                <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-                    <LibraryItemHeader name={value.name} editing={editing} />
+                <>
                     <Box sx={TABLES_GRID_SX}>
                         {MATERIAL_SECTIONS.map((section) => {
                             // незаданное свойство — прочерк: строки стоят там же, где в окне правки
@@ -77,8 +69,8 @@ export default function MaterialContent({ value, onChange }) {
                             return <PropertyTable key={section.title} title={section.title} rows={rows} />;
                         })}
                     </Box>
-                </Box>
+                </>
             )}
-        </LibraryLayout>
+        </Box>
     );
 }

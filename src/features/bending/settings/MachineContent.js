@@ -1,12 +1,12 @@
-// Справочник станков (из базы): список слева, параметры выбранного справа. Короб и ТЭН — в справочнике
+// Справочник станков (из базы): выбор сверху, под ним параметры — на тех же местах, что в окне правки. Короб и ТЭН — в справочнике
 // профилей коробов: у нагревателя ссылка на профиль и зазор до листа
 import React, { useCallback, useMemo } from "react";
 import { Box, Button, TextField, Typography } from "@mui/material";
 import { useDispatch, useSelector } from "react-redux";
 import { openDialog, selectCurrentDialog } from "../../../app/store/dialogSlice";
 import { sameCatalogItem, useCatalog } from "../data/catalog";
-import { LibraryLayout, PropertyTable, useListKeyboardNav, TABLES_GRID_SX } from "./settingsKit";
-import { LibraryItemHeader, useLibraryEditing } from "./libraryEditing";
+import { PropertyTable, useListKeyboardNav, TABLES_GRID_SX } from "./settingsKit";
+import { LibraryPicker, useLibraryEditing } from "./libraryEditing";
 
 // Параметры нагревателя по группам; path — путь в объекте нагревателя. Нижний нагреватель наследует
 // у верхнего всё, что у него не задано (так же считает модель)
@@ -121,19 +121,10 @@ export default function MachineContent({ value = {}, onChange }) {
     ];
 
     return (
-        <LibraryLayout
-            title="Machines"
-            items={entries}
-            isSelected={(e) => sameCatalogItem(e.item, value)}
-            onSelect={select}
-            getKey={getKey}
-            getLabel={(e) => e.item?.name || e.key}
-            empty="Choose a machine in the list"
-        >
+        <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
+            <LibraryPicker label="Machine" value={value} selectedIndex={selectedIndex} onSelect={select} editing={editing} />
             {value?.name && (
-                <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-                    <LibraryItemHeader name={value.name} editing={editing} />
-
+                <>
                     <Box sx={TABLES_GRID_SX}>
                         <BoxProfileLines machine={value} />
                         <PropertyTable title="General" rows={generalRows} />
@@ -142,8 +133,8 @@ export default function MachineContent({ value = {}, onChange }) {
                         ))}
                     </Box>
                     <Typography sx={{ fontSize: "0.68rem", color: "text.disabled" }}>Grey — bottom heater takes the value of the top heater.</Typography>
-                </Box>
+                </>
             )}
-        </LibraryLayout>
+        </Box>
     );
 }

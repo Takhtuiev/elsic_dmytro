@@ -1,11 +1,11 @@
-// Справочник профилей коробов (из базы): список слева, сечение и параметры выбранного справа
+// Справочник профилей коробов (из базы): выбор сверху, под ним сечение и параметры
 import React, { useCallback, useMemo } from "react";
 import { Box, Typography } from "@mui/material";
 import { useSelector } from "react-redux";
 import { selectCurrentDialog } from "../../../app/store/dialogSlice";
 import { sameCatalogItem } from "../data/catalog";
-import { LibraryLayout, PropertyTable, useListKeyboardNav, TABLES_GRID_SX } from "./settingsKit";
-import { LibraryItemHeader, useLibraryEditing } from "./libraryEditing";
+import { PropertyTable, useListKeyboardNav, TABLES_GRID_SX } from "./settingsKit";
+import { LibraryPicker, useLibraryEditing } from "./libraryEditing";
 import BoxProfileSketch from "./BoxProfileSketch";
 import { BOX_GROUPS, CONTOUR_HINT } from "./boxProfileFields";
 
@@ -28,23 +28,10 @@ export default function BoxProfileContent({ value = {}, onChange }) {
     const used = value?.machineCount;
 
     return (
-        <LibraryLayout
-            title="Box profiles"
-            items={entries}
-            isSelected={(e) => sameCatalogItem(e.item, value)}
-            onSelect={select}
-            getKey={getKey}
-            getLabel={(e) => e.item?.name || e.key}
-            empty="Choose a box profile in the list"
-        >
+        <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
+            <LibraryPicker label="Box profile" value={value} selectedIndex={selectedIndex} onSelect={select} editing={editing} />
             {value?.name && (
-                <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-                    <LibraryItemHeader name={value.name} editing={editing} />
-                    {Number.isFinite(used) && (
-                        <Typography sx={{ fontSize: "0.72rem", color: "text.secondary" }}>
-                            {used === 0 ? "Not used by machines" : `Used by ${used} ${used === 1 ? "machine" : "machines"}`}
-                        </Typography>
-                    )}
+                <>
                     <Box sx={TABLES_GRID_SX}>
                         <BoxProfileSketch profile={value} numbered />
                         <Box sx={{ display: "flex", flexDirection: "column", gap: 1.75 }}>
@@ -55,8 +42,13 @@ export default function BoxProfileContent({ value = {}, onChange }) {
                             <Typography sx={{ fontSize: "0.68rem", color: "text.disabled", mt: 0.75 }}>{CONTOUR_HINT}</Typography>
                         </Box>
                     </Box>
-                </Box>
+                    {Number.isFinite(used) && (
+                        <Typography sx={{ fontSize: "0.72rem", color: "text.secondary" }}>
+                            {used === 0 ? "Not used by machines" : `Used by ${used} ${used === 1 ? "machine" : "machines"}`}
+                        </Typography>
+                    )}
+                </>
             )}
-        </LibraryLayout>
+        </Box>
     );
 }

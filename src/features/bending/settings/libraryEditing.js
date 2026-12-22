@@ -1,7 +1,7 @@
 // Общее для окон справочников материалов, станков и профилей коробов: список из базы, правка, новая запись, удаление.
 // Править может только пользователь с правом catalog:manage; «Save» в окне правки сразу пишет в базу.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Box, Button, Typography } from "@mui/material";
+import { Alert, Box, Button, MenuItem, TextField } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import EditIcon from "@mui/icons-material/Edit";
@@ -113,14 +113,36 @@ export function useLibraryEditing(kind, value, onChange) {
     };
 }
 
-// Заголовок карточки: имя и действия (только с правом правки), под ним — ошибка сохранения
-export function LibraryItemHeader({ name, editing }) {
-    const { canManage, busy, error, clearError, libraryItem, kind, deleting, usedByParts, usedByMachines, actions } = editing;
+// Выбор из справочника — на месте поля названия в окне правки, рядом действия (только с правом правки),
+// под ними — ошибка сохранения. На телефоне действия переходят под поле
+export function LibraryPicker({ label, value, selectedIndex, onSelect, editing }) {
+    const { entries, canManage, busy, error, clearError, libraryItem, kind, deleting, usedByParts, usedByMachines, actions } = editing;
     const btn = { textTransform: "none", whiteSpace: "nowrap" };
     return (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
             <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
-                <Typography sx={{ fontSize: "1rem", lineHeight: 1.3, fontWeight: 700, flex: 1, minWidth: 120, overflowWrap: "anywhere" }}>{name}</Typography>
+                <TextField
+                    select
+                    size="small"
+                    label={label}
+                    value={selectedIndex >= 0 ? entries[selectedIndex].key : ""}
+                    onChange={(e) => {
+                        const entry = entries.find((x) => x.key === e.target.value);
+                        if (entry) onSelect(entry);
+                    }}
+                    sx={{ flex: { xs: "1 1 100%", sm: "1 1 0" }, minWidth: 0 }}
+                    slotProps={{
+                        inputLabel: { shrink: true },
+                        select: {
+                            displayEmpty: true,
+                            // элемента может уже не быть в справочнике — показываем его имя
+                            renderValue: () => value?.name || "Choose…",
+                            sx: { fontWeight: 600 }
+                        }
+                    }}
+                >
+                    {entries.map((e) => <MenuItem key={e.key} value={e.key}>{e.item?.name || e.key}</MenuItem>)}
+                </TextField>
                 {canManage && libraryItem && (
                     <Button size="small" variant="outlined" startIcon={<EditIcon fontSize="small" />} onClick={actions.edit} disabled={busy} sx={btn}>
                         Edit

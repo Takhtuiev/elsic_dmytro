@@ -44,11 +44,6 @@ const applyLabels = {
     parts: "Open"
 };
 
-// Окна справочников шире окон правки ровно на список слева (200 px и поля): свойства справа занимают ту же
-// ширину и стоят на тех же местах, что в окне правки
-const LIBRARY_DIALOG_WIDTH = 1153;
-const paperWidths = { material: LIBRARY_DIALOG_WIDTH, machine: LIBRARY_DIALOG_WIDTH, box: LIBRARY_DIALOG_WIDTH };
-
 export default function DialogManager() {
     const dispatch = useDispatch();
 
@@ -153,7 +148,6 @@ export default function DialogManager() {
             onClose={() => dispatch(closeDialog())}
             onApply={value => dispatch(closeDialog({ value }))}
             applyLabel={applyLabels[dialog.dialogType] ?? "Save"}
-            paperWidth={paperWidths[dialog.dialogType]}
             renderContent={({ value, onChange }) => (
                 <Content
                     {...dialog.data}
