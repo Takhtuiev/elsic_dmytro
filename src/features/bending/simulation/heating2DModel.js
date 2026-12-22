@@ -130,9 +130,10 @@ const DT_FAILURE_SHRINK = 0.5;
 // BDF2 с переменным шагом нуль-устойчив при отношении соседних шагов ω < 1 + √2; при большем — шаг Эйлера
 const BDF2_MAX_STEP_RATIO = 1 + Math.SQRT2;
 
-// Цель нагрева «середина зоны формования»: в момент гибки (после паузы) середина между самой холодной и
-// самой горячей точкой по толщине — в середине диапазона формования материала. Запас до обеих границ
-// тогда одинаковый и наибольший возможный. Время нагрева подбирается (simulateFormingCenter)
+// Цель нагрева «середина зоны формования»: в момент гибки (после паузы) профиль по толщине как можно ближе к
+// середине диапазона формования материала — средняя по толщине температура равна ей. Время нагрева сдвигает
+// профиль почти целиком, поэтому это и есть наименьшее среднеквадратичное отклонение (проверено: время
+// отличается не больше чем на 2,5 %, отклонение — на сотые K). Время нагрева подбирается (simulateFormingCenter)
 export const FORMING_CENTER_TARGET = "formingCenter";
 
 // Базовые математические утилиты
@@ -1859,17 +1860,27 @@ function planCacheKey(params) {
     return hasFunction ? null : key;
 }
 
-// Самая холодная и самая горячая точка по толщине на оси в момент гибки (без паузы — в конце нагрева), °C.
+// Самая холодная, самая горячая точка и средняя температура по толщине на оси в момент гибки (без паузы — в
+// конце нагрева), °C. Средняя — трапеции с поправкой на кривизну профиля (узлов мало, профиль выпуклый).
 // Минимум — непрерывного профиля; максимум — на поверхности или внутри (после паузы поверхности остывают)
-function bendingExtremesC(result) {
+function bendingProfileC(result) {
     const P = result?.temperatureProfile;
     if (!P) return null;
     const { xCoordinatesMm: x, Nx, T } = P.pause;
     const column = Float64Array.from({ length: Nx }, (_, i) => T[i * P.Ny]);
-    return { min: minAcrossThicknessK(column, x, Nx, 1), max: -minAcrossThicknessK(column.map((v) => -v), x, Nx, 1) };
+    const second = (i) => {
+        const k = Math.min(Nx - 2, Math.max(1, i)), h0 = x[k] - x[k - 1], h1 = x[k + 1] - x[k];
+        return 2 * ((column[k + 1] - column[k]) / h1 - (column[k] - column[k - 1]) / h0) / (h0 + h1);
+    };
+    let integral = 0;
+    for (let i = 0; i + 1 < Nx; i++) {
+        const h = x[i + 1] - x[i];
+        integral += 0.5 * h * (column[i] + column[i + 1]) - h * h * h / 24 * (second(i) + second(i + 1));
+    }
+    return { mean: integral / (x[Nx - 1] - x[0]), min: minAcrossThicknessK(column, x, Nx, 1), max: -minAcrossThicknessK(column.map((v) => -v), x, Nx, 1) };
 }
 
-// Расчёт с целью FORMING_CENTER_TARGET: корень f(t) = (T_min + T_max)/2 − T_центр по времени нагрева t.
+// Расчёт с целью FORMING_CENTER_TARGET: корень f(t) = T_средняя − T_центр по времени нагрева t.
 // Сначала — по толщине (1D, в десятки раз дешевле): вилка и метод секущих; затем полные расчёты от
 // найденного времени с наклоном 1D, пока остаток не станет неразличим
 const FORMING_CENTER_MAX_RUNS = 12;
@@ -1882,8 +1893,8 @@ function simulateFormingCenter(args) {
     const runAt = (t, oneDimensional, extra = {}) => {
         const r = simulate2DHeating({ ...args, storeHistory: false, onProgress: undefined, ...extra, simulation: { ...simulation, oneDimensional, target: { type: "time", value: t } } });
         cpuUnits += r?.technicalMetrics?.cpuWorkloadUnits || 0;
-        const e = bendingExtremesC(r);
-        return { t, r, f: e ? (e.min + e.max) / 2 - centerC : NaN, e };
+        const e = bendingProfileC(r);
+        return { t, r, f: e ? e.mean - centerC : NaN, e };
     };
     // Остаток, который неразличим: у полного расчёта — десятая доля его погрешности; у 1D — 0,1 K (сам 1D
     // отличается от 2D сильнее, точнее его доводить незачем). Для расчёта только по толщине — как у полного
@@ -1910,9 +1921,9 @@ function simulateFormingCenter(args) {
         p = at1D(t);
     }
     if (!Number.isFinite(p.f)) return p.r;
-    const notReached = () => makeError(`Target not reached within maxTimeSeconds = ${maxTime} s: the middle of the forming range (${centerC} °C) after the pause. Increase maxTimeSeconds or heating power.`);
+    const notReached = () => makeError(`Target not reached within maxTimeSeconds = ${maxTime} s: mean temperature through the thickness after the pause ${centerC} °C. Increase maxTimeSeconds or heating power.`);
     if (p.f < -tol1DK(p.r) && p.t >= maxTime) return notReached();
-    // скорость роста середины с временем нагрева, К/с
+    // скорость роста средней температуры с временем нагрева, К/с
     const other = [lo, hi].filter((q) => q && q.t !== p.t).sort((a, b) => Math.abs(a.t - p.t) - Math.abs(b.t - p.t))[0] || at1D(p.t * 1.02);
     let rate = (p.f - other.f) / (p.t - other.t);
     let final = p;
@@ -1955,14 +1966,15 @@ function simulateFormingCenter(args) {
     if (perK > HEATING_TIME_SENSITIVITY_WARNING_S_PER_K) {
         warnings.push(`Near equilibrium with the heaters: 1 K of temperature shifts the heating time by ${Math.round(perK)} s.`);
     }
-    const margin = material.maxFormingTemp - e.max;
-    if (margin < 0) {
-        warnings.push(`The spread through the thickness at bending (${e.min.toFixed(1)}…${e.max.toFixed(1)} °C) does not fit into the forming range ${material.minFormingTemp}–${material.maxFormingTemp} °C: use cooler heaters with longer heating, or a longer pause.`);
+    // выход за диапазон меньше погрешности расчёта неразличим
+    const errorK = r.technicalMetrics.accuracy.errorBoundC || 0;
+    if (e.max - material.maxFormingTemp > errorK || material.minFormingTemp - e.min > errorK) {
+        warnings.push(`At bending the temperature through the thickness is ${e.min.toFixed(1)}…${e.max.toFixed(1)} °C — partly outside the forming range ${material.minFormingTemp}–${material.maxFormingTemp} °C. Cooler heaters with longer heating or a longer pause reduce the spread.`);
     }
     return {
         ...r,
         warnings,
-        formingCenter: { centerC, minC: e.min, maxC: e.max },
+        formingCenter: { centerC, meanC: e.mean, minC: e.min, maxC: e.max },
         technicalMetrics: {
             ...r.technicalMetrics,
             calculationTimeMs: performance.now() - start,

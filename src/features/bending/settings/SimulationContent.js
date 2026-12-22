@@ -6,7 +6,7 @@ import { NumberRow, SegmentedRow, SettingsSection, ToggleRow } from "./settingsK
 
 const TARGET_TYPES = [
     // значение не вводится — диапазон формования берётся из материала
-    { value: FORMING_CENTER_TARGET, label: "Forming centre", note: "At bending, after the pause, the middle between the coldest and the hottest layer lies in the middle of the material's forming range: equal margin to both limits." },
+    { value: FORMING_CENTER_TARGET, label: "Forming centre", note: "At bending, after the pause, the temperature profile through the thickness is as close as possible to the middle of the material's forming range: its mean equals the middle." },
     { value: "minTemperature", label: "Min. temperature", unit: "°C", hint: "coldest point of the section" },
     { value: "surfaceTemperature", label: "Surface", unit: "°C", hint: "hotter surface" },
     { value: "time", label: "Time", unit: "s", hint: "fixed heating time" }
