@@ -14,16 +14,19 @@ import { getPidPhaseRangeSeconds, machineHasPid } from "../optimizer/optimizer.c
 // 2. В 2D — по одному расчёту в найденных фазах; по ним проверяется, повторяет ли 2D форму 1D-кривой.
 //    Повторяет — фазы верны; нет — проверяются соседние фазы и шаги в сторону лучшей. Излом горячей
 //    поверхности в 2D сдвинут (края листа по-разному влияют на верх и низ) — уточняется методом секущих.
-// Если узлов восстановления слишком много (несоизмеримые периоды), — обход и золотое сечение в 2D.
+// Разные периоды у ТЭНов — 1D-зависимость собирается из отдельных колебаний каждого (CANDIDATES_PER_GOAL).
+// Если 1D-расчёты не удались, — обход и золотое сечение в 2D.
 // Расчёты — с сетками основного расчёта (кэш плана)
 // ============================================================================
 
 // Узлов восстановления на самый короткий период регулятора: проверено по 48 фазам на станке линии 1
 // (2–8 мм) — экстремумы по 16 фазам совпадают с прямым поиском; 12 фаз дают промах до 0,3 K на изломе
 const POINTS_PER_PERIOD = 16;
-// Не больше стольких 1D-расчётов на восстановление (≈ 7 мс каждый): общий цикл регуляторов с разными
-// периодами длиннее — обход с золотым сечением в 2D
-const MAX_1D_POINTS = 400;
+// Разные периоды у ТЭНов: общий цикл длинный (НОК 83 и 54 с — 75 минут), и равномерных фаз на него нужны
+// сотни. Вместо этого каждый ТЭН колеблется отдельно (второй — на средней температуре) за свой период, и
+// отклонения складываются: действие ТЭНов почти аддитивно (ошибка сложения на 1D — 0,1–0,3 K). Столько
+// лучших кандидатов на каждый экстремум проверяется точным 1D-расчётом с обоими колебаниями
+const CANDIDATES_PER_GOAL = 4;
 // Цена 1D-расчёта в долях 2D (для прогресса): по замерам на 2–8 мм — около двадцатой
 const COST_1D = 0.05;
 // Проверка гладкого экстремума в 2D: соседние фазы на таком расстоянии (с) от найденной по 1D
@@ -37,8 +40,6 @@ const SCAN_POINTS = 8;
 // стоит тысячные доли кельвина, на два порядка меньше погрешности расчёта
 const PHASE_RESOLUTION_S = 1;
 const GOLDEN = (Math.sqrt(5) - 1) / 2;
-// число вычислений золотого сечения: две начальные точки и по одной на каждое сужение вилки в 1/GOLDEN раз
-const goldenSteps = (bracket) => (bracket > PHASE_RESOLUTION_S ? 2 + Math.ceil(Math.log(bracket / PHASE_RESOLUTION_S) / Math.log(1 / GOLDEN)) : 2);
 
 // Экстремумы при заданном времени нагрева (из основного расчёта при средней температуре ТЭНов — как
 // на станке, где задаётся время): пиковая температура горячей поверхности за нагрев (min, max)
@@ -103,19 +104,29 @@ export function meanHeaterMachine(machine) {
     };
 }
 
-// Регуляторы станка: число периодов в общем цикле и число равномерных фаз восстановления (0 — обход)
-// (узлы — по POINTS_PER_PERIOD на самый короткий период: столько гармоник у колебаний каждого ТЭНа)
-function fourierPlan(machine, period) {
-    const periods = (machine?.heaters || []).map((h) => h?.pid?.periodSeconds).filter((p) => p > 0);
-    const n = periods.length ? POINTS_PER_PERIOD * Math.max(1, Math.ceil(period / Math.min(...periods) - 1e-9)) : POINTS_PER_PERIOD;
-    return n <= MAX_1D_POINTS ? n : 0;
+// Регуляторы ТЭНов с учётом того, что нижний берёт незаданные значения у верхнего (как normalizeMachine)
+function heaterPids(machine) {
+    const [top, bottom] = machine?.heaters || [];
+    return [top?.pid || null, top?.pid || bottom?.pid ? { ...(top?.pid || {}), ...(bottom?.pid || {}) } : null];
+}
+const oscillates = (pid) => pid?.periodSeconds > 0 && pid?.amplitudeC > 0;
+
+// Как восстановить зависимость от фазы по 1D-расчётам: { common: n } — n равномерных фаз общего цикла
+// (периоды равны или кратны), { separate: [номера ТЭНов] } — каждый ТЭН отдельно; runs — число расчётов
+function phasePlan(machine, period) {
+    const pids = heaterPids(machine);
+    const active = [0, 1].filter((k) => oscillates(pids[k]));
+    const shortest = Math.min(...active.map((k) => pids[k].periodSeconds));
+    const common = active.length ? POINTS_PER_PERIOD * Math.max(1, Math.ceil(period / shortest - 1e-9)) : POINTS_PER_PERIOD;
+    const separateRuns = 1 + POINTS_PER_PERIOD * active.length + CANDIDATES_PER_GOAL * GOALS.length;
+    return active.length < 2 || common <= separateRuns
+        ? { common, runs: common }
+        : { separate: active, pids, runs: separateRuns };
 }
 
 export function phaseRangeTotal(machine) {
-    const period = getPidPhaseRangeSeconds({ machine });
-    const n = fourierPlan(machine, period);
     // 2D-расчёты: по одному на экстремум и около двух на уточнение излома
-    return n > 0 ? n * COST_1D + GOALS.length + 2 : SCAN_POINTS + GOALS.length * goldenSteps(2 * period / SCAN_POINTS);
+    return phasePlan(machine, getPidPhaseRangeSeconds({ machine })).runs * COST_1D + GOALS.length + 2;
 }
 
 // profile — { thickness, material, machine, simulation }; heatingTimeS — время нагрева (с) для всех фаз;
@@ -127,7 +138,7 @@ export async function computePhaseRange(profile, { heatingTimeS, onProgress, sho
     if (!(heatingTimeS > 0)) return null;
     const simulation = { ...profile.simulation, target: { type: "time", value: heatingTimeS } };
     const period = getPidPhaseRangeSeconds({ machine: profile.machine });
-    const fourierN = fourierPlan(profile.machine, period);
+    const plan = phasePlan(profile.machine, period);
     let total = phaseRangeTotal(profile.machine);
     const cache = new Map();
     const wrap = (ph) => {
@@ -148,13 +159,13 @@ export async function computePhaseRange(profile, { heatingTimeS, onProgress, sho
     // Расчёт по толщине (1D) — в десятки раз дешевле 2D: по нему ищутся фазы экстремумов
     const simulation1D = { ...simulation, oneDimensional: true };
     let runs1D = 0;
-    const evaluate1D = async (phase) => {
+    const evaluate1D = async (phase, machine = profile.machine) => {
         if (shouldStop()) throw new Error("stopped");
         runs1D++;
         const res = simulate2DHeating({
             thicknessMm: profile.thickness,
             material: profile.material,
-            machine: { ...profile.machine, pidPhaseOffsetSeconds: phase },
+            machine: { ...machine, pidPhaseOffsetSeconds: phase },
             simulation: simulation1D
         });
         const ok = res?.status?.type !== "error" && res?.reachedTarget !== false && res?.heatingPeakTemperature;
@@ -213,106 +224,155 @@ export async function computePhaseRange(profile, { heatingTimeS, onProgress, sho
         return better(better(fc, fd), best);
     };
 
+    const usable = (p) => p && Number.isFinite(p.top) && Number.isFinite(p.cold);
+    // периоды равны или кратны: равномерные фазы общего цикла, тригонометрический полином через них
+    const commonCurves = async () => {
+        const step = period / plan.common, scan = [];
+        for (let i = 0; i < plan.common; i++) scan.push(await evaluate1D(i * step));
+        if (!scan.every(usable)) return null;
+        const through = (key) => (scan.every((p) => Number.isFinite(p[key])) ? trigInterpolant(scan.map((p) => p[key]), period) : null);
+        return { top: through("top"), bottom: through("bottom"), cold: through("cold"), step };
+    };
+    // периоды разные: каждый ТЭН отдельно за свой период, отклонения от среднего складываются. Точные
+    // 1D-расчёты (с обоими колебаниями) запоминаются и дальше используются вместо суммы
+    const separateCurves = async () => {
+        const only = (active) => ({
+            ...profile.machine,
+            heaters: profile.machine.heaters.map((heater, k) => ({ ...heater, pid: { ...plan.pids[k], amplitudeC: k === active ? plan.pids[k].amplitudeC : 0 } }))
+        });
+        const mean = await evaluate1D(0, only(-1));
+        if (!usable(mean)) return null;
+        const parts = [];
+        for (const k of plan.separate) {
+            const own = plan.pids[k].periodSeconds, scan = [];
+            for (let i = 0; i < POINTS_PER_PERIOD; i++) scan.push(await evaluate1D((i * own) / POINTS_PER_PERIOD, only(k)));
+            if (!scan.every(usable)) return null;
+            parts.push(Object.fromEntries(["top", "bottom", "cold"].map((key) => [key, trigInterpolant(scan.map((p) => p[key] - mean[key]), own)])));
+        }
+        const exact = new Map();
+        const curve = (key) => (Number.isFinite(mean[key])
+            ? (x) => exact.get(wrap(x))?.[key] ?? mean[key] + parts.reduce((sum, part) => sum + part[key](x), 0)
+            : null);
+        // лучшие местные экстремумы суммы проверяются точными 1D-расчётами
+        const refine = async (key, sign, f) => {
+            const xs = [], step = PHASE_RESOLUTION_S;
+            for (let x = 0; x < period; x += step) {
+                const v = sign * f(x);
+                if (v >= sign * f(x - step) && v > sign * f(x + step)) xs.push([x, v]);
+            }
+            xs.sort((p, q) => q[1] - p[1]);
+            let best = xs.length ? xs[0][0] : 0, bestV = -Infinity;
+            for (const [x] of xs.slice(0, CANDIDATES_PER_GOAL)) {
+                const phase = wrap(x);
+                if (!exact.has(phase)) {
+                    const p = await evaluate1D(phase);
+                    if (!usable(p)) continue;
+                    exact.set(phase, p);
+                }
+                const p = exact.get(phase);
+                const v = sign * (key === "coldPoint" ? p.cold : Number.isFinite(p.bottom) ? Math.max(p.top, p.bottom) : p.top);
+                if (v > bestV) { bestV = v; best = phase; }
+            }
+            return best;
+        };
+        return { top: curve("top"), bottom: curve("bottom"), cold: curve("cold"), step: Math.min(...plan.separate.map((k) => plan.pids[k].periodSeconds)) / POINTS_PER_PERIOD, refine };
+    };
+
     try {
         const found = {};
-        if (fourierN > 0) {
-            // 1. Фазы экстремумов — по расчётам по толщине (1D): зависимость от фазы восстанавливается
-            // тригонометрическим полиномом по равномерным фазам, верх и низ — отдельно
-            const h = period / fourierN;
-            const scan1D = [];
-            for (let i = 0; i < fourierN; i++) scan1D.push(await evaluate1D(i * h));
-            if (scan1D.every((p) => p && Number.isFinite(p.top) && Number.isFinite(p.cold))) {
-                const hasBottom = scan1D.every((p) => Number.isFinite(p.bottom));
-                const fTop = trigInterpolant(scan1D.map((p) => p.top), period);
-                const fBottom = hasBottom ? trigInterpolant(scan1D.map((p) => p.bottom), period) : null;
-                const fCold = trigInterpolant(scan1D.map((p) => p.cold), period);
-                const peak = (x) => (fBottom ? Math.max(fTop(x), fBottom(x)) : fTop(x));
-                const curve = { peakSurface: peak, coldPoint: fCold };
-                const argExt = (f, sign) => {
-                    let bestX = 0, bestV = -Infinity;
-                    for (let x = 0; x < period; x += PHASE_RESOLUTION_S) {
-                        const v = sign * f(x);
-                        if (v > bestV) { bestV = v; bestX = x; }
+        // 1. Зависимость от фазы — по расчётам по толщине (1D), верх, низ и холодная точка отдельно:
+        // { top, bottom, cold } — функции фазы (bottom — null, если низа нет), step — шаг её узлов
+        const curves = plan.separate ? await separateCurves() : await commonCurves();
+        if (curves) {
+            const { top: fTop, bottom: fBottom, cold: fCold, step: h } = curves;
+            const peak = (x) => (fBottom ? Math.max(fTop(x), fBottom(x)) : fTop(x));
+            const curve = { peakSurface: peak, coldPoint: fCold };
+            const argExt = (f, sign) => {
+                let bestX = 0, bestV = -Infinity;
+                for (let x = 0; x < period; x += PHASE_RESOLUTION_S) {
+                    const v = sign * f(x);
+                    if (v > bestV) { bestV = v; bestX = x; }
+                }
+                return bestX;
+            };
+            const refined = {};
+            if (curves.refine) for (const { key, sign } of GOALS) refined[`${key}:${sign}`] = await curves.refine(key, sign, curve[key]);
+            // 2. В 2D: по одному расчёту в найденных фазах. Каждый даёт все величины сразу (пик верха,
+            // пик низа, холодная точка) — по этим точкам проверяется, повторяет ли 2D форму 1D-кривой
+            // (2D ≈ a + b·1D, отклонение не больше погрешности расчёта). Повторяет — фаза из 1D верна, и
+            // расчёт в ней и есть экстремум; нет — проверяются соседние фазы ±GUARD_S и шаги в сторону
+            // лучшей. Минимум горячей поверхности на изломе (горячей становится другая сторона): пик
+            // другой стороны 1D повторяет хуже, и излом в 2D сдвинут — он ищется методом секущих
+            const goals = GOALS.map(({ key, sign }) => {
+                const x = curves.refine ? refined[`${key}:${sign}`] : argExt(curve[key], sign);
+                const kink = key === "peakSurface" && sign < 0 && fBottom
+                    && Math.sign(fTop(x - PHASE_RESOLUTION_S) - fBottom(x - PHASE_RESOLUTION_S)) !== Math.sign(fTop(x + PHASE_RESOLUTION_S) - fBottom(x + PHASE_RESOLUTION_S));
+                // величина, по которой проверяется форма: холодная точка или пик горячей стороны в этой фазе
+                const quantity = key === "coldPoint" ? "coldPoint" : (!fBottom || fTop(x) >= fBottom(x) ? "peakTop" : "peakBottom");
+                return { key, sign, x, kink, quantity };
+            });
+            const first = [];
+            for (const g of goals) first.push(await evaluate(g.x));
+            const curves1D = { coldPoint: fCold, peakTop: fTop, peakBottom: fBottom };
+            const shapeOk = (quantity) => {
+                const f1 = curves1D[quantity];
+                const pts = [...new Map(first.filter((p) => p.ok && Number.isFinite(p[quantity])).map((p) => [p.phase, p])).values()];
+                if (!f1 || pts.length < 3) return false;
+                const xs = pts.map((p) => f1(p.phase)), ys = pts.map((p) => p[quantity]);
+                const n = xs.length, mx = xs.reduce((u, v) => u + v) / n, my = ys.reduce((u, v) => u + v) / n;
+                let sxy = 0, sxx = 0;
+                for (let i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; }
+                if (!(sxx > 0)) return false;
+                const bb = sxy / sxx, aa = my - bb * mx;
+                const tol = Math.max(...pts.map((p) => p.errorBoundC || 0), VALUE_TOLERANCE_K);
+                return bb > 0 && ys.every((y, i) => Math.abs(y - aa - bb * xs[i]) <= tol);
+            };
+            for (const { key, sign, x, kink, quantity } of goals) {
+                const better = betterOf(key, sign);
+                let best;
+                if (kink) {
+                    const g1D = (u) => fTop(u) - fBottom(u);
+                    const slope = (g1D(x + PHASE_RESOLUTION_S) - g1D(x - PHASE_RESOLUTION_S)) / (2 * PHASE_RESOLUTION_S);
+                    let x0 = x, p0 = await evaluate(x0);
+                    best = p0;
+                    let g0 = p0.peakTop - p0.peakBottom, s0 = slope;
+                    const tried = [p0];
+                    for (let it = 0; it < SECANT_ITERATIONS && Number.isFinite(g0) && s0 !== 0; it++) {
+                        const x1 = x0 - g0 / s0;
+                        if (Math.abs(x1 - x0) < PHASE_RESOLUTION_S || Math.abs(x1 - x) > h) break;
+                        const p1 = await evaluate(x1);
+                        tried.push(p1);
+                        best = better(p1, best);
+                        const g1 = p1.peakTop - p1.peakBottom;
+                        s0 = (g1 - g0) / (p1.phase - p0.phase || PHASE_RESOLUTION_S);
+                        x0 = p1.phase; p0 = p1; g0 = g1;
                     }
-                    return bestX;
-                };
-                // 2. В 2D: по одному расчёту в найденных фазах. Каждый даёт все величины сразу (пик верха,
-                // пик низа, холодная точка) — по этим точкам проверяется, повторяет ли 2D форму 1D-кривой
-                // (2D ≈ a + b·1D, отклонение не больше погрешности расчёта). Повторяет — фаза из 1D верна, и
-                // расчёт в ней и есть экстремум; нет — проверяются соседние фазы ±GUARD_S и шаги в сторону
-                // лучшей. Минимум горячей поверхности на изломе (горячей становится другая сторона): пик
-                // другой стороны 1D повторяет хуже, и излом в 2D сдвинут — он ищется методом секущих
-                const goals = GOALS.map(({ key, sign }) => {
-                    const x = argExt(curve[key], sign);
-                    const kink = key === "peakSurface" && sign < 0 && fBottom
-                        && Math.sign(fTop(x - PHASE_RESOLUTION_S) - fBottom(x - PHASE_RESOLUTION_S)) !== Math.sign(fTop(x + PHASE_RESOLUTION_S) - fBottom(x + PHASE_RESOLUTION_S));
-                    // величина, по которой проверяется форма: холодная точка или пик горячей стороны в этой фазе
-                    const quantity = key === "coldPoint" ? "coldPoint" : (!fBottom || fTop(x) >= fBottom(x) ? "peakTop" : "peakBottom");
-                    return { key, sign, x, kink, quantity };
-                });
-                const first = [];
-                for (const g of goals) first.push(await evaluate(g.x));
-                const curves1D = { coldPoint: fCold, peakTop: fTop, peakBottom: fBottom };
-                const shapeOk = (quantity) => {
-                    const f1 = curves1D[quantity];
-                    const pts = [...new Map(first.filter((p) => p.ok && Number.isFinite(p[quantity])).map((p) => [p.phase, p])).values()];
-                    if (!f1 || pts.length < 3) return false;
-                    const xs = pts.map((p) => f1(p.phase)), ys = pts.map((p) => p[quantity]);
-                    const n = xs.length, mx = xs.reduce((u, v) => u + v) / n, my = ys.reduce((u, v) => u + v) / n;
-                    let sxy = 0, sxx = 0;
-                    for (let i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; }
-                    if (!(sxx > 0)) return false;
-                    const bb = sxy / sxx, aa = my - bb * mx;
-                    const tol = Math.max(...pts.map((p) => p.errorBoundC || 0), VALUE_TOLERANCE_K);
-                    return bb > 0 && ys.every((y, i) => Math.abs(y - aa - bb * xs[i]) <= tol);
-                };
-                for (const { key, sign, x, kink, quantity } of goals) {
-                    const better = betterOf(key, sign);
-                    let best;
-                    if (kink) {
-                        const g1D = (u) => fTop(u) - fBottom(u);
-                        const slope = (g1D(x + PHASE_RESOLUTION_S) - g1D(x - PHASE_RESOLUTION_S)) / (2 * PHASE_RESOLUTION_S);
-                        let x0 = x, p0 = await evaluate(x0);
-                        best = p0;
-                        let g0 = p0.peakTop - p0.peakBottom, s0 = slope;
-                        const tried = [p0];
-                        for (let it = 0; it < SECANT_ITERATIONS && Number.isFinite(g0) && s0 !== 0; it++) {
-                            const x1 = x0 - g0 / s0;
-                            if (Math.abs(x1 - x0) < PHASE_RESOLUTION_S || Math.abs(x1 - x) > h) break;
-                            const p1 = await evaluate(x1);
-                            tried.push(p1);
-                            best = better(p1, best);
-                            const g1 = p1.peakTop - p1.peakBottom;
-                            s0 = (g1 - g0) / (p1.phase - p0.phase || PHASE_RESOLUTION_S);
-                            x0 = p1.phase; p0 = p1; g0 = g1;
-                        }
-                        // излом зажат между соседними фазами (разность верха и низа меняет знак) — найден с точностью
-                        // до разрешения; иначе — соседние фазы лучшей
-                        const gOf = (p) => p.peakTop - p.peakBottom;
-                        const bracketed = tried.some((p) => tried.some((q) => Math.abs(p.phase - q.phase) <= PHASE_RESOLUTION_S && gOf(p) * gOf(q) <= 0 && p !== q));
-                        if (!bracketed) {
-                            best = [await evaluate(best.phase - PHASE_RESOLUTION_S), await evaluate(best.phase + PHASE_RESOLUTION_S)].reduce((q, p) => better(p, q), best);
-                        }
-                    } else {
-                        const c = await evaluate(x);
-                        best = first.reduce((q, p) => better(p, q), c);
-                        if (!shapeOk(quantity)) {
-                            const l = await evaluate(x - GUARD_S), r = await evaluate(x + GUARD_S);
-                            best = better(better(l, r), best);
-                            // сосед заметно лучше — экстремум в 2D дальше: шаги в его сторону, пока есть выигрыш
-                            const gain = (p, q) => sign * (p[key] - q[key]);
-                            if (best !== c && gain(best, c) > VALUE_TOLERANCE_K) {
-                                const dir = best === l ? -1 : 1;
-                                for (let k = 2; k * GUARD_S <= h; k++) {
-                                    const next = await evaluate(x + dir * k * GUARD_S);
-                                    if (!(gain(next, best) > VALUE_TOLERANCE_K)) { best = better(next, best); break; }
-                                    best = next;
-                                }
+                    // излом зажат между соседними фазами (разность верха и низа меняет знак) — найден с точностью
+                    // до разрешения; иначе — соседние фазы лучшей
+                    const gOf = (p) => p.peakTop - p.peakBottom;
+                    const bracketed = tried.some((p) => tried.some((q) => Math.abs(p.phase - q.phase) <= PHASE_RESOLUTION_S && gOf(p) * gOf(q) <= 0 && p !== q));
+                    if (!bracketed) {
+                        best = [await evaluate(best.phase - PHASE_RESOLUTION_S), await evaluate(best.phase + PHASE_RESOLUTION_S)].reduce((q, p) => better(p, q), best);
+                    }
+                } else {
+                    const c = await evaluate(x);
+                    best = first.reduce((q, p) => better(p, q), c);
+                    if (!shapeOk(quantity)) {
+                        const l = await evaluate(x - GUARD_S), r = await evaluate(x + GUARD_S);
+                        best = better(better(l, r), best);
+                        // сосед заметно лучше — экстремум в 2D дальше: шаги в его сторону, пока есть выигрыш
+                        const gain = (p, q) => sign * (p[key] - q[key]);
+                        if (best !== c && gain(best, c) > VALUE_TOLERANCE_K) {
+                            const dir = best === l ? -1 : 1;
+                            for (let k = 2; k * GUARD_S <= h; k++) {
+                                const next = await evaluate(x + dir * k * GUARD_S);
+                                if (!(gain(next, best) > VALUE_TOLERANCE_K)) { best = better(next, best); break; }
+                                best = next;
                             }
                         }
                     }
-                    found[`${key}:${sign > 0 ? "max" : "min"}`] = best;
                 }
+                found[`${key}:${sign > 0 ? "max" : "min"}`] = best;
             }
         }
         if (!Object.keys(found).length) {

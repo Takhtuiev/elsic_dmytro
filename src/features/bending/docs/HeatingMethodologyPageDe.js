@@ -200,8 +200,12 @@ const sections = [
                     Nachbarphasen geprüft und in Richtung der besseren weitergesucht. Der Knick der
                     heißen Oberfläche ist in 2D stärker verschoben (die Plattenränder wirken auf Ober- und Unterseite
                     unterschiedlich) und wird mit dem Sekantenverfahren über die Temperaturdifferenz von Ober- und
-                    Unterseite verfeinert. Prüfung an 48 Phasen: gleiches Ergebnis wie die direkte Suche mit dem
-                    Goldenen Schnitt bei 4–11 vollen Rechnungen statt 24–49. Ergebnis ist der Bereich der Höchsttemperatur der heißen
+                    Unterseite verfeinert. Haben die Regler des oberen und des unteren Heizkörpers verschiedene
+                    Perioden, ist ihr gemeinsamer Zyklus sehr lang. Dann wird jeder Heizkörper einzeln über seine
+                    eigene Periode gerechnet, die Abweichungen werden addiert, und die besten Phasen werden mit einer
+                    genauen Rechnung über die Dicke mit den Schwankungen beider Heizkörper geprüft ({OWN}). Prüfung
+                    durch vollständiges Durchrechnen der Phasen in 2D: Abweichung höchstens 0,04 K bei 4–12 vollen
+                    Rechnungen. Ergebnis ist der Bereich der Höchsttemperatur der heißen
                     Oberfläche während
                     der gesamten Heizung (nicht nur an ihrem Ende: bei schwankenden Heizkörpern kann die Oberfläche
                     die verbotene Zone durchlaufen und bis zum Ende wieder abkühlen) sowie der Bereich der Temperatur
@@ -421,10 +425,18 @@ const sections = [
                     derselben Schrittmatrix transportiert: Er sammelt sich an und gleicht sich durch Wärmeleitung aus wie
                     die Temperatur selbst.
                 </P>
+                <P>
+                    Der Fehler wird mit Vorzeichen bestimmt und deshalb aus dem Ergebnis herausgerechnet: Zur Temperatur
+                    wird <M>{String.raw`e=e_x+e_y+e_t`}</M> addiert, Heizzeit und Biegezonengrenze werden entsprechend
+                    verschoben ({OWN}). Übrig bleibt nur die Ungenauigkeit der Abschätzung von <M>e</M> selbst. Im
+                    Vergleich mit einer unabhängigen Rechnung nach einem anderen Verfahren (54 Rechnungen für zwei
+                    Linien, Platten 2–10 mm) beträgt sie höchstens das 0,6-Fache der Summe der Beträge der Anteile; die
+                    einzige Überschreitung liegt bei 0,003 s.
+                </P>
                 <Formula
                     title="Obere Fehlerschranke"
-                    tex={String.raw`e_{max}=|e_x|+|e_y|+|e_t|+e_{Pic}`}
-                    source={<>Summierung der Anteile — {OWN}.</>}
+                    tex={String.raw`e_{max}=0{,}6\,(|e_x|+|e_y|+|e_t|)+e_{Pic}`}
+                    source={<>Summierung der Anteile und Faktor 0,6 — {OWN}.</>}
                 >
                     Die Schranke wird an den Punkten gebildet, an denen das Modell Ergebnisse liefert: auf der Achse und
                     an der Biegezonengrenze, am Ende der Erwärmung und im Moment des Biegens; angezeigt wird die größte.{" "}
