@@ -39,7 +39,7 @@ import { fetchPart, fetchParts, loadCatalog, useCatalog } from "./data/catalog";
 import PartBar from "./editor/PartBar";
 import { validateProfile } from "./geometry/profileValidation";
 import { BayesianLogDialog } from "./optimizer/BayesianLogDialog";
-import { ACCURACY_MODES } from "./simulation/heating2DModel";
+import { ACCURACY_MODES, FORMING_CENTER_TARGET } from "./simulation/heating2DModel";
 
 const EDITOR_WIDTH = "23rem";
 const THICKNESS_PRESETS = [2, 3, 4, 5, 6, 8, 10];
@@ -240,7 +240,9 @@ const describeSimulation = (simulation) => {
         ? `Heat ${target.value} s`
         : target?.type === "surfaceTemperature"
             ? `Surface ${target?.value} °C`
-            : `Min ${target?.value} °C`;
+            : target?.type === FORMING_CENTER_TARGET
+                ? "Forming centre at bending"
+                : `Min ${target?.value} °C`;
     const mode = typeof simulation?.accuracyMode === "string"
         ? simulation.accuracyMode.charAt(0).toUpperCase() + simulation.accuracyMode.slice(1)
         : "Custom";

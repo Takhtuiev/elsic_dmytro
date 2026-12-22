@@ -1,11 +1,13 @@
 // Окно настроек расчёта нагрева: цель, точность, условия, отображение
 import React, { useCallback, useEffect, useState } from "react";
 import { Box, FormControlLabel, Switch, Typography } from "@mui/material";
-import { ACCURACY_MODES, ACCURACY_TOLERANCES } from "../simulation/heating2DModel";
+import { ACCURACY_MODES, ACCURACY_TOLERANCES, FORMING_CENTER_TARGET } from "../simulation/heating2DModel";
 import { NumberRow, SegmentedRow, SettingsSection, ToggleRow } from "./settingsKit";
 
 const TARGET_TYPES = [
     { value: "minTemperature", label: "Min. temperature", unit: "°C", hint: "coldest point of the section" },
+    // значение не вводится — диапазон формования берётся из материала
+    { value: FORMING_CENTER_TARGET, label: "Forming centre", note: "At bending, after the pause, the middle between the coldest and the hottest layer lies in the middle of the material's forming range: equal margin to both limits." },
     { value: "surfaceTemperature", label: "Surface", unit: "°C", hint: "hotter surface" },
     { value: "time", label: "Time", unit: "s", hint: "fixed heating time" }
 ];
@@ -101,13 +103,17 @@ export default function SimulationContent({ value = {}, onChange }) {
                         options={TARGET_TYPES.map((t) => ({ value: t.value, label: t.label }))}
                         onChange={(v) => update((prev) => ({ target: { ...prev.target, type: v } }))}
                     />
-                    <NumberRow
-                        label="Target value"
-                        hint={targetType.hint}
-                        value={target?.value}
-                        onChange={(v) => update((prev) => ({ target: { ...prev.target, value: v } }))}
-                        unit={targetType.unit}
-                    />
+                    {targetType.note ? (
+                        <Typography sx={{ fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.4, py: 0.5 }}>{targetType.note}</Typography>
+                    ) : (
+                        <NumberRow
+                            label="Target value"
+                            hint={targetType.hint}
+                            value={target?.value}
+                            onChange={(v) => update((prev) => ({ target: { ...prev.target, value: v } }))}
+                            unit={targetType.unit}
+                        />
+                    )}
                 </SettingsSection>
 
                 <SettingsSection title="Solver">

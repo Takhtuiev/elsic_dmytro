@@ -130,6 +130,11 @@ const DT_FAILURE_SHRINK = 0.5;
 // BDF2 с переменным шагом нуль-устойчив при отношении соседних шагов ω < 1 + √2; при большем — шаг Эйлера
 const BDF2_MAX_STEP_RATIO = 1 + Math.SQRT2;
 
+// Цель нагрева «середина зоны формования»: в момент гибки (после паузы) середина между самой холодной и
+// самой горячей точкой по толщине — в середине диапазона формования материала. Запас до обеих границ
+// тогда одинаковый и наибольший возможный. Время нагрева подбирается (simulateFormingCenter)
+export const FORMING_CENTER_TARGET = "formingCenter";
+
 // Базовые математические утилиты
 const clamp = (v, min, max) => (v < min ? min : (v > max ? max : v));
 const toKelvin = c => c + 273.15;
@@ -204,8 +209,12 @@ function validateSimulationParams({ thicknessMm, material, machine, simulation }
         if (simulation.oneDimensional !== undefined && typeof simulation.oneDimensional !== "boolean") errors.push("oneDimensional must be true or false.");
         if (!Number.isFinite(simulation.temperatures?.initialC) || !Number.isFinite(simulation.temperatures?.ambientC)) errors.push("temperatures.initialC and temperatures.ambientC are required.");
         if (!validPositive(simulation.maxTimeSeconds)) errors.push("maxTimeSeconds must be a positive number.");
-        if (!simulation.target || !["time", "minTemperature", "surfaceTemperature"].includes(simulation.target.type) || !Number.isFinite(simulation.target.value)) {
-            errors.push("target must be { type: 'time' | 'minTemperature' | 'surfaceTemperature', value }.");
+        if (simulation.target?.type === FORMING_CENTER_TARGET) {
+            // цель — из материала, значение не задаётся
+            const lo = material?.minFormingTemp, hi = material?.maxFormingTemp;
+            if (!(Number.isFinite(lo) && Number.isFinite(hi) && lo < hi)) errors.push("The material needs min. and max. forming temperatures for this heating target.");
+        } else if (!simulation.target || !["time", "minTemperature", "surfaceTemperature"].includes(simulation.target.type) || !Number.isFinite(simulation.target.value)) {
+            errors.push("target must be { type: 'time' | 'minTemperature' | 'surfaceTemperature', value } or { type: 'formingCenter' }.");
         }
     }
 
@@ -1850,13 +1859,128 @@ function planCacheKey(params) {
     return hasFunction ? null : key;
 }
 
+// Самая холодная и самая горячая точка по толщине на оси в момент гибки (без паузы — в конце нагрева), °C.
+// Минимум — непрерывного профиля; максимум — на поверхности или внутри (после паузы поверхности остывают)
+function bendingExtremesC(result) {
+    const P = result?.temperatureProfile;
+    if (!P) return null;
+    const { xCoordinatesMm: x, Nx, T } = P.pause;
+    const column = Float64Array.from({ length: Nx }, (_, i) => T[i * P.Ny]);
+    return { min: minAcrossThicknessK(column, x, Nx, 1), max: -minAcrossThicknessK(column.map((v) => -v), x, Nx, 1) };
+}
+
+// Расчёт с целью FORMING_CENTER_TARGET: корень f(t) = (T_min + T_max)/2 − T_центр по времени нагрева t.
+// Сначала — по толщине (1D, в десятки раз дешевле): вилка и метод секущих; затем полные расчёты от
+// найденного времени с наклоном 1D, пока остаток не станет неразличим
+const FORMING_CENTER_MAX_RUNS = 12;
+function simulateFormingCenter(args) {
+    const { material, simulation, onProgress } = args;
+    const start = performance.now();
+    const centerC = (material.minFormingTemp + material.maxFormingTemp) / 2;
+    const maxTime = simulation.maxTimeSeconds;
+    let cpuUnits = 0;
+    const runAt = (t, oneDimensional, extra = {}) => {
+        const r = simulate2DHeating({ ...args, storeHistory: false, onProgress: undefined, ...extra, simulation: { ...simulation, oneDimensional, target: { type: "time", value: t } } });
+        cpuUnits += r?.technicalMetrics?.cpuWorkloadUnits || 0;
+        const e = bendingExtremesC(r);
+        return { t, r, f: e ? (e.min + e.max) / 2 - centerC : NaN, e };
+    };
+    // Остаток, который неразличим: у полного расчёта — десятая доля его погрешности; у 1D — 0,1 K (сам 1D
+    // отличается от 2D сильнее, точнее его доводить незачем). Для расчёта только по толщине — как у полного
+    const residualTolK = (r) => Math.max(ERROR_RESOLUTION_K, 0.1 * (r?.technicalMetrics?.accuracy?.errorBoundC || 0));
+    const tol1DK = (r) => (simulation.oneDimensional === true ? residualTolK(r) : 0.1);
+    const holder1D = { plan: null };
+    const at1D = (t) => runAt(t, true, { planHolder: holder1D });
+    let lo = null, hi = null;
+    // первое приближение — время, за которое холодная точка доходит до центра зоны
+    const guess = simulate2DHeating({ ...args, storeHistory: false, onProgress: undefined, simulation: { ...simulation, oneDimensional: true, target: { type: "minTemperature", value: centerC } } });
+    cpuUnits += guess?.technicalMetrics?.cpuWorkloadUnits || 0;
+    let t = guess?.temperatureProfile && guess.reachedTarget ? guess.heatingTimeSeconds : maxTime / 2;
+    let p = at1D(t);
+    for (let k = 0; k < FORMING_CENTER_MAX_RUNS && Number.isFinite(p.f) && Math.abs(p.f) > tol1DK(p.r); k++) {
+        // f(lo) < 0 ≤ f(hi): секущая, не выходя из вилки
+        if (p.f < 0) lo = p; else hi = p;
+        if (lo && lo.t >= maxTime) break;
+        if (lo && hi) {
+            const s = lo.t + (hi.t - lo.t) * (-lo.f) / (hi.f - lo.f);
+            // у самого края вилки секущая сходится медленно — деление пополам
+            const edge = 0.02 * (hi.t - lo.t);
+            t = k > 3 && (s - lo.t < edge || hi.t - s < edge) ? 0.5 * (lo.t + hi.t) : s;
+        } else t = lo ? Math.min(maxTime, lo.t * 1.2) : hi.t / 1.2;
+        p = at1D(t);
+    }
+    if (!Number.isFinite(p.f)) return p.r;
+    const notReached = () => makeError(`Target not reached within maxTimeSeconds = ${maxTime} s: the middle of the forming range (${centerC} °C) after the pause. Increase maxTimeSeconds or heating power.`);
+    if (p.f < -tol1DK(p.r) && p.t >= maxTime) return notReached();
+    // скорость роста середины с временем нагрева, К/с
+    const other = [lo, hi].filter((q) => q && q.t !== p.t).sort((a, b) => Math.abs(a.t - p.t) - Math.abs(b.t - p.t))[0] || at1D(p.t * 1.02);
+    let rate = (p.f - other.f) / (p.t - other.t);
+    let final = p;
+    if (simulation.oneDimensional === true) {
+        final = runAt(p.t, true, { storeHistory: args.storeHistory, onProgress, planHolder: holder1D });
+    } else {
+        // прогресс: первый расчёт — с подбором сеток, поэтому дольше
+        const spans = [[0, 60], [60, 85], [85, 95]];
+        const holder = { plan: null };
+        let prev = null, aborted = false, shown = 0;
+        t = p.t;
+        for (let k = 0; k < FORMING_CENTER_MAX_RUNS; k++) {
+            const [a, b] = spans[Math.min(k, spans.length - 1)];
+            final = runAt(t, false, {
+                storeHistory: args.storeHistory, planHolder: holder,
+                onProgress: onProgress && ((percent, info) => {
+                    shown = Math.max(shown, Math.round(a + (b - a) * percent / 100));
+                    const stop = onProgress(shown, info && { ...info, calculationTimeMs: performance.now() - start });
+                    if (stop === true) aborted = true;
+                    return stop;
+                })
+            });
+            if (aborted || !Number.isFinite(final.f)) break;
+            if (Math.abs(final.f) <= residualTolK(final.r)) break;
+            if (final.f < 0 && final.t >= maxTime) return notReached();
+            if (prev && prev.t !== final.t) {
+                const r = (final.f - prev.f) / (final.t - prev.t);
+                if (r > 0) rate = r;
+            }
+            if (!(rate > 0)) break;
+            prev = final;
+            t = Math.min(maxTime, Math.max(0.1 * final.t, final.t - final.f / rate));
+        }
+        if (onProgress && !aborted) onProgress(100, { calculationTimeMs: performance.now() - start, cpuWorkloadUnits: cpuUnits, accuracy: final.r?.technicalMetrics?.accuracy, iterations: final.r?.technicalMetrics?.iterations });
+    }
+    const { r, e } = final;
+    if (!r?.temperatureProfile) return r;
+    const warnings = [...(r.warnings || [])];
+    const perK = rate > 0 ? 1 / rate : null;
+    if (perK > HEATING_TIME_SENSITIVITY_WARNING_S_PER_K) {
+        warnings.push(`Near equilibrium with the heaters: 1 K of temperature shifts the heating time by ${Math.round(perK)} s.`);
+    }
+    const margin = material.maxFormingTemp - e.max;
+    if (margin < 0) {
+        warnings.push(`The spread through the thickness at bending (${e.min.toFixed(1)}…${e.max.toFixed(1)} °C) does not fit into the forming range ${material.minFormingTemp}–${material.maxFormingTemp} °C: use cooler heaters with longer heating, or a longer pause.`);
+    }
+    return {
+        ...r,
+        warnings,
+        formingCenter: { centerC, minC: e.min, maxC: e.max },
+        technicalMetrics: {
+            ...r.technicalMetrics,
+            calculationTimeMs: performance.now() - start,
+            cpuWorkloadUnits: cpuUnits,
+            accuracy: { ...r.technicalMetrics.accuracy, heatingRateKps: rate, heatingTimePerKelvinS: perK }
+        }
+    };
+}
+
 export function simulate2DHeating(args) {
-    const { thicknessMm, material, machine, simulation, storeHistory = false, onProgress, gridCoordinatesX = null, gridCoordinatesXPause = null, gridZoneIntervalsY = null, usePlanCache = true } = args;
+    // planHolder — { plan }: план сеток, общий для серии расчётов с близким временем нагрева
+    const { thicknessMm, material, machine, simulation, storeHistory = false, onProgress, gridCoordinatesX = null, gridCoordinatesXPause = null, gridZoneIntervalsY = null, usePlanCache = true, planHolder = null } = args;
     const calculationStart = performance.now();
 
     // --- 7.1. Валидация входных данных ---
     const validation = validateSimulationParams({ thicknessMm, material, machine, simulation });
     if (!validation.isValid) return makeError(validation.errors.join(" "));
+    if (simulation.target.type === FORMING_CENTER_TARGET) return simulateFormingCenter(args);
 
     const mach = normalizeMachine(machine);
     if (!mach) return makeError("Invalid machine.");
@@ -1897,7 +2021,7 @@ export function simulate2DHeating(args) {
     // по времени на уровне полученной цели. Это только масштаб пробных расчётов; сам план — по 2D
     // Допуск по времени — больший из абсолютного и доли времени нагрева (время — по тому же 1D-расчёту)
     const cacheKey = planned ? planCacheKey({ thicknessMm, material, machine, simulation }) : null;
-    const cachedPlan = cacheKey && usePlanCache ? planCache.get(cacheKey) : null;
+    const cachedPlan = cacheKey && usePlanCache ? planCache.get(cacheKey) || planHolder?.plan : null;
     const timeScale = cachedPlan ? cachedPlan.timeScale : planned && cfgGiven.heatingTimeToleranceS > 0 ? (() => {
         let tolK = Number.MAX_VALUE, out = null;
         for (let pass = 0; pass < 2; pass++) {
@@ -1922,6 +2046,7 @@ export function simulate2DHeating(args) {
     if (cacheKey) {
         planCache.delete(cacheKey);
         planCache.set(cacheKey, cachedPlan || { timeScale, budget });
+        if (planHolder) planHolder.plan = planCache.get(cacheKey);
         if (planCache.size > PLAN_CACHE_LIMIT) planCache.delete(planCache.keys().next().value);
     }
     const partsMode = budget ? { gridErrorXK: budget.gridErrorXK, gridErrorYK: budget.gridErrorYK, timeToleranceK: budget.timeToleranceK } : null;
@@ -3892,6 +4017,7 @@ export function simulate2DHeating(args) {
         // план из кэша подобран при другой фазе регулятора и здесь не выдержал допуск — подбор заново
         if (cachedPlan && warnings.length > warningsBefore) {
             planCache.delete(cacheKey);
+            if (planHolder) planHolder.plan = null;
             return simulate2DHeating({ ...args, usePlanCache: false });
         }
     } else if (autoX && overTarget(accuracyMetrics.spatialGridErrorXC, cfg.gridErrorXK)) {
