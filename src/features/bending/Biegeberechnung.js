@@ -146,9 +146,9 @@ const UnitText = ({ children }) => (
 );
 
 // Строка настройки: подпись слева, элемент справа (подписи одной ширины — элементы стоят столбцом)
-const SetupRow = ({ label, children }) => (
+const SetupRow = ({ label, hint, children }) => (
     <Box sx={{ display: "grid", gridTemplateColumns: "5.25rem minmax(0, 1fr)", alignItems: "center", columnGap: 1, minHeight: 34 }}>
-        <Typography noWrap sx={{ fontSize: "0.8rem", color: "text.secondary" }}>{label}</Typography>
+        <Typography noWrap title={hint} sx={{ fontSize: "0.8rem", color: "text.secondary" }}>{label}</Typography>
         <Box sx={{ minWidth: 0 }}>{children}</Box>
     </Box>
 );
@@ -185,9 +185,9 @@ const PickerButton = ({ value, detail, onClick, icon }) => (
     </ButtonBase>
 );
 
-// Числовое поле размера: цифры справа моноширинным, единица серым;
+// Числовое поле размера во всю ширину колонки: цифры справа моноширинным, единица серым;
 // presets — стрелка с меню частых значений
-const SizeField = ({ value, onChange, error, step, ariaLabel, presets, width = "7.5rem" }) => {
+const SizeField = ({ value, onChange, error, step, ariaLabel, presets }) => {
     const [menuAnchor, setMenuAnchor] = useState(null);
     const current = Number(value);
     return (
@@ -198,24 +198,24 @@ const SizeField = ({ value, onChange, error, step, ariaLabel, presets, width = "
                 value={value}
                 error={error}
                 onChange={(e) => onChange(e.target.value)}
-                sx={{ ...hideSpinnersSx, width, flexShrink: 0 }}
+                fullWidth
+                sx={hideSpinnersSx}
                 slotProps={{
                     htmlInput: { step, min: 0, inputMode: "decimal", "aria-label": ariaLabel, style: { ...NUMERIC_SX, padding: "6px 8px", textAlign: "right" } },
                     input: {
-                        sx: presets ? { pr: 0.25 } : undefined,
+                        sx: { pr: 0.25 },
                         endAdornment: (
                             <InputAdornment position="end" sx={{ ml: 0.5 }}>
                                 <UnitText>mm</UnitText>
-                                {presets && (
-                                    <IconButton
-                                        size="small"
-                                        aria-label={`${ariaLabel} presets`}
-                                        onClick={(e) => setMenuAnchor(e.currentTarget)}
-                                        sx={{ p: 0.1, ml: 0.25, color: "text.secondary", [TOUCH]: { p: 0.75, ml: 0 } }}
-                                    >
-                                        <KeyboardArrowDownIcon fontSize="small" />
-                                    </IconButton>
-                                )}
+                                {/* без меню стрелка невидима, но держит место: числа и единицы полей стоят столбцом */}
+                                <IconButton
+                                    size="small"
+                                    aria-label={presets ? `${ariaLabel} presets` : undefined}
+                                    onClick={(e) => setMenuAnchor(e.currentTarget)}
+                                    sx={{ p: 0.1, ml: 0.25, color: "text.secondary", visibility: presets ? "visible" : "hidden", [TOUCH]: { p: 0.75, ml: 0 } }}
+                                >
+                                    <KeyboardArrowDownIcon fontSize="small" />
+                                </IconButton>
                             </InputAdornment>
                         )
                     }
@@ -747,32 +747,25 @@ function BendingWorkspace({ initialState }) {
                             onClick={openMaterialDialog}
                         />
                     </SetupRow>
-                    {/* Толщина и ширина — одной строкой, если влезают; иначе ширина переносится вниз */}
-                    <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 1.5, rowGap: 0.75 }}>
-                        <Box sx={{ display: "grid", gridTemplateColumns: "5.25rem auto", alignItems: "center", columnGap: 1, minHeight: 34 }}>
-                            <Typography noWrap sx={{ fontSize: "0.8rem", color: "text.secondary" }}>Thickness</Typography>
-                            <SizeField
-                                value={thickness}
-                                step="0.1"
-                                ariaLabel="Thickness"
-                                presets={THICKNESS_PRESETS}
-                                width="6rem"
-                                error={!(thicknessNumber > 0)}
-                                onChange={(value) => updateGeometry({ thickness: toNumberOrEmpty(value) })}
-                            />
-                        </Box>
-                        <Box sx={{ display: "flex", alignItems: "center", gap: 1, minHeight: 34 }}>
-                            <Typography noWrap title="Part width along the bend line" sx={{ fontSize: "0.8rem", color: "text.secondary" }}>Width</Typography>
-                            <SizeField
-                                value={width}
-                                step="1"
-                                ariaLabel="Part width"
-                                width="6rem"
-                                error={!(widthNumber > 0)}
-                                onChange={(value) => updateGeometry({ width: toNumberOrEmpty(value) })}
-                            />
-                        </Box>
-                    </Box>
+                    <SetupRow label="Thickness">
+                        <SizeField
+                            value={thickness}
+                            step="0.1"
+                            ariaLabel="Thickness"
+                            presets={THICKNESS_PRESETS}
+                            error={!(thicknessNumber > 0)}
+                            onChange={(value) => updateGeometry({ thickness: toNumberOrEmpty(value) })}
+                        />
+                    </SetupRow>
+                    <SetupRow label="Width" hint="Part width along the bend line">
+                        <SizeField
+                            value={width}
+                            step="1"
+                            ariaLabel="Part width"
+                            error={!(widthNumber > 0)}
+                            onChange={(value) => updateGeometry({ width: toNumberOrEmpty(value) })}
+                        />
+                    </SetupRow>
                     <SetupRow label="Simulation">
                         <PickerButton {...describeSimulation(simulation)} onClick={openSimulationDialog} icon={<TuneIcon fontSize="small" />} />
                     </SetupRow>
