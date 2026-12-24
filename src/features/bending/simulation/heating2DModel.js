@@ -884,35 +884,54 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTa
         const d = pt.X * best.sx * stepUp(best.N, 2) + pt.XH * best.sxh * stepUp(best.Nh, 2) + (Y ? pt.Y * best.sy * stepUp(best.n, Y.p) : 0);
         resolutionK = Math.max(resolutionK, d);
     }
-    return {
+    // Сетки по толщине — прямо по плану: число узлов паузы N и нагрева Nh выбраны по ошибкам в
+    // выходных точках (грубый 2D), расстановка — та же, что у пробных расчётов (по кривизне
+    // 1D-профиля): прогноз ошибки ∝ 1/N² верен для сеток той же расстановки. Отдельный 1D-подбор
+    // под максимум ошибки разошёлся бы с планом
+    const xGridFor = (N, Nh) => {
+        const pause = curvatureCoordinatesX(xs.profile, N);
+        const split = stepsP0 > 0 && Nh < N;
+        return {
+            coords: split ? curvatureCoordinatesX(xs.profile, Nh) : pause,
+            pauseCoords: split ? pause : null,
+            errorK: endX,
+            cpuUnits: 0,
+            heatingTimeSeconds: xs.heatingTimeSeconds,
+            heatingSteps: xs.heatingSteps,
+            totalSteps: xs.totalSteps
+        };
+    };
+    // Тот же план со всеми частями ошибки, уменьшенными в ratio раз: узлы — по порядку сходимости
+    // (по толщине 2, по ширине — найденный), допуск по времени — пропорционально
+    const refined = (plan, { N, Nh, n }, ratio) => {
+        const choice = {
+            N: Math.min(MAX_NODES_X - 1, Math.ceil(N * Math.sqrt(ratio))),
+            Nh: Math.min(MAX_NODES_X - 1, Math.ceil(Nh * Math.sqrt(ratio))),
+            n: Y ? Math.min(MAX_NODES_Y - 1 - Y.outer, Math.ceil(n * Math.pow(ratio, 1 / Y.p))) : n
+        };
+        const next = {
+            ...plan,
+            gridErrorXK: plan.gridErrorXK / ratio, gridErrorYK: plan.gridErrorYK / ratio, timeToleranceK: plan.timeToleranceK / ratio,
+            zoneIntervalsY: Y ? choice.n : null,
+            xGrid: xGridFor(choice.N, choice.Nh)
+        };
+        next.refine = (r) => refined(next, choice, r);
+        return next;
+    };
+    const plan = {
         axisTargetK: errorTargetK,
         resolutionK,
         gridErrorXK: endX > 0 ? endX : maxPart("X", best.sx),
         gridErrorYK: Y ? maxPart("Y", best.sy) : maxPart("X", best.sx),
         timeToleranceK: best.tol,
         zoneIntervalsY: Y ? best.n : null,
-        // Сетки по толщине — прямо по плану: число узлов паузы N и нагрева Nh выбраны по ошибкам в
-        // выходных точках (грубый 2D), расстановка — та же, что у пробных расчётов (по кривизне
-        // 1D-профиля): прогноз ошибки ∝ 1/N² верен для сеток той же расстановки. Отдельный 1D-подбор
-        // под максимум ошибки разошёлся бы с планом
-        xGrid: (() => {
-            const P = xs.profile;
-            const pause = curvatureCoordinatesX(P, best.N);
-            const split = stepsP0 > 0 && best.Nh < best.N;
-            return {
-                coords: split ? curvatureCoordinatesX(P, best.Nh) : pause,
-                pauseCoords: split ? pause : null,
-                errorK: endX,
-                cpuUnits: 0,
-                heatingTimeSeconds: xs.heatingTimeSeconds,
-                heatingSteps: xs.heatingSteps,
-                totalSteps: xs.totalSteps
-            };
-        })(),
+        xGrid: xGridFor(best.N, best.Nh),
         // расчёт подбора по ширине при выбранном числе интервалов — для прогноза нагрузки (прогресс)
         yRun: Y && ys ? ys.runs.get(best.n) || null : null,
         cpuUnits
     };
+    plan.refine = (ratio) => refined(plan, best, ratio);
+    return plan;
 }
 
 // Прогноз нагрузки основного расчёта по грубому расчёту подбора по ширине (для прогресса): та же
@@ -1853,6 +1872,9 @@ function isTargetReached2D(T, Nx, strideX, target, targetK, outCurrentValue, xCo
 // меняются мало; если с планом из кэша ошибка выходит за допуск, план подбирается заново
 const PLAN_CACHE_LIMIT = 100;
 const planCache = new Map();
+// Полный расчёт вышел за допуск — сетки и шаг плана уплотняются по измеренной ошибке и расчёт повторяется
+// (без нового подбора). Обычно хватает одного раза
+const MAX_PLAN_REFINEMENTS = 3;
 const PHASE_KEYS = new Set(["pidPhaseOffsetSeconds", "phaseSeconds"]);
 function planCacheKey(params) {
     let hasFunction = false;
@@ -1905,7 +1927,8 @@ function simulateFormingCenter(args) {
     const residualTolK = (r) => Math.max(ERROR_RESOLUTION_K, 0.1 * (r?.technicalMetrics?.accuracy?.errorBoundC || 0));
     const tol1DK = (r) => (simulation.oneDimensional === true ? residualTolK(r) : 0.1);
     const holder1D = { plan: null };
-    const at1D = (t) => runAt(t, true, { planHolder: holder1D });
+    // точность 1D важна, только если это и есть итоговый расчёт
+    const at1D = (t) => runAt(t, true, { planHolder: holder1D, deferRefinement: true });
     let lo = null, hi = null;
     // первое приближение — время, за которое холодная точка доходит до цели
     const guess = simulate2DHeating({ ...args, storeHistory: false, onProgress: undefined, simulation: { ...simulation, oneDimensional: true, target: { type: "minTemperature", value: centerC } } });
@@ -1937,12 +1960,12 @@ function simulateFormingCenter(args) {
         // прогресс: первый расчёт — с подбором сеток, поэтому дольше
         const spans = [[0, 60], [60, 85], [85, 95]];
         const holder = { plan: null };
-        let prev = null, aborted = false, shown = 0;
+        let prev = null, aborted = false, shown = 0, refinements = 0;
         t = p.t;
         for (let k = 0; k < FORMING_CENTER_MAX_RUNS; k++) {
             const [a, b] = spans[Math.min(k, spans.length - 1)];
             final = runAt(t, false, {
-                storeHistory: args.storeHistory, planHolder: holder,
+                storeHistory: args.storeHistory, planHolder: holder, deferRefinement: refinements < MAX_PLAN_REFINEMENTS,
                 onProgress: onProgress && ((percent, info) => {
                     shown = Math.max(shown, Math.round(a + (b - a) * percent / 100));
                     const stop = onProgress(shown, info && { ...info, calculationTimeMs: performance.now() - start });
@@ -1951,7 +1974,9 @@ function simulateFormingCenter(args) {
                 })
             });
             if (aborted || !Number.isFinite(final.f)) break;
-            if (Math.abs(final.f) <= residualTolK(final.r)) break;
+            const refine = final.r.planRefined === true;
+            if (refine) refinements++;
+            if (!refine && Math.abs(final.f) <= residualTolK(final.r)) break;
             if (final.f < 0 && final.t >= maxTime) return notReached();
             if (prev && prev.t !== final.t) {
                 const r = (final.f - prev.f) / (final.t - prev.t);
@@ -2000,7 +2025,9 @@ function simulateFormingCenter(args) {
 
 export function simulate2DHeating(args) {
     // planHolder — { plan }: план сеток, общий для серии расчётов с близким временем нагрева
-    const { thicknessMm, material, machine, simulation, storeHistory = false, onProgress, gridCoordinatesX = null, gridCoordinatesXPause = null, gridZoneIntervalsY = null, usePlanCache = true, planHolder = null } = args;
+    // deferRefinement — при выходе за допуск уплотнённый план только сохранить (в planHolder) и вернуть расчёт
+    // с planRefined: серия всё равно повторяет расчёт; plan, refinements — повтор с уплотнённым планом
+    const { thicknessMm, material, machine, simulation, storeHistory = false, onProgress, gridCoordinatesX = null, gridCoordinatesXPause = null, gridZoneIntervalsY = null, usePlanCache = true, planHolder = null, plan: givenPlan = null, deferRefinement = false, refinements = 0 } = args;
     const calculationStart = performance.now();
 
     // --- 7.1. Валидация входных данных ---
@@ -2047,7 +2074,7 @@ export function simulate2DHeating(args) {
     // по времени на уровне полученной цели. Это только масштаб пробных расчётов; сам план — по 2D
     // Допуск по времени — больший из абсолютного и доли времени нагрева (время — по тому же 1D-расчёту)
     const cacheKey = planned ? planCacheKey({ thicknessMm, material, machine, simulation }) : null;
-    const cachedPlan = cacheKey && usePlanCache ? planCache.get(cacheKey) || planHolder?.plan : null;
+    const cachedPlan = givenPlan || (cacheKey && usePlanCache ? planCache.get(cacheKey) || planHolder?.plan : null);
     const timeScale = cachedPlan ? cachedPlan.timeScale : planned && cfgGiven.heatingTimeToleranceS > 0 ? (() => {
         let tolK = Number.MAX_VALUE, out = null;
         for (let pass = 0; pass < 2; pass++) {
@@ -2069,10 +2096,11 @@ export function simulate2DHeating(args) {
         : planned ? planErrorBudget({ thicknessMm, material, machine, simulation }, axisTargetK ?? cfgGiven.errorTargetK / CORRECTED_ERROR_FRACTION,
             tolerances && { timeS: tolerances.timeS / CORRECTED_ERROR_FRACTION, zoneMm: tolerances.zoneMm / CORRECTED_ERROR_FRACTION }) : null;
     if (planned && !budget) return makeError(lastSimulationErrorMessage ?? "Error budget planning failed.");
+    const currentPlan = cachedPlan || { timeScale, budget };
     if (cacheKey) {
         planCache.delete(cacheKey);
-        planCache.set(cacheKey, cachedPlan || { timeScale, budget });
-        if (planHolder) planHolder.plan = planCache.get(cacheKey);
+        planCache.set(cacheKey, currentPlan);
+        if (planHolder) planHolder.plan = currentPlan;
         if (planCache.size > PLAN_CACHE_LIMIT) planCache.delete(planCache.keys().next().value);
     }
     const partsMode = budget ? { gridErrorXK: budget.gridErrorXK, gridErrorYK: budget.gridErrorYK, timeToleranceK: budget.timeToleranceK } : null;
@@ -4025,14 +4053,14 @@ export function simulate2DHeating(args) {
         warnings.push(`Domain reached the width limit of ${MAX_DOMAIN_HALF_WIDTH_MM} mm; lateral heat still affects its edge.`);
     }
     // Сетки подобраны дешёвыми расчётами (1D по толщине, грубый 2D по ширине): полный расчёт может
-    // немного выйти за цель — сообщаем, если превышение различимо
+    // выйти за цель. Если не помогло и уплотнение плана — сообщаем, когда превышение различимо
+    let planRefined = false;
     const overTarget = (value, targetK) => value - targetK > ERROR_RESOLUTION_K;
     if (budget) {
         // превышение в пределах разрешения плана (выбор числа узлов на шаг в любую сторону: вилка
         // в два шага) — не предупреждение
         // допуск в К, выраженный в единицах результата (с/К и мм/К — по скорости нагрева и наклону у границы)
         const resolutionK = Math.max(ERROR_RESOLUTION_K, 2 * budget.resolutionK * CORRECTED_ERROR_FRACTION);
-        const warningsBefore = warnings.length;
         if (tolerances) {
             const perK = accuracyMetrics.heatingTimePerKelvinS;
             const tE = accuracyMetrics.heatingTimeErrorS;
@@ -4047,11 +4075,29 @@ export function simulate2DHeating(args) {
         } else if (accuracyMetrics.errorBoundC - cfgGiven.errorTargetK > resolutionK) {
             warnings.push(`Error ${accuracyMetrics.errorBoundC.toFixed(3)} K exceeds the target ${cfgGiven.errorTargetK} K.`);
         }
-        // план из кэша подобран при другой фазе регулятора и здесь не выдержал допуск — подбор заново
-        if (cachedPlan && warnings.length > warningsBefore) {
-            planCache.delete(cacheKey);
-            if (planHolder) planHolder.plan = null;
-            return simulate2DHeating({ ...args, usePlanCache: false });
+        // Измеренная ошибка в долях допуска. План — прогноз по дешёвым пробам (или из кэша, подобранный при
+        // другой фазе регулятора), и полный расчёт может выйти за допуск — тогда план уплотняется
+        const ratio = tolerances
+            ? Math.max((accuracyMetrics.heatingTimeErrorS || 0) / tolerances.timeS, tolerances.zoneMm > 0 ? accuracyMetrics.bendingZoneBoundaryErrorMm / tolerances.zoneMm : 0)
+            : accuracyMetrics.errorBoundC / cfgGiven.errorTargetK;
+        const finished = reachedTarget && status?.type !== "abort" && status?.type !== "error";
+        if (finished && ratio > 1 && refinements < MAX_PLAN_REFINEMENTS) {
+            const plan = { timeScale: currentPlan.timeScale, budget: currentPlan.budget.refine(ratio) };
+            if (cacheKey) planCache.set(cacheKey, plan);
+            if (planHolder) planHolder.plan = plan;
+            if (deferRefinement) planRefined = true;
+            else {
+                const again = simulate2DHeating({
+                    ...args, plan, refinements: refinements + 1,
+                    // первый расчёт уже дошёл до 100 % — прогресс не возвращается назад
+                    onProgress: onProgress && ((_percent, info) => onProgress(100, info))
+                });
+                if (again?.temperatureProfile) {
+                    again.technicalMetrics.calculationTimeMs = performance.now() - calculationStart;
+                    again.technicalMetrics.cpuWorkloadUnits += totalCpuUnits;
+                    return again;
+                }
+            }
         }
     } else if (autoX && overTarget(accuracyMetrics.spatialGridErrorXC, cfg.gridErrorXK)) {
         warnings.push(`Grid error X ${accuracyMetrics.spatialGridErrorXC.toFixed(3)} K exceeds the target ${cfg.gridErrorXK} K.`);
@@ -4061,6 +4107,7 @@ export function simulate2DHeating(args) {
     }
     return {
         heatingTimeSeconds: heatingTimeC,
+        ...(planRefined && { planRefined }),
         coolingTimeSeconds: coolingTimeElapsed,
         reachedTarget,
         // Ширина, до которой дошла расчётная область (мм; 0 — режим 1D)

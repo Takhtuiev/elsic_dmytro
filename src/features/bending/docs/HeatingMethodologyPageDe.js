@@ -444,8 +444,13 @@ const sections = [
                     <M>{String.raw`e_{Pic}`}</M> — Rest der Picard-Iterationen.
                 </Formula>
                 <P>
-                    Der Genauigkeitsmodus legt Toleranzen in den Einheiten des Ergebnisses fest — für die Heizzeit und
-                    die Lage der Biegezonengrenze: <b>Fast</b> — 1 s und 0,2 mm, <b>Optimal</b> — 0,5 s und 0,1 mm,{" "}
+                    Der Genauigkeitsmodus begrenzt diesen Fehler. Für die Ziele <b>Mean at bending</b> und <b>Time</b>{" "}
+                    legt er den größten Temperaturfehler auf der Achse und an der Biegezonengrenze fest:{" "}
+                    <b>Fast</b> — 0,5 K, <b>Optimal</b> — 0,15 K, <b>Accurate</b> — 0,075 K.
+                </P>
+                <P>
+                    Für die Ziele <b>Min. temperature</b> und <b>Surface</b> gelten Toleranzen in den Einheiten des
+                    Ergebnisses — für die Heizzeit und die Lage der Biegezonengrenze: <b>Fast</b> — 1 s und 0,2 mm, <b>Optimal</b> — 0,5 s und 0,1 mm,{" "}
                     <b>Accurate</b> — 0,25 s und 0,05 mm. Die Heizzeit wird an der Maschine in Schritten von 1 s
                     eingestellt — genauer als ein halber Schritt muss nicht gerechnet werden. Die Toleranzen werden in
                     einen zulässigen Temperaturfehler am jeweiligen Punkt umgerechnet ({OWN}):
@@ -473,8 +478,8 @@ const sections = [
                     Das Modell teilt den zulässigen Fehler selbst so auf die drei Anteile auf, dass die Rechnung am
                     wenigsten aufwendig ist, und wählt dafür die Gitter über Dicke und Breite (durch grobe
                     Proberechnungen) und die Toleranz des Zeitschritts ({OWN}). Der Block Accuracy in den Ergebnissen
-                    zeigt den Fehler der Heizzeit (s) und der Zonengrenze (mm), ihren Anteil an der Toleranz und die
-                    Beiträge der Anteile (time step, thickness, width).
+                    zeigt den Fehler in den Einheiten der Toleranz, seinen Anteil an der Toleranz und die Beiträge der
+                    Anteile (time step, thickness, width).
                 </P>
                 <P>
                     Die Proberechnungen über die Breite beginnen mit dem gröbsten Gitter, und die Intervallzahl wird
@@ -483,6 +488,11 @@ const sections = [
                     daraus interpoliert; liegt es außerhalb, wird es mit einer weiteren Proberechnung geprüft, bis
                     die Wahl mit einem geprüften Gitter übereinstimmt ({OWN}). So stützt sich das endgültige Gitter
                     immer auf Rechnungen und nicht auf eine weite Extrapolation.
+                </P>
+                <P>
+                    Am Ende wird der Fehler anhand der vollständigen Rechnung selbst abgeschätzt. Liegt er dennoch über
+                    der Toleranz, werden Gitter und Zeitschritt im erforderlichen Verhältnis verfeinert, und die Rechnung
+                    wird wiederholt ({OWN}).
                 </P>
                 <Note title="Was die Abschätzung nicht enthält">
                     Die Abschätzung betrifft die numerische Lösung der Modellgleichungen. Den Unterschied zwischen Modell
@@ -565,7 +575,7 @@ export default function HeatingMethodologyPageDe() {
                     ["Aufgabe", "Bestimmen, wie lange die Platte in der Maschine erwärmt werden muss, damit die Biegezone über die ganze Dicke Umformtemperatur erreicht, ohne die Oberfläche zu überhitzen."],
                     ["Verfahren", "Physikalisches Wärmeübertragungsmodell: numerische Lösung der Wärmeleitungsgleichung im Plattenquerschnitt mit Strahlung und Konvektion der Heizkästen. Wissenschaftliche Grundlage sind Arbeiten der KU Leuven (Katholieke Universiteit Leuven, Belgien), Buffel et al."],
                     ["Ergebnis", "Heizzeit, Temperatur über Dicke und Breite der Platte im Moment des Biegens, Breite der Biegezone."],
-                    ["Genauigkeit", "Der numerische Fehler wird in jeder Rechnung abgeschätzt. Gitter und Zeitschritt werden je nach Modus auf die Toleranzen der Heizzeit (0,25–1 s) und der Biegezonengrenze (0,05–0,2 mm) ausgelegt; ob sie eingehalten sind, zeigt das Ergebnis an."],
+                    ["Genauigkeit", "Der numerische Fehler wird in jeder Rechnung abgeschätzt. Gitter und Zeitschritt werden auf die Toleranz des Modus ausgelegt: je nach Heizziel auf den Temperaturfehler (0,075–0,5 K) oder auf Heizzeit (0,25–1 s) und Biegezonengrenze (0,05–0,2 mm); ob sie eingehalten ist, zeigt das Ergebnis an."],
                     ["Stand", "Das Modell ist im Programm umgesetzt. Nächster Schritt: Abgleich der Maschinenparameter an Messungen mit einer Testplatte mit Thermoelementen."]
                 ]
             }}
