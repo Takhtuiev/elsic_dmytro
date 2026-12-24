@@ -503,6 +503,8 @@ const sections = [
                     größten und der kleinsten Spitzentemperatur der Oberfläche; diese beiden Rechnungen begrenzen die
                     mögliche Streuung ({OWN}). Der Versatz wird innerhalb der gemeinsamen Periode der Schwankungen von
                     oberem und unterem Heizkörper durchsucht — des kleinsten gemeinsamen Vielfachen (kgV) ihrer Perioden.
+                    Die Suche berücksichtigt, dass sich der Einfluss jedes Heizkörpers mit dessen eigener Periode
+                    wiederholt; eine Rechnung in einem Zyklus verbessert daher auch die Vorhersage für die übrigen.
                 </P>
                 <P>
                     Mit denselben Mitteln wird das Gitter gewählt: geringster Aufwand bei zulässigem Fehler oder

@@ -33,6 +33,9 @@ const POOL_BASE_SIZE = 250;
 const POOL_PER_PARAM = 60;
 const GLOBAL_POOL_SHARE = 0.12;
 const LOCAL_OPT_STARTS_MAX = 8;
+// Сетка параметров не больше этого (фаза регулятора: сотни значений) — в пуле все её точки, а не выборка:
+// прогноз модели по ним стоит миллисекунды, расчёт — десятые доли секунды
+const FULL_GRID_POOL_MAX = 2000;
 // Логарифмическая шкала оси параметра: положительный диапазон шире этого (max/min).
 // Для «масштабных» параметров (плотность сетки, шаг, мощность) поиск и модель работают
 // в долях-множителях, а не в абсолютных приращениях
@@ -41,6 +44,14 @@ const LOG_AXIS_MIN_RATIO = 4;
 // Ранние остановки и прерывания
 // Максимальная по пулу вероятность допустимости, ниже которой задача считается недопустимой
 const INFEASIBLE_PROBABILITY_THRESHOLD = 0.01;
+// Различимое уменьшение нарушения (в долях предела), если у метрик не задано разрешение
+const DEFAULT_VIOLATION_RESOLUTION = 0.01;
+// Точек численного интеграла ожидаемого уменьшения нарушения
+const VIOLATION_LEVELS = 16;
+// Улучшать нечего, когда ожидаемое улучшение меньше этой доли различимого: оно — среднее по всем исходам,
+// и возможный выигрыш в несколько раз больше. На кривых фазы с разными периодами ТЭНов порог в целое
+// различимое улучшение пропускал экстремум в 14 поисках из 192, в десятую долю — ни в одном (+3 расчёта)
+const NEGLIGIBLE_GAIN_FRACTION = 0.1;
 // Запас над лимитом монотонной метрики, после которого прогон обрывается как заведомо недопустимый
 const CERTAIN_ABORT_MARGIN = 1.0;
 // Обученные по оборванным прогонам наблюдения: допустимый диапазон прогресса обрыва (%)
@@ -65,7 +76,21 @@ const GP_JITTER = 1e-6;
 // Расстояния, ядро Матерна, линейная алгебра и функции нормального распределения.
 // ============================================================================
 
-function matern52Kernel(x1, x2, lengthScales, isCoarseAxis = null) {
+// axisShape — { coarse, periods } по осям (createParameterSpace): coarse[d] — ось с крупным шагом,
+// periods[d] — периоды периодической оси в нормированных координатах (или null).
+// Периодическая ось: расстояние — по окружности (хорда, в долях периода), поэтому фазы, отстоящие на
+// целый период, — одна точка; масштаб такой оси — в долях периода. Несколько периодов (два ТЭНа) —
+// среднее ядер: функция — сумма вкладов каждого периода
+function periodicAxisKernel(delta, periods, scale) {
+    let sum = 0;
+    for (const period of periods) {
+        const q = Math.sqrt(5) * Math.abs(Math.sin(Math.PI * delta / period)) / (Math.PI * scale);
+        sum += (1 + q + q * q / 3) * Math.exp(-q);
+    }
+    return sum / periods.length;
+}
+
+function matern52Kernel(x1, x2, lengthScales, axisShape = null) {
     if (!x1 || !x2 || !lengthScales || x1.length !== x2.length || x1.length !== lengthScales.length) {
         return NaN;
     }
@@ -73,14 +98,19 @@ function matern52Kernel(x1, x2, lengthScales, isCoarseAxis = null) {
     let dSqSmooth = 0;
     let dSqCoarse = 0;
     let hasCoarse = false;
+    let kPeriodic = 1.0;
 
     for (let i = 0; i < x1.length; i++) {
         const scale = lengthScales[i];
         if (!Number.isFinite(x1[i]) || !Number.isFinite(x2[i]) || !Number.isFinite(scale) || scale <= 0) {
             return NaN;
         }
+        if (axisShape?.periods[i]) {
+            kPeriodic *= periodicAxisKernel(x1[i] - x2[i], axisShape.periods[i], scale);
+            continue;
+        }
         const diff = (x1[i] - x2[i]) / scale;
-        if (isCoarseAxis && isCoarseAxis[i]) {
+        if (axisShape?.coarse[i]) {
             dSqCoarse += diff * diff;
             hasCoarse = true;
         } else {
@@ -106,7 +136,7 @@ function matern52Kernel(x1, x2, lengthScales, isCoarseAxis = null) {
         kCoarse = (1 + sqrt3 * dC) * Math.exp(-sqrt3 * dC);
     }
 
-    const value = kSmooth * kCoarse;
+    const value = kSmooth * kCoarse * kPeriodic;
     return Number.isFinite(value) ? value : NaN;
 }
 
@@ -533,7 +563,7 @@ function optimizeLengthScales(
     isComplete = [],
     prevScales = null,
     minAxisScales = null,
-    isCoarseAxis = null,
+    axisShape = null,
     isMaxGoal = false,
     noiseFloor = 0,
     priorMeanShift = 0,
@@ -639,15 +669,19 @@ function optimizeLengthScales(
         const axisMin = minAxisScales && Number.isFinite(minAxisScales[d])
             ? Math.max(MIN_SCALE, minAxisScales[d])
             : MIN_SCALE;
-        const clamped = Math.max(axisMin, Math.min(MAX_SCALE, baseScales[d]));
+        // Периодическая ось: наибольшая хорда — 1/π периода, масштаб в целый период — почти чистая
+        // синусоида; редкие точки его не ограничивают — соседние циклы дополняют друг друга
+        const axisMax = axisShape?.periods[d] ? 1 : MAX_SCALE;
+        const clamped = Math.max(axisMin, Math.min(axisMax, baseScales[d]));
         scales[d] = clamped;
 
-        if (hasValidWarmStart) {
+        // На периодической оси масштаб не держится около прежнего: первые точки его почти не определяют
+        if (hasValidWarmStart && !axisShape?.periods[d]) {
             lowerBounds[d] = Math.max(axisMin, clamped * 0.65);
-            upperBounds[d] = Math.min(MAX_SCALE, clamped * 1.35);
+            upperBounds[d] = Math.min(axisMax, clamped * 1.35);
         } else {
             lowerBounds[d] = axisMin;
-            upperBounds[d] = MAX_SCALE;
+            upperBounds[d] = axisMax;
         }
     }
 
@@ -658,7 +692,7 @@ function optimizeLengthScales(
             sampleNoise,
             candidateScales,
             sampleIsComplete,
-            isCoarseAxis,
+            axisShape,
             candidateNoise,
             priorMeanShift
         );
@@ -678,7 +712,8 @@ function optimizeLengthScales(
     let sampleVariance = 0;
     for (let i = 0; i < sampleY.length; i++) sampleVariance += (sampleY[i] - sampleMean) ** 2;
     sampleVariance /= sampleY.length;
-    const noiseUpper = Math.max(sampleVariance, Number.MIN_VALUE);
+    // метрика может быть постоянной (время нагрева при цели «время»): разброс нулевой, но диапазон шума нужен
+    const noiseUpper = Math.max(sampleVariance, 1e-300);
     const noiseLower = Math.min(noiseUpper, Math.max(noiseFloor, GP_JITTER * noiseUpper));
     const clampNoise = v => Math.max(noiseLower, Math.min(noiseUpper, v));
 
@@ -761,7 +796,7 @@ function optimizeLengthScales(
 
 // noise — дополнительная дисперсия отдельных наблюдений (оборванные прогоны), noiseVariance —
 // дисперсия шума метрики, общая для всех наблюдений; обе в единицах Y
-function fitGaussianProcess(X, Y, noise, lengthScales, isComplete, isCoarseAxis = null, noiseVariance = 0, priorMeanShift = 0) {
+function fitGaussianProcess(X, Y, noise, lengthScales, isComplete, axisShape = null, noiseVariance = 0, priorMeanShift = 0) {
     const invalidModel = reason => ({
         valid: false,
         reason,
@@ -917,7 +952,7 @@ function fitGaussianProcess(X, Y, noise, lengthScales, isComplete, isCoarseAxis 
                 filteredX[i],
                 filteredX[j],
                 lengthScales,
-                isCoarseAxis
+                axisShape
             );
             if (!Number.isFinite(value)) {
                 return invalidModel("INVALID_KERNEL_VALUE");
@@ -995,7 +1030,7 @@ function fitGaussianProcess(X, Y, noise, lengthScales, isComplete, isCoarseAxis 
         L,
         weights,
         lengthScales,
-        isCoarseAxis,
+        axisShape,
         yMean,
         yStd: safeYStd,
         normalizedY,
@@ -1031,7 +1066,7 @@ function predictGaussianProcess(model, x) {
             x,
             model.X[i],
             model.lengthScales,
-            model.isCoarseAxis
+            model.axisShape
         );
 
         if (!Number.isFinite(kStar[i])) return null;
@@ -1630,7 +1665,7 @@ function createParameterSpace(config, paramKeys) {
 
     const minAxisScales = new Float64Array(numParams);
     const normAxisSteps = new Float64Array(numParams);
-    const isCoarseAxis = new Uint8Array(numParams);
+    const axisShape = { coarse: new Uint8Array(numParams), periods: new Array(numParams).fill(null) };
 
     const axes = paramKeys.map((key, d) => {
         const range = config[key];
@@ -1660,10 +1695,15 @@ function createParameterSpace(config, paramKeys) {
         }
 
         normAxisSteps[d] = normStep > 0 ? normStep : (span > 0 ? 0.01 : 0);
-        isCoarseAxis[d] = normStep > 0.015 ? 1 : 0;
+        axisShape.coarse[d] = normStep > 0.015 ? 1 : 0;
         minAxisScales[d] = span <= 0 ? 0.25 : (normStep > 0 ? Math.min(0.65, normStep * 2.2) : 0.08);
+        const periodic = span > 0 && Array.isArray(range.periods) && range.periods.length > 0;
+        if (periodic) {
+            axisShape.periods[d] = Float64Array.from(range.periods, (p) => p / span);
+            if (step > 0) minAxisScales[d] = Math.min(0.65, 2.2 * step / Math.min(...range.periods));
+        }
 
-        const logScale = range.min > 0 && range.max / range.min >= LOG_AXIS_MIN_RATIO;
+        const logScale = !periodic && range.min > 0 && range.max / range.min >= LOG_AXIS_MIN_RATIO;
         const logRatio = logScale ? Math.log(range.max / range.min) : 0;
         return { key, min: range.min, max: range.max, span, step, precision, levels, logScale, logRatio };
     });
@@ -1770,10 +1810,28 @@ function createParameterSpace(config, paramKeys) {
 
     const stepAxis = (xNorm, dimIdx, dir) => stepGrid(xNorm, [{ dim: dimIdx, dir }]);
 
+    // Все точки сетки параметров, если она конечна и не больше limit; иначе null
+    const allPoints = (limit) => {
+        const total = axes.reduce((n, ax) => n * (ax.levels ? ax.levels.length : Infinity), 1);
+        if (!(total <= limit)) return null;
+        const points = [];
+        for (let i = 0; i < total; i++) {
+            const physical = {};
+            let rest = i;
+            for (const ax of axes) {
+                physical[ax.key] = ax.levels[rest % ax.levels.length];
+                rest = Math.floor(rest / ax.levels.length);
+            }
+            points.push({ x: toNormalized(physical), physical, key: getKey(physical) });
+        }
+        return points;
+    };
+
     return {
+        allPoints,
         minAxisScales,
         normAxisSteps,
-        isCoarseAxis,
+        axisShape,
         sobolBounds,
         toPhysical,
         toNormalized,
@@ -2003,7 +2061,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
     };
 
     const space = createParameterSpace(config, paramKeys);
-    const { minAxisScales, normAxisSteps, isCoarseAxis } = space;
+    const { minAxisScales, normAxisSteps, axisShape } = space;
 
     const evaluatedKeys = state?.evaluatedKeys instanceof Set
         ? state.evaluatedKeys
@@ -2092,6 +2150,12 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         if (!(Number.isFinite(r) && r > 0)) return 0;
         const slope = 1 / (constraintScales[k] + Math.abs(constraintTols[k] || 0));
         return (r * slope) ** 2 / 12;
+    };
+    // Нарушение (доля предела) = превышение / этот масштаб (normalizeSingleConstraint)
+    const violationScale = (k) => Math.max(1e-6, normalizeSingleConstraint({ ...constraintDefs[k], value: 0 }).refScale);
+    const violationResolution = () => {
+        const known = constraintDefs.map((c, k) => c.resolution / violationScale(k)).filter((v) => v > 0);
+        return known.length ? Math.max(...known) : DEFAULT_VIOLATION_RESOLUTION;
     };
     const pushConstraintObservation = (k, excess, noiseValue) => {
         observedConstraintExcess[k].push(excess);
@@ -2196,9 +2260,9 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             }
             const { scales, noiseVariance } = optimizeLengthScales(
                 X, ys, zeros, numParams, progressFactor, trues, null,
-                minAxisScales, isCoarseAxis, isMaximize(), objectiveNoiseFloor(T, ys), prior
+                minAxisScales, axisShape, isMaximize(), objectiveNoiseFloor(T, ys), prior
             );
-            const gp = fitGaussianProcess(X, ys, zeros, scales, trues, isCoarseAxis, noiseVariance, prior);
+            const gp = fitGaussianProcess(X, ys, zeros, scales, trues, axisShape, noiseVariance, prior);
             if (!gp?.valid) {
                 scores[mode] = -Infinity;
                 continue;
@@ -2373,9 +2437,11 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         const w = new Float64Array(numParams).fill(1);
         if (!ls || ls.length !== numParams) return w;
         let logSum = 0;
-        for (let d = 0; d < numParams; d++) logSum += Math.log(Math.max(1e-6, ls[d]));
+        // масштаб периодической оси — в долях периода: переводится в доли диапазона
+        const scaleOf = (d) => Math.max(1e-6, ls[d] * (axisShape.periods[d] ? Math.min(...axisShape.periods[d]) : 1));
+        for (let d = 0; d < numParams; d++) logSum += Math.log(scaleOf(d));
         const geo = Math.exp(logSum / numParams);
-        for (let d = 0; d < numParams; d++) w[d] = Math.max(0.2, Math.min(5, ls[d] / geo));
+        for (let d = 0; d < numParams; d++) w[d] = Math.max(0.2, Math.min(5, scaleOf(d) / geo));
         return w;
     };
     const regionHalfWidths = (length) => {
@@ -2678,7 +2744,8 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                 value: evalOut.objective.value,
                 min: evalOut.objective.min,
                 max: evalOut.objective.max,
-                tolerance: evalOut.objective.tolerance
+                tolerance: evalOut.objective.limitTolerance ?? 0,
+                resolution: evalOut.objective.tolerance
             });
         }
         return list;
@@ -2959,7 +3026,8 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                 value: load,
                 min: evalOut.objective.min,
                 max: evalOut.objective.max,
-                tolerance: evalOut.objective.tolerance
+                tolerance: evalOut.objective.limitTolerance ?? 0,
+                resolution: evalOut.objective.tolerance
             });
         }
         const normalizedConstraints = rawConstraints.map(normalizeSingleConstraint);
@@ -3354,7 +3422,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                 abortTargetNoise,
                 scales,
                 observedIsComplete,
-                isCoarseAxis,
+                axisShape,
                 Number.isFinite(abortNoiseVariance) ? abortNoiseVariance : 0
             );
             if (fitted?.valid) {
@@ -3426,7 +3494,8 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
     let stepsWithoutGlobalImprovement = conv.stepsWithoutGlobalImprovement ?? 0;
     let lowEIConsecutiveCount = conv.lowEIConsecutiveCount ?? 0;
     // Детектор «задача, по-видимому, недопустима»: модель уверена, что ни одна точка
-    // не удовлетворит ограничениям, и наименьшее нарушение перестало уменьшаться.
+    // не удовлетворит ограничениям, и наименьшее нарушение перестало уменьшаться и, по модели, уже
+    // не уменьшится заметно.
     let infeasibleStallCount = conv.infeasibleStallCount ?? 0;
     let infeasibleRefViolation = conv.infeasibleRefViolation ?? fallbackViolation;
     // остановка по сходимости или по недопустимости (а не по бюджету)
@@ -3463,8 +3532,10 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
 // 7.10.1. АДАПТАЦИЯ ПРОГРЕССА И ПЕРИОДИЧНОСТИ ПЕРЕОБУЧЕНИЯ
         const progressFactor = Math.min(1.0, currentExecutionCount / REFERENCE_BUDGET);
         // Масштабы GP переобучаются чаще, когда регион-лидер мал (идёт тонкая доводка)
+        // и на каждом шаге, если есть периодическая ось: наблюдений там мало, а подбор одного масштаба дёшев
         const leaderForSchedule = getLeaderRegion();
-        const reoptimizeInterval = leaderForSchedule && isRegionAtMinimumSize(leaderForSchedule) ? 3 : 5;
+        const hasPeriodicAxis = axisShape.periods.some(Boolean);
+        const reoptimizeInterval = hasPeriodicAxis ? 1 : leaderForSchedule && isRegionAtMinimumSize(leaderForSchedule) ? 3 : 5;
 
         // Масштаб цели: модуль лучшего значения, но не меньше доли разброса наблюдений и допуска.
         // Так EI и пороги сходимости одинаково ведут себя для отрицательных целей и целей около нуля.
@@ -3522,7 +3593,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                 observedIsComplete,
                 globalGPState.loadLengthScales,
                 minAxisScales,
-                isCoarseAxis,
+                axisShape,
                 isMaximize(),
                 objectiveNoiseFloor(objT, observedLogLoad.filter((_, i) => observedIsComplete[i])),
                 objectivePriorShift,
@@ -3545,7 +3616,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                     observedIsComplete,
                     globalGPState.constraintLengthScales[k] || null,
                     minAxisScales,
-                    isCoarseAxis,
+                    axisShape,
                     false,
                     constraintNoiseFloor(k),
                     0,
@@ -3563,7 +3634,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             objectiveTrainingNoise(),
             globalGPState.loadLengthScales,
             observedIsComplete,
-            isCoarseAxis,
+            axisShape,
             globalGPState.loadNoise,
             objectivePriorShift
         );
@@ -3577,7 +3648,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                 observedConstraintNoise[k],
                 globalGPState.constraintLengthScales[k],
                 observedIsComplete,
-                isCoarseAxis,
+                axisShape,
                 globalGPState.constraintNoise[k]
             );
             if (!cGP?.valid) {
@@ -3735,17 +3806,6 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             return true;
         };
 
-        const globalBatch = generateDiscreteSobolPoints({
-            count: globalCount,
-            bounds: space.sobolBounds,
-            sobolState: globalSobolState,
-            seenKeys: seenCandidateKeys
-        });
-        let globalGenerated = 0;
-        for (const pt of globalBatch.points) {
-            if (addCandidate(space.fromSobolPoint(pt), "GLOBAL", -1)) globalGenerated++;
-        }
-
         // Лидеру — половина локальной квоты, остальное поровну между прочими регионами
         const leaderRegion = getLeaderRegion();
         let localGenerated = 0;
@@ -3757,6 +3817,19 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             localGenerated += sampleRegionCloud(reg, quota, addCandidate);
         }
 
+        // Общие кандидаты — после облаков регионов: точка, взятая из облака, должна числиться за регионом
+        // (по её результату он сжимается или растёт)
+        const globalPoints = space.allPoints(FULL_GRID_POOL_MAX) || generateDiscreteSobolPoints({
+            count: globalCount,
+            bounds: space.sobolBounds,
+            sobolState: globalSobolState,
+            seenKeys: seenCandidateKeys
+        }).points.map(space.fromSobolPoint);
+        let globalGenerated = 0;
+        for (const q of globalPoints) {
+            if (addCandidate(q, "GLOBAL", -1)) globalGenerated++;
+        }
+
         // ---------------------------------------------------------------
         // 7.10.5. ОЦЕНКА ПУЛА: EI с ограничениями (или вероятность допустимости)
         // ---------------------------------------------------------------
@@ -3764,8 +3837,8 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         const stagnationRatioEI = Math.min(1.0, lowEIConsecutiveCount / 4);
         const adaptiveFloor = 1.5e-4 + 4.5e-4 * Math.max(progressFactor * 0.7, stagnationRatioEI);
         const MIN_SIGNIFICANT_EI = Math.max(tolFloor, adaptiveFloor);
-        // «Улучшать нечего»: ожидаемое улучшение меньше половины допуска цели из задачи
-        const EI_NEGLIGIBLE = relObjTol !== null ? relObjTol : MIN_SIGNIFICANT_EI;
+        // «Улучшать нечего»: ожидаемое улучшение много меньше допуска цели из задачи
+        const EI_NEGLIGIBLE = relObjTol !== null ? NEGLIGIBLE_GAIN_FRACTION * relObjTol : MIN_SIGNIFICANT_EI;
         // Преобразование цели на эту итерацию (меняется только между итерациями)
         const iterObjT = objT;
         // Решения о сходимости (сжатие региона, исчерпание) касаются самой функции, а не удачи
@@ -3803,6 +3876,26 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                 iterObjT
             );
         };
+        // Допустимой точки ещё нет: ожидаемое уменьшение наибольшего нарушения V (в долях предела) против
+        // лучшего известного V0: E[(V0 − V)+] = ∫₀^V0 Π P(нарушение k ≤ v) dv. Ведёт и к допустимой точке, и,
+        // если пределы невыполнимы, — к наименьшему нарушению
+        const violationLimits = [];
+        if (!hasFeasibleResult && fallbackViolation > 0 && Number.isFinite(fallbackViolation)) {
+            for (let j = 0; j < VIOLATION_LEVELS; j++) {
+                const v = fallbackViolation * (j + 0.5) / VIOLATION_LEVELS;
+                violationLimits.push(constraintDefs.map((_, k) =>
+                    Math.expm1(constraintToY(k, Math.max(constraintTols[k], v * violationScale(k))))));
+            }
+        }
+        const expectedViolationReduction = (constraintPreds) => {
+            if (!violationLimits.length) return 0;
+            let sum = 0;
+            for (const limits of violationLimits) {
+                sum += constraintPreds.reduce((p, c, k) => p * probabilityBelow(c, limits[k]), 1);
+            }
+            return fallbackViolation * sum / violationLimits.length;
+        };
+        let bestViolationReduction = 0;
         const scoreCandidate = (candX) => {
             const evalPred = evaluateCandidatePredictions(candX);
             if (!evalPred) return null;
@@ -3820,8 +3913,10 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                     iterObjT
                 );
             } else {
-                // Допустимой точки ещё нет: ищем самую вероятно допустимую
-                acquisition = pFeasible + 1e-4 * Math.min(10, loadPrediction.sigmaNormalized);
+                // Вероятность допустимости + ожидаемая доля, на которую уменьшится нарушение
+                const reduction = expectedViolationReduction(constraintPreds);
+                bestViolationReduction = Math.max(bestViolationReduction, reduction);
+                acquisition = pFeasible + (violationLimits.length ? reduction / fallbackViolation : 0);
             }
             return {
                 acquisition,
@@ -4017,10 +4112,10 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             // Двухшаговый манёвр (дискретные «грубые» оси): сдвиг по крупной оси (±1 ячейка) + компенсация по мелким осям до границы
             if (gBestPhysical && numParams > 1) {
                 const baseLeaderX = space.toNormalized(gBestPhysical);
-                const hasFineAxis = Array.from(isCoarseAxis).some(flag => flag === 0);
+                const hasFineAxis = axisShape.coarse.some(flag => flag === 0);
                 if (baseLeaderX && hasFineAxis) {
                     for (let coarseDim = 0; coarseDim < numParams; coarseDim++) {
-                        if (!isCoarseAxis[coarseDim]) continue;
+                        if (!axisShape.coarse[coarseDim]) continue;
 
                         for (const dir of [-1, 1]) {
                             const shiftedQ = space.stepAxis(baseLeaderX, coarseDim, dir);
@@ -4181,11 +4276,11 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         if (!hasFeasibleResult && numConstraints > 0) {
             const violationImproved =
                 Number.isFinite(fallbackViolation) &&
-                (!Number.isFinite(infeasibleRefViolation) || fallbackViolation < infeasibleRefViolation * 0.95);
+                (!Number.isFinite(infeasibleRefViolation) || fallbackViolation < infeasibleRefViolation - violationResolution());
             if (violationImproved) {
                 infeasibleRefViolation = fallbackViolation;
                 infeasibleStallCount = 0;
-            } else if (bestFeasibilityScore < INFEASIBLE_PROBABILITY_THRESHOLD) {
+            } else if (bestFeasibilityScore < INFEASIBLE_PROBABILITY_THRESHOLD && bestViolationReduction < NEGLIGIBLE_GAIN_FRACTION * violationResolution()) {
                 infeasibleStallCount++;
             } else {
                 infeasibleStallCount = 0;
@@ -4387,13 +4482,15 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         } else {
             stepsWithoutGlobalImprovement++;
         }
-        const baseEIThreshold = relObjTol !== null
-            ? Math.max(0.0005, Math.min(0.005, relObjTol * 1.2))
-            : 0.0015;
         // Не ниже порога «улучшать нечего»: иначе при крупном допуске цели оптимизатор уходит
         // в разведку (EI < EI_NEGLIGIBLE), но и не останавливается (EI > порога исчерпания)
-        const EI_EXHAUSTION_THRESHOLD = Math.max(EI_NEGLIGIBLE, baseEIThreshold + 0.002 * progressFactor);
-        if (Number.isFinite(bestPoolAcquisition) && bestPoolAcquisition < EI_EXHAUSTION_THRESHOLD) {
+        // Порог задан допуском цели — он и решает: доля от самого значения зависела бы от начала отсчёта
+        // (градусы Цельсия или кельвины, время от нуля или от другого момента)
+        const EI_EXHAUSTION_THRESHOLD = relObjTol !== null
+            ? EI_NEGLIGIBLE
+            : Math.max(EI_NEGLIGIBLE, 0.0015 + 0.002 * progressFactor);
+        // (пока допустимой точки нет, в пуле не ожидаемое улучшение — останавливает детектор недопустимости)
+        if (hasFeasibleResult && Number.isFinite(bestPoolAcquisition) && bestPoolAcquisition < EI_EXHAUSTION_THRESHOLD) {
             lowEIConsecutiveCount++;
         } else {
             lowEIConsecutiveCount = 0;

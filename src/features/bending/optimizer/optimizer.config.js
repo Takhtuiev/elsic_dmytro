@@ -7,6 +7,8 @@ import { ERROR_RESOLUTION_K } from "../simulation/heating2DModel";
 //   params   — что подбираем: путь в параметрах симуляции, единица и диапазон min / max / step;
 //              каждое из трёх — число или функция (baseParams) → число, если зависит от листа
 //              или машины; step не задан — параметр непрерывный;
+//              periods — если результат зависит от параметра периодически: периоды (массив или
+//              функция (baseParams) → массив); несколько — вклады разных периодов складываются;
 //   metrics  — что измеряем: label (подпись в интерфейсе), read(res, ctx) → число, единица;
 //              resolution — разница меньше неё несущественна (порог значимого улучшения
 //              цели и точность показа значения); число или функция (res, ctx) → число,
@@ -158,7 +160,10 @@ export const PID_MAX_TEMP_TASK = defineTask({
             path: "machine.pidPhaseOffsetSeconds",
             unit: "s",
             min: 0,
-            max: (bp) => getPidPhaseRangeSeconds(bp),
+            // последняя фаза — на шаг раньше конца цикла: фаза, равная циклу, — то же, что нулевая
+            max: (bp) => getPidPhaseRangeSeconds(bp) - 1,
+            // каждый ТЭН колеблется со своим периодом, их действия на лист складываются
+            periods: (bp) => getHeaterPids(bp).map((p) => p.periodSeconds),
             // около экстремума пиковая температура меняется с фазой как парабола: ошибка фазы 0,5 с
             // (половина шага) стоит ~0,001 K — на два порядка меньше погрешности расчёта
             step: 1
@@ -168,8 +173,9 @@ export const PID_MAX_TEMP_TASK = defineTask({
     metrics: {
         peakSurfaceTemp: {
             label: "Peak surface T",
-            // Большая из температур верхней и нижней поверхности в центре листа
-            read: (_res, ctx) => Math.max(ctx.surfaceTop(0), ctx.surfaceBottom(0)),
+            // Максимум температуры горячей поверхности за весь нагрев, а не в его конце: при колебаниях
+            // ТЭНов поверхность может к концу нагрева остыть (так же — в разбросе по фазе в результатах)
+            read: (res) => res?.heatingPeakTemperature?.valueC,
             unit: "°C",
             // различимое улучшение — не меньше численной погрешности самого расчёта (оценка сверху
             // модели в этой точке): разница меньше неё — на уровне шума расчёта
@@ -217,7 +223,7 @@ export const PID_TEMP_TIME_TASK = defineTask({
             read: (res) => res?.heatingTimeSeconds,
             unit: "s",
             // различимое улучшение — не меньше погрешности времени нагрева самого расчёта
-            resolution: (res) => res?.technicalMetrics?.accuracy?.heatingTimeErrorS ?? 0.01,
+            resolution: (res) => res?.technicalMetrics?.accuracy?.heatingTimeErrorS ?? NaN,
             displayResolution: 0.1
         }
     },
@@ -271,13 +277,15 @@ function resolveTaskObject(task, baseParams, paramOverrides, settingsOverrides) 
         const max = field("max");
         const step = field("step");
         const hasStep = Number.isFinite(step) && step > 0;
+        const periods = [...new Set((field("periods") || []).filter((p) => Number.isFinite(p) && p > 0))];
         resolvedParameters[key] = {
             label: template.label || key,
             unit: template.unit,
             path: template.path || override.path,
             min: hasStep && Number.isFinite(min) ? alignToStep(min, step) : min,
             max,
-            ...(hasStep ? { step } : {})
+            ...(hasStep ? { step } : {}),
+            ...(periods.length ? { periods } : {})
         };
     }
 
@@ -436,6 +444,8 @@ function defineTask(input) {
                     unit: g.unit,
                     min: g.min,
                     max: g.max,
+                    // Предел цели строгий, как и у ограничений; tolerance — только различимое улучшение
+                    limitTolerance: g.limitTolerance ?? 0,
                     tolerance: typeof g.resolution === "function" ? g.resolution(res, ctx) : g.resolution
                 },
                 constraints: constraintNames.map(name => ({

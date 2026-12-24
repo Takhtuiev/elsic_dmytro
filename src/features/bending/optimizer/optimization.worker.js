@@ -71,7 +71,15 @@ async function runGoals(task, baseParams, simulate, onProgress, resume = null) {
         const vals = Object.fromEntries(names.map((n, i) => [n, getPath(args, paths[i])]));
         const key = keyOf(vals);
         if (results.has(key)) return results.get(key);
-        const res = simulate(args);
+        let res;
+        try {
+            res = simulate(args);
+        } catch (error) {
+            // расчёт сорвался: строка журнала с ошибкой нужна и здесь, а результата для других целей нет
+            lastStep++;
+            cache.set(key, { step: lastStep, params: vals, values: {}, constraints: [], ok: false });
+            throw error;
+        }
         const ctx = createProfileContext(res);
         const statusType = res?.status?.type;
         const ok = Boolean(res?.temperatureProfile) && statusType !== "error" && statusType !== "abort";

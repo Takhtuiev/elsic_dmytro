@@ -1,4 +1,6 @@
-export const ENABLE_DIAGNOSTIC_LOGS = true;
+// Журнал для разбора работы оптимизатора сохраняет сервер разработки (setupProxy.js); на рабочем сайте
+// принимать его некому
+export const ENABLE_DIAGNOSTIC_LOGS = process.env.NODE_ENV === "development";
 
 // previousLines — строки лога прошлых проходов (при продолжении оптимизации лог дописывается)
 export function createDiagnosticLogger(previousLines = null) {

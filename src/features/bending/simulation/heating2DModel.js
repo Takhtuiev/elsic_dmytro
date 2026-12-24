@@ -1778,6 +1778,8 @@ function buildAccuracyMetrics(mode, maxLinearResidual, maxPicardError, outputs, 
         heatingTimeErrorS: outputs.heatingTimeErrorS,
         bendingZoneBoundaryErrorMm: outputs.zoneMm,
         heatingTimeErrorParts: outputs.heatingTimeParts || null,
+        // части ошибки средней по толщине температуры на оси в конце расчёта
+        axisMeanErrorParts: outputs.axisMean || null,
         bendingZoneBoundaryErrorParts: outputs.zoneParts || null,
         // части оценки в точке, где она наибольшая (их сумма с остатком итераций и есть оценка):
         // point — ось ("axis", depthMm — глубина от верхней поверхности) или граница зоны ("zone"),
@@ -1968,6 +1970,12 @@ function simulateFormingCenter(args) {
     if (perK > HEATING_TIME_SENSITIVITY_WARNING_S_PER_K) {
         warnings.push(`Near equilibrium with the heaters: 1 K of temperature shifts the heating time by ${Math.round(perK)} s.`);
     }
+    // Ошибка времени нагрева — как у остальных целей: ошибка величины цели / скорость её роста. Остаток
+    // подбора времени отнесён к шагу по времени (это тоже неточность момента)
+    const meanError = r.technicalMetrics.accuracy.axisMeanErrorParts;
+    const timeParts = meanError && perK > 0
+        ? { thicknessS: meanError.thicknessC * perK, widthS: meanError.widthC * perK, timeS: (meanError.timeC + Math.abs(final.f)) * perK }
+        : null;
     // выход за диапазон меньше погрешности расчёта неразличим
     const errorK = r.technicalMetrics.accuracy.errorBoundC || 0;
     if (e.max - material.maxFormingTemp > errorK || material.minFormingTemp - e.min > errorK) {
@@ -1981,7 +1989,11 @@ function simulateFormingCenter(args) {
             ...r.technicalMetrics,
             calculationTimeMs: performance.now() - start,
             cpuWorkloadUnits: cpuUnits,
-            accuracy: { ...r.technicalMetrics.accuracy, heatingRateKps: rate, heatingTimePerKelvinS: perK }
+            accuracy: {
+                ...r.technicalMetrics.accuracy, heatingRateKps: rate, heatingTimePerKelvinS: perK,
+                heatingTimeErrorS: timeParts ? timeParts.thicknessS + timeParts.widthS + timeParts.timeS : null,
+                heatingTimeErrorParts: timeParts
+            }
         }
     };
 }
@@ -2792,7 +2804,7 @@ export function simulate2DHeating(args) {
     };
     // XSurf — ошибка по толщине на поверхности (граница зоны гибки — на поверхности, самый холодный слой),
     // YAxis / YZone — ошибка по ширине на оси и на границе зоны: по ним модель делит общую цель
-    const emptyOutputs = () => ({ X: 0, Y: 0, T: 0, bound: 0, zoneMm: 0, XSurf: 0, YAxis: 0, YZone: 0, zonePosMm: NaN, zoneShiftMm: 0 });
+    const emptyOutputs = () => ({ X: 0, Y: 0, T: 0, bound: 0, zoneMm: 0, XSurf: 0, YAxis: 0, YZone: 0, zonePosMm: NaN, zoneShiftMm: 0, axisMean: null });
     const gridErrorResult = () => {
         const b = gridErr.now || emptyOutputs();
         const a = gridErr.heatingEnd;
@@ -2815,7 +2827,7 @@ export function simulate2DHeating(args) {
         r.zonePosMm += r.zoneShiftMm;
         const scaled = (o) => o && Object.fromEntries(Object.entries(o).map(([k, v]) => [k,
             typeof v === "number" && !["zonePosMm", "zoneShiftMm", "depthMm"].includes(k) ? v * CORRECTED_ERROR_FRACTION : v]));
-        return { ...scaled(r), heatingTimeParts: scaled(r.heatingTimeParts), zoneParts: scaled(r.zoneParts), worst: scaled(r.worst) };
+        return { ...scaled(r), heatingTimeParts: scaled(r.heatingTimeParts), zoneParts: scaled(r.zoneParts), worst: scaled(r.worst), axisMean: scaled(r.axisMean) };
     };
     const formingBoundaryK = (Number.isFinite(material.minFormingTemp) ? material.minFormingTemp : material.glassTransitionTemp) + 273.15;
     const GAUSS2 = [0.5 - 0.5 / Math.sqrt(3), 0.5 + 0.5 / Math.sqrt(3)];
@@ -3210,6 +3222,13 @@ export function simulate2DHeating(args) {
             out.YAxis = Math.max(out.YAxis, Math.abs(eY[i * strideX]));
             if (i === 0 || i === lastX) out.XSurf = Math.max(out.XSurf, Math.abs(eX[i * strideX]));
         }
+        // ошибка средней по толщине температуры на оси (части — модули средних)
+        const meanAbs = (e) => {
+            let sum = 0;
+            for (let i = 0; i < lastX; i++) sum += 0.5 * (e[i * strideX] + e[(i + 1) * strideX]) * (gridX.x[i + 1] - gridX.x[i]);
+            return Math.abs(sum / (gridX.x[lastX] - gridX.x[0]));
+        };
+        out.axisMean = { thicknessC: meanAbs(eX), widthC: meanAbs(eY), timeC: meanAbs(eT) };
         // граница зоны гибки — там, где самый холодный слой сечения опускается до T min формования
         // (как зона считается в интерфейсе: вся толщина не холоднее T min); ошибка — у этого слоя
         if (!cfg.is1D && Ny >= 4) {
