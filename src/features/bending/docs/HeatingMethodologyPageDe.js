@@ -351,7 +351,7 @@ const sections = [
                 <P first>Das Heizziel wird in den Berechnungseinstellungen gewählt:</P>
                 <Bullets
                     items={[
-                        <><b>Forming centre</b> (Standard) — im Moment des Biegens (nach der Pause) liegt das Temperaturprofil über die Dicke so nah wie möglich an der Mitte des Umformbereichs des Werkstoffs: Die mittlere Temperatur über die Dicke auf der Achse ist gleich dieser Mitte. Die Heizzeit wird gesucht: zuerst mit Rechnungen nur über die Dicke, dann mit vollen Rechnungen. Liegt ein Teil der Dicke außerhalb des Bereichs, erscheint eine Warnung ({OWN});</>,
+                        <><b>Mean at bending</b> (Standard) — im Moment des Biegens (nach der Pause) liegt das Temperaturprofil über die Dicke so nah wie möglich an der vorgegebenen Temperatur, standardmäßig an der Mitte des Umformbereichs des Werkstoffs: Die mittlere Temperatur über die Dicke auf der Achse ist gleich dieser Temperatur. Die Heizzeit wird gesucht: zuerst mit Rechnungen nur über die Dicke, dann mit vollen Rechnungen. Liegt ein Teil der Dicke außerhalb des Bereichs, erscheint eine Warnung ({OWN});</>,
                         <><b>Min. temperature</b> — der kälteste Punkt über die Dicke auf der Schlitzachse erreicht das Ziel. Das Minimum wird am stetigen Profil bestimmt — Scheitel der Parabel durch den kältesten Knoten und seine Nachbarn, nicht nur an den Knoten ({OWN});</>,
                         <><b>Surface</b> — die heißere Oberfläche auf der Achse erreicht das Ziel;</>,
                         <><b>Time</b> — die Erwärmung dauert die vorgegebene Zeit.</>

@@ -230,7 +230,7 @@ const describeSimulation = (simulation) => {
         : target?.type === "surfaceTemperature"
             ? `Surface ${target?.value} °C`
             : target?.type === FORMING_CENTER_TARGET
-                ? "Forming centre at bending"
+                ? `Mean ${target?.value} °C at bending`
                 : `Min ${target?.value} °C`;
     const mode = typeof simulation?.accuracyMode === "string"
         ? simulation.accuracyMode.charAt(0).toUpperCase() + simulation.accuracyMode.slice(1)

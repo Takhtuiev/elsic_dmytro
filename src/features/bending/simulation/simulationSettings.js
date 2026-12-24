@@ -4,7 +4,7 @@
 import { FORMING_CENTER_TARGET } from "./heating2DModel";
 
 export const DEFAULT_SIMULATION = {
-    target: { type: FORMING_CENTER_TARGET },   // середина зоны формования в момент гибки
+    target: { type: FORMING_CENTER_TARGET },   // средняя по толщине в момент гибки; температура — из материала
     oneDimensional: false,                     // true — расчёт только по толщине (1D)
     temperatures: { ambientC: 20, ambientRadiationC: 20, initialC: 20 },
     cooling: { timeSeconds: 10, convectiveHeatTransferCoefficient: 8 },
@@ -16,7 +16,7 @@ export const DEFAULT_SIMULATION = {
 // Время цели, пока для детали ещё нет расчёта, с
 export const FALLBACK_TARGET_TIME_S = 120;
 
-const isTemperatureTarget = (type) => type === "minTemperature" || type === "surfaceTemperature";
+const isTemperatureTarget = (type) => type !== "time";
 
 // Середина зоны формования материала, °C
 export const formingMiddle = (material) => {

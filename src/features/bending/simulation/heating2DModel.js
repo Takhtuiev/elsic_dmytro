@@ -130,8 +130,8 @@ const DT_FAILURE_SHRINK = 0.5;
 // BDF2 с переменным шагом нуль-устойчив при отношении соседних шагов ω < 1 + √2; при большем — шаг Эйлера
 const BDF2_MAX_STEP_RATIO = 1 + Math.SQRT2;
 
-// Цель нагрева «середина зоны формования»: в момент гибки (после паузы) профиль по толщине как можно ближе к
-// середине диапазона формования материала — средняя по толщине температура равна ей. Время нагрева сдвигает
+// Цель нагрева «средняя температура при гибке»: в момент гибки (после паузы) профиль по толщине как можно ближе
+// к target.value (не задано — середина диапазона формования материала) — средняя по толщине равна ей. Время нагрева сдвигает
 // профиль почти целиком, поэтому это и есть наименьшее среднеквадратичное отклонение (проверено: время
 // отличается не больше чем на 2,5 %, отклонение — на сотые K). Время нагрева подбирается (simulateFormingCenter)
 export const FORMING_CENTER_TARGET = "formingCenter";
@@ -211,11 +211,13 @@ function validateSimulationParams({ thicknessMm, material, machine, simulation }
         if (!Number.isFinite(simulation.temperatures?.initialC) || !Number.isFinite(simulation.temperatures?.ambientC)) errors.push("temperatures.initialC and temperatures.ambientC are required.");
         if (!validPositive(simulation.maxTimeSeconds)) errors.push("maxTimeSeconds must be a positive number.");
         if (simulation.target?.type === FORMING_CENTER_TARGET) {
-            // цель — из материала, значение не задаётся
-            const lo = material?.minFormingTemp, hi = material?.maxFormingTemp;
+            // значение необязательно: без него — середина диапазона формования материала
+            const lo = material?.minFormingTemp, hi = material?.maxFormingTemp, goal = simulation.target.value;
+            if (goal !== undefined && !Number.isFinite(goal)) errors.push("Enter the target temperature.");
+            else if (goal <= simulation.temperatures?.initialC) errors.push("The target temperature must be above the initial sheet temperature.");
             if (!(Number.isFinite(lo) && Number.isFinite(hi) && lo < hi)) errors.push("The material needs min. and max. forming temperatures for this heating target.");
         } else if (!simulation.target || !["time", "minTemperature", "surfaceTemperature"].includes(simulation.target.type) || !Number.isFinite(simulation.target.value)) {
-            errors.push("target must be { type: 'time' | 'minTemperature' | 'surfaceTemperature', value } or { type: 'formingCenter' }.");
+            errors.push("target must be { type: 'time' | 'minTemperature' | 'surfaceTemperature', value } or { type: 'formingCenter', value? }.");
         }
     }
 
@@ -1880,14 +1882,14 @@ function bendingProfileC(result) {
     return { mean: integral / (x[Nx - 1] - x[0]), min: minAcrossThicknessK(column, x, Nx, 1), max: -minAcrossThicknessK(column.map((v) => -v), x, Nx, 1) };
 }
 
-// Расчёт с целью FORMING_CENTER_TARGET: корень f(t) = T_средняя − T_центр по времени нагрева t.
+// Расчёт с целью FORMING_CENTER_TARGET: корень f(t) = T_средняя − T_цели по времени нагрева t.
 // Сначала — по толщине (1D, в десятки раз дешевле): вилка и метод секущих; затем полные расчёты от
 // найденного времени с наклоном 1D, пока остаток не станет неразличим
 const FORMING_CENTER_MAX_RUNS = 12;
 function simulateFormingCenter(args) {
     const { material, simulation, onProgress } = args;
     const start = performance.now();
-    const centerC = (material.minFormingTemp + material.maxFormingTemp) / 2;
+    const centerC = simulation.target.value ?? (material.minFormingTemp + material.maxFormingTemp) / 2;
     const maxTime = simulation.maxTimeSeconds;
     let cpuUnits = 0;
     const runAt = (t, oneDimensional, extra = {}) => {
@@ -1903,7 +1905,7 @@ function simulateFormingCenter(args) {
     const holder1D = { plan: null };
     const at1D = (t) => runAt(t, true, { planHolder: holder1D });
     let lo = null, hi = null;
-    // первое приближение — время, за которое холодная точка доходит до центра зоны
+    // первое приближение — время, за которое холодная точка доходит до цели
     const guess = simulate2DHeating({ ...args, storeHistory: false, onProgress: undefined, simulation: { ...simulation, oneDimensional: true, target: { type: "minTemperature", value: centerC } } });
     cpuUnits += guess?.technicalMetrics?.cpuWorkloadUnits || 0;
     let t = guess?.temperatureProfile && guess.reachedTarget ? guess.heatingTimeSeconds : maxTime / 2;

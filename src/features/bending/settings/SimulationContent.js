@@ -7,8 +7,7 @@ import { createSimulation, defaultTargetValue } from "../simulation/simulationSe
 import { NumberRow, SegmentedRow, SettingsSection, ToggleRow } from "./settingsKit";
 
 const TARGET_TYPES = [
-    // значение не вводится — диапазон формования берётся из материала
-    { value: FORMING_CENTER_TARGET, label: "Forming centre", note: "At bending, after the pause, the temperature profile through the thickness is as close as possible to the middle of the material's forming range: its mean equals the middle." },
+    { value: FORMING_CENTER_TARGET, label: "Mean at bending", unit: "°C", hint: "mean over the thickness after the pause", note: "Heats until the sheet, after the pause, is as close as possible to this temperature through its whole thickness. By default it is the middle of the material's forming range." },
     { value: "minTemperature", label: "Min. temperature", unit: "°C", hint: "coldest point of the section" },
     { value: "surfaceTemperature", label: "Surface", unit: "°C", hint: "hotter surface" },
     { value: "time", label: "Time", unit: "s", hint: "fixed heating time" }
@@ -97,16 +96,15 @@ export default function SimulationContent({ value = {}, onChange, material, heat
                         options={TARGET_TYPES.map((t) => ({ value: t.value, label: t.label }))}
                         onChange={(v) => update({ target: { type: v, value: defaultTargetValue(v, { material, heatingTimeS }) } })}
                     />
-                    {targetType.note ? (
+                    <NumberRow
+                        label="Target value"
+                        hint={targetType.hint}
+                        value={target?.value}
+                        onChange={(v) => update((prev) => ({ target: { ...prev.target, value: v } }))}
+                        unit={targetType.unit}
+                    />
+                    {targetType.note && (
                         <Typography sx={{ fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.4, py: 0.5 }}>{targetType.note}</Typography>
-                    ) : (
-                        <NumberRow
-                            label="Target value"
-                            hint={targetType.hint}
-                            value={target?.value}
-                            onChange={(v) => update((prev) => ({ target: { ...prev.target, value: v } }))}
-                            unit={targetType.unit}
-                        />
                     )}
                 </SettingsSection>
 
