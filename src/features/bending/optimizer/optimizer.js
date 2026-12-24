@@ -1,4 +1,3 @@
-import { createDiagnosticLogger } from "./optimizerDiagnostics.js";
 import { midThicknessAt } from "../simulation/heating2DModel.js";
 
 
@@ -2275,13 +2274,6 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         for (const mode of OBJECTIVE_TRANSFORMS) {
             if (scores[mode] > scores[bestMode] + TRANSFORM_SWITCH_MARGIN) bestMode = mode;
         }
-        emitStepLog({
-            type: "OBJECTIVE_TRANSFORM_CHECK",
-            stepNumber: currentExecutionCount,
-            scores,
-            previous: objT.mode,
-            selected: bestMode
-        });
         if (bestMode !== objT.mode) {
             objT = makeObjectiveTransform(bestMode);
             rebuildObjectiveY();
@@ -2342,16 +2334,6 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         }
         return value;
     };
-    // При продолжении лог дописывается к логу прошлых проходов
-    const diag = createDiagnosticLogger(state?.diagnosticLines);
-    const emitStepLog = record => {
-        try {
-            diag.log(formatLogValues(record));
-        } catch (e) {
-            console.error("Optimizer log serialization failed:", e);
-        }
-    };
-
     const emitStructuredLog = (stepMode, message, snapshot) => {
         if (typeof options.onStructuredLog !== "function") {
             return;
@@ -2556,13 +2538,6 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         reg.active = false;
         const holdsGlobalBest = regionHoldsGlobalBest(reg);
         if (holdsGlobalBest) leaderConverged = true;
-        emitStepLog({
-            type: "REGION_CONVERGED",
-            stepNumber: currentExecutionCount,
-            regionId: reg.id,
-            holdsGlobalBest,
-            bestValue: reg.bestLoad
-        });
     };
 
     const updateTrustRegions = (normX, load, violation, outcomeStatus, sourceRegionId = -1) => {
@@ -2702,18 +2677,12 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             const reg = searchRegions[searchRegions.length - 1];
             if (reg && reg.active) reg.length = TR_LENGTH_INIT / 2;
         }
-        emitStepLog({
-            type: "VERIFICATION_STARTED",
-            stepNumber: currentExecutionCount,
-            regions: searchRegions.filter(r => r.active).map(r => ({ id: r.id, bestVal: r.bestLoad, length: r.length }))
-        });
     };
 
     // Поочерёдный поиск нескольких целей (restoreConvergence) — тот же непрерывный поиск, разбитый
     // на шаги: без перепроверки, как при «Продолжить»
     const isUserContinue = Boolean(state) && !state.restoreConvergence;
     if (isUserContinue) {
-        emitStepLog({ type: "OPTIMIZER_CONTINUED", stepNumber: currentExecutionCount });
         // Продолжение по команде пользователя: даём лидеру ещё один шанс —
         // оживляем его сошедшийся регион с половинным начальным размером
         leaderConverged = false;
@@ -3038,12 +3007,6 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             if (!c.feasible) allConstraintsFeasible = false;
         }
         const abortProgress = recordedAbortProgress?.percent;
-        emitStepLog({
-            stepNumber: currentExecutionCount,
-            statusType,
-            value: Number.isFinite(load) ? load : null,
-            violation: Number.isFinite(totalViolation) ? totalViolation : null
-        });
         const abortCurrentLoad = recordedAbortProgress?.currentLoad;
         const abortPredictedLoad = recordedAbortProgress?.predictedFinalLoad;
         const allConstraintsFinite = normalizedConstraints.every(c => Number.isFinite(c.excess));
@@ -3127,46 +3090,6 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             !isError &&
             Number.isFinite(load) &&
             allConstraintsFinite;
-        // готовый расчёт другой цели — без прогноза модели (калибровка прогноза по нему не ведётся)
-        const isInitialPoint = customTag && (
-            customTag.startsWith("SHARED_") ||
-            customTag.startsWith("PRESET_") ||
-            customTag.startsWith("RANDOM_INIT_") ||
-            customTag.startsWith("INIT")
-        );
-        if (!isInitialPoint) {
-            const acc = metrics?.accuracy;
-            const timeErr = acc?.timeIntegrationErrorC;
-            // ошибка сетки — сумма модулей частей по толщине и ширине (как в оценке сверху)
-            const gridItemErr = Math.abs(acc?.spatialGridErrorXC) + Math.abs(acc?.spatialGridErrorYC);
-            const picardErr = Number.isFinite(acc?.picardConvergenceErrorC)
-                ? Math.abs(acc.picardConvergenceErrorC)
-                : NaN;
-
-            emitStepLog({
-                type: "SIMULATION_EVALUATION",
-                stepNumber: currentExecutionCount,
-                customTag,
-                statusType,
-                status: isAborted ? "ABORT" : (isError ? "ERROR" : "SUCCESS"),
-                isValidObservation,
-                observedMetrics: {
-                    value: Number.isFinite(load) ? load : null,
-                    violation: Number.isFinite(totalViolation) ? totalViolation : null,
-                    constraints: normalizedConstraints.map((c, idx) => ({
-                        name: rawConstraints[idx]?.name || `c_${idx}`,
-                        value: Number.isFinite(rawConstraints[idx]?.value) ? rawConstraints[idx].value : null,
-                        violation: Number.isFinite(c.violation) ? c.violation : null,
-                        feasible: c.feasible
-                    })),
-                    timeErr: Number.isFinite(timeErr) ? timeErr : null,
-                    gridItemErr: Number.isFinite(gridItemErr) ? gridItemErr : null,
-                    picardErr: Number.isFinite(picardErr) ? picardErr : null,
-                    linearResidual: Number.isFinite(acc?.linearResidual) ? acc.linearResidual : null,
-                    abortProgress: abortProgress ?? null
-                }
-            });
-        }
         if (isValidObservation) {
             ensureConstraintSlots(normalizedConstraints, rawConstraints);
             updateConstraintResolutions(rawConstraints);
@@ -3808,13 +3731,12 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
 
         // Лидеру — половина локальной квоты, остальное поровну между прочими регионами
         const leaderRegion = getLeaderRegion();
-        let localGenerated = 0;
         for (const reg of activeRegions) {
             const share = activeRegions.length === 1
                 ? 1
                 : (reg === leaderRegion ? 0.5 : 0.5 / Math.max(1, activeRegions.length - (leaderRegion ? 1 : 0)));
             const quota = Math.max(4, Math.round(localCount * share));
-            localGenerated += sampleRegionCloud(reg, quota, addCandidate);
+            sampleRegionCloud(reg, quota, addCandidate);
         }
 
         // Общие кандидаты — после облаков регионов: точка, взятая из облака, должна числиться за регионом
@@ -3825,10 +3747,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             sobolState: globalSobolState,
             seenKeys: seenCandidateKeys
         }).points.map(space.fromSobolPoint);
-        let globalGenerated = 0;
-        for (const q of globalPoints) {
-            if (addCandidate(q, "GLOBAL", -1)) globalGenerated++;
-        }
+        for (const q of globalPoints) addCandidate(q, "GLOBAL", -1);
 
         // ---------------------------------------------------------------
         // 7.10.5. ОЦЕНКА ПУЛА: EI с ограничениями (или вероятность допустимости)
@@ -3932,16 +3851,12 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         };
 
         const scored = [];
-        let invalidPredictionCount = 0;
         let bestFeasibilityScore = 0;
         let explorationIdx = -1;
         let explorationScore = -Infinity;
         for (let c = 0; c < candidates.length; c++) {
             const s = scoreCandidate(candidates[c]);
-            if (!s) {
-                invalidPredictionCount++;
-                continue;
-            }
+            if (!s) continue;
             scored.push({ idx: c, ...s });
             bestFeasibilityScore = Math.max(bestFeasibilityScore, s.stats.pFeasible);
             if (candidateSources[c].type === "GLOBAL") {
@@ -3963,7 +3878,6 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         // ---------------------------------------------------------------
         // 7.10.5b. ЛОКАЛЬНАЯ ОПТИМИЗАЦИЯ EI ОТ ЛУЧШИХ КАНДИДАТОВ (внутри коробки региона)
         // ---------------------------------------------------------------
-        const eiOptStats = { starts: 0, improvements: 0 };
         if (hasFeasibleResult && scored.length > 0) {
             const evalPointAcquisition = (candX) => {
                 const evalPred = evaluateCandidatePredictions(candX);
@@ -4088,7 +4002,6 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             const registerLocalCandidate = (q, qScored, regionId) => {
                 if (!addCandidate(q, "LOCAL_EI_OPT", regionId)) return;
                 if (qScored.acquisition >= EI_NEGLIGIBLE && qScored.acquisition > bestAcquisition * 1.005) {
-                    eiOptStats.improvements++;
                     bestAcquisition = qScored.acquisition;
                     nextBestX = q.x;
                     bestCandidateStats = qScored.stats;
@@ -4192,7 +4105,6 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             for (const entry of startEntries) {
                 const startQ = space.quantize(entry.x);
                 if (!startQ) continue;
-                eiOptStats.starts++;
                 const reg = entry.regionId >= 0 ? searchRegions.find(r => r.id === entry.regionId && r.active) : null;
                 // Коробка доверия: регион-источник или (для глобальных стартов) начальный размер
                 const halfWidths = regionHalfWidths(reg ? reg.length : TR_LENGTH_INIT / 2);
@@ -4286,12 +4198,6 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                 infeasibleStallCount = 0;
             }
             if (infeasibleStallCount >= infeasiblePatience) {
-                emitStepLog({
-                    type: "EARLY_STOP_LIKELY_INFEASIBLE",
-                    stepNumber: currentExecutionCount,
-                    bestFeasibilityProbability: bestFeasibilityScore,
-                    leastViolation: fallbackViolation
-                });
                 emitStructuredLog(
                     "SYSTEM",
                     `⚠️ Early stop at step #${currentExecutionCount}: constraints look unsatisfiable in this parameter range (max P(feasible) < ${INFEASIBLE_PROBABILITY_THRESHOLD}). Returning the least-violating configuration.`,
@@ -4338,13 +4244,6 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                         lead.failureCount = 0;
                         lead.successCount = 0;
                         lead.lastStep = null;
-                        emitStepLog({
-                            type: "REGION_SHRUNK_BY_MODEL",
-                            stepNumber: currentExecutionCount,
-                            regionId: lead.id,
-                            length: lead.length,
-                            bestPoolAcquisition
-                        });
                     }
                     continue;
                 }
@@ -4352,7 +4251,6 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         }
 
         let selectionMethod = hasFeasibleResult ? "CONSTRAINED_EXPECTED_IMPROVEMENT" : "FEASIBILITY_SEARCH";
-        let selectionFallbackReason = null;
         if (!forceExploit && hasFeasibleResult && bestPoolAcquisition < EI_NEGLIGIBLE && explorationIdx >= 0) {
             // Лидер уже сошёлся и улучшения нигде нет — изучаем самое неопределённое место
             nextBestX = candidates[explorationIdx];
@@ -4360,11 +4258,9 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             const s = scored.find(e => e.idx === explorationIdx);
             bestCandidateStats = s ? s.stats : null;
             selectionMethod = "UNCERTAINTY_EXPLORATION";
-            selectionFallbackReason = "NON_POSITIVE_CONSTRAINED_EI";
         }
         if (!nextBestX) {
             selectionMethod = "RANDOM_FALLBACK";
-            selectionFallbackReason = "NO_VALID_CANDIDATE";
             const fallback = generateRandomPoint(evaluatedKeys);
             if (!fallback) break;
             nextBestX = fallback.x;
@@ -4377,7 +4273,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         const resolvedSelectedPhysical = space.quantize(nextBestX)?.physical || space.toPhysical(nextBestX);
 
         // ---------------------------------------------------------------
-        // 7.10.7. ФИКСАЦИЯ РЕШЕНИЯ И ДИАГНОСТИКА
+        // 7.10.7. ФИКСАЦИЯ РЕШЕНИЯ
         // ---------------------------------------------------------------
         const stats = bestCandidateStats;
         pendingDecision = {
@@ -4396,79 +4292,6 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                 }
                 : null
         };
-        emitStepLog({
-            type: "CANDIDATE_SELECTION_EVALUATION",
-            stepNumber: currentExecutionCount + 1,
-            selectionMethod,
-            fallbackReason: selectionFallbackReason,
-            candidatesEvaluated: candidates.length,
-            bestAcquisitionScore: bestAcquisition,
-            bestFeasibilityScore,
-            chosenSource: chosenSource.type,
-            chosenRegionId: chosenSource.regionId,
-            objectiveTransform: objT.mode,
-            gpScales: {
-                objective: Array.from(loadGP.lengthScales),
-                objectiveLML: loadGP.logMarginalLikelihood,
-                // σ шума, найденная по правдоподобию, в единицах метрики (около предела / лучшего значения)
-                objectiveNoiseStd: gBestMetrics
-                    ? Math.sqrt(loadGP.noiseVariance) / objT.slope(gBestLoad)
-                    : null,
-                constraints: globalConstraintModels.map((cGP, idx) => ({
-                    name: constraintNames[idx] || `c_${idx}`,
-                    scales: Array.from(cGP.lengthScales),
-                    lml: cGP.logMarginalLikelihood,
-                    noiseStd: Math.sqrt(cGP.noiseVariance) * (constraintScales[idx] + Math.abs(constraintTols[idx] || 0))
-                }))
-            },
-            eiOptStats,
-            convergenceState: {
-                gBestValue: gBestMetrics ? gBestLoad : null,
-                gBestStep: runtime.bestStepNumber,
-                stepsWithoutImprovement: stepsWithoutGlobalImprovement,
-                lowEIConsecutiveCount
-            },
-            poolDiagnostics: {
-                totalCandidatesInPool: candidates.length,
-                globalGenerated,
-                localGenerated,
-                invalidPredictions: invalidPredictionCount
-            },
-            constraintsCalibration: constraintNames.map((name, idx) => ({
-                name,
-                rho: constraintCorrelations[idx]?.rho ?? 0,
-                rawRho: constraintCorrelations[idx]?.rawRho ?? 0,
-                samples: constraintCorrelations[idx]?.samples ?? 0,
-                sigmaScale: constraintSigmaCalibrations[idx] ?? 1.0
-            })),
-            objectiveSigmaCalibration: loadSigmaCalibration,
-            selectedCandidatePrediction: stats
-                ? {
-                    predictedValue: objT.inverse(stats.loadPrediction.meanLog),
-                    predictedConstraints: (stats.allConstraintPredictions || []).map((cPred, idx) => ({
-                        name: constraintNames[idx] || `c_${idx}`,
-                        predictedValue: cPred ? (Math.exp(cPred.meanLog) - 1) : null,
-                        sigmaLog: cPred?.sigmaLog ?? null,
-                        pFeasible: cPred ? probabilityBelow(cPred, constraintLimitsGP[idx]) : null
-                    })),
-                    jointFeasibility: stats.pFeasible,
-                    expectedImprovement: stats.ei
-                }
-                : "No predictions available (Random Fallback)",
-            selectedParams: resolvedSelectedPhysical,
-            regionsDiagnostics: searchRegions.map(reg => ({
-                id: reg.id,
-                active: reg.active,
-                converged: reg.converged,
-                length: reg.length,
-                bestVal: reg.bestLoad,
-                bestViol: reg.bestViolation,
-                successCount: reg.successCount,
-                failureCount: reg.failureCount,
-                attempts: reg.attempts,
-                improvements: reg.improvements
-            }))
-        });
 
         const stepBeforeEval = runtime.significantBestStep || 0;
         await evaluate(resolvedSelectedPhysical, nextBestX);
@@ -4498,12 +4321,6 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         // Страховка: модель долго нигде не видит улучшения — останавливаемся при любом состоянии регионов
         const hardLowEIStop = lowEIConsecutiveCount >= Math.max(15, 3 * (numParams + 2));
         if ((leaderConverged && lowEIConsecutiveCount >= convergenceLowEISteps) || hardLowEIStop) {
-            emitStepLog({
-                type: "EARLY_STOP_CONVERGED",
-                stepNumber: currentExecutionCount,
-                stepsWithoutGlobalImprovement,
-                lowEIConsecutiveCount
-            });
             emitStructuredLog(
                 "SYSTEM",
                 `⚡ Search converged at step #${currentExecutionCount}: the best point is refined down to one grid cell and the model sees no promising regions left.`,
@@ -4526,28 +4343,6 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
     const finalLoad = gBestMetrics ? gBestLoad : fallbackLoad;
     const finalConstraints = gBestMetrics ? gBestConstraints : fallbackConstraints;
 
-    emitStepLog({
-        type: "OPTIMIZER_FINISHED",
-        totalSteps: currentExecutionCount,
-        goal: goalDirection,
-        result: {
-            params: finalPhysical,
-            achievedValue: finalLoad,
-            constraints: finalConstraints || [],
-            isFallbackActivated: !gBestMetrics,
-            bestStep: runtime.bestStepNumber
-        },
-        training: {
-            observations: observedX.length,
-            completeObservations: observedIsComplete.filter(Boolean).length,
-            abortObservations: observedIsComplete.filter(value => !value).length,
-            objectiveObservations: observedLogLoad.length,
-            constraintObservations: observedLogConstraints.map((arr, idx) => ({
-                name: constraintNames[idx] || `c_${idx}`,
-                count: arr.length
-            }))
-        }
-    });
     return {
         optimalLimits: finalPhysical,
         metrics: {
@@ -4560,11 +4355,9 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             technicalMetrics: finalMetrics,
             stoppedEarly
         },
-        diagnosticLogText: diag.getText(),
         resumeState: {
             expectedGain,
             convergence: { consecutiveMatrixFailures, stepsWithoutGlobalImprovement, lowEIConsecutiveCount, infeasibleStallCount, infeasibleRefViolation },
-            diagnosticLines: diag.getLines(),
             goalDirection,
             objectiveTolerance,
             objectiveShift,

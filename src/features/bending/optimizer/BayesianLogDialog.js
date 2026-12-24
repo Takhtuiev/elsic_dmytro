@@ -29,7 +29,6 @@ import {
     getApplicableTasks,
     resolveOptimizerTask
 } from "./optimizer.config";
-import { downloadDiagnosticLog } from "./optimizerDiagnostics";
 import { resolveMachine, useCatalog } from "../data/catalog";
 
 // ============================================================================
@@ -1102,7 +1101,6 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
             return;
         }
         if (msg.status === "success") {
-            downloadDiagnosticLog(msg.data?.diagnosticLogText);
             const steps = msg.data?.metrics?.searchStepsMade;
             if (Number.isFinite(steps)) {
                 setCompletedSteps(steps);

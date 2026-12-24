@@ -112,7 +112,7 @@ export const GRID_LOAD_TASK = defineTask({
                 const it = res?.technicalMetrics?.iterations;
                 return it?.totalTimeSteps > 0 ? 0.5 * res.technicalMetrics.cpuWorkloadUnits / it.totalTimeSteps : NaN;
             },
-            max: 150e6,
+            max: 200e6,
             growsOnly: true
         },
         errorScore: {
