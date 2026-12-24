@@ -6,11 +6,12 @@ import { ACCURACY_MODES, ACCURACY_TOLERANCES, FORMING_CENTER_TARGET } from "../s
 import { createSimulation, defaultTargetValue } from "../simulation/simulationSettings";
 import { NumberRow, SegmentedRow, SettingsSection, ToggleRow } from "./settingsKit";
 
+// note — что значит цель, видно под полем значения
 const TARGET_TYPES = [
-    { value: FORMING_CENTER_TARGET, label: "Mean at bending", unit: "°C", hint: "mean over the thickness after the pause", note: "Heats until the sheet, after the pause, is as close as possible to this temperature through its whole thickness. By default it is the middle of the material's forming range." },
-    { value: "minTemperature", label: "Min. temperature", unit: "°C", hint: "coldest point of the section" },
-    { value: "surfaceTemperature", label: "Surface", unit: "°C", hint: "hotter surface" },
-    { value: "time", label: "Time", unit: "s", hint: "fixed heating time" }
+    { value: FORMING_CENTER_TARGET, label: "Mean at bending", unit: "°C", note: "Heats until the sheet, after the pause, is as close as possible to this temperature through its whole thickness. By default it is the middle of the material's forming range." },
+    { value: "minTemperature", label: "Min. temperature", unit: "°C", note: "Heats until the coldest point of the thickness reaches this temperature. The cooling during the pause is not taken into account. By default it is the middle of the material's forming range." },
+    { value: "surfaceTemperature", label: "Surface", unit: "°C", note: "Heats until the hotter of the two surfaces reaches this temperature. The inside of the sheet stays colder. By default it is the middle of the material's forming range." },
+    { value: "time", label: "Time", unit: "s", note: "Heats for exactly this time, whatever temperature the sheet reaches. By default it is the last calculated heating time of this part." }
 ];
 
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -98,14 +99,11 @@ export default function SimulationContent({ value = {}, onChange, material, heat
                     />
                     <NumberRow
                         label="Target value"
-                        hint={targetType.hint}
                         value={target?.value}
                         onChange={(v) => update((prev) => ({ target: { ...prev.target, value: v } }))}
                         unit={targetType.unit}
                     />
-                    {targetType.note && (
-                        <Typography sx={{ fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.4, py: 0.5 }}>{targetType.note}</Typography>
-                    )}
+                    <Typography sx={{ fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.4, py: 0.5 }}>{targetType.note}</Typography>
                 </SettingsSection>
 
                 <SettingsSection title="Solver">
