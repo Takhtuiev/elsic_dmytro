@@ -593,7 +593,7 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
     const validationError = useMemo(() => validateProfile(profile), [profile]);
     const view = profile?.view;
 
-    const matKFactor = profile?.material?.kFactor ?? 0;
+    const kFactor = profile?.machine?.kFactor ?? 0;
     const profileWidth = Number(profile?.width);
     const profileThickness = Number(profile?.thickness);
 
@@ -726,8 +726,8 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
     );
 
     const spatialCharts = useMemo(
-        () => buildSpatialCharts(rawData, baseYAxis, processYAxis, matKFactor, themeColors, layerColors),
-        [rawData, baseYAxis, processYAxis, matKFactor, themeColors, layerColors]
+        () => buildSpatialCharts(rawData, baseYAxis, processYAxis, kFactor, themeColors, layerColors),
+        [rawData, baseYAxis, processYAxis, kFactor, themeColors, layerColors]
     );
 
     // --- Показатели ---
@@ -745,8 +745,8 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
     );
     const toolRadius = Number(profile?.machine?.rTool ?? profile?.rTool);
     const requiredZoneWidth = useMemo(
-        () => (governingBend ? calculateRequiredZoneWidth(governingBend.angle, toolRadius, profileThickness, matKFactor) : null),
-        [governingBend, toolRadius, profileThickness, matKFactor]
+        () => (governingBend ? calculateRequiredZoneWidth(governingBend.angle, toolRadius, profileThickness, kFactor) : null),
+        [governingBend, toolRadius, profileThickness, kFactor]
     );
     // Зона уже требуемой — сколько толщины всё же готово к гибке на её краю (наименьшая доля в пределах
     // требуемой зоны). Почти вся толщина — жёлтым (гибка возможна, но на краю с напряжениями), мало — красным

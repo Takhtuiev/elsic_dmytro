@@ -59,7 +59,6 @@ export function prepareGeometryData(material, result2D, ui = {}) {
     const { xCoordinatesMm: xCoordinatesMmH, Nx: NxH, T: heating } = heatingPhase;
     const thickness = xCoordinatesMm[Nx - 1];
     const width = (yCoordinatesMm[Ny - 1] * 2);
-    const matKFactor = material?.kFactor ?? 0;
 
     // Расчет дельта Т для вертикального среза прямо на месте
     let heatingMaxT = -Infinity, heatingMinT = Infinity;
@@ -282,7 +281,6 @@ export function prepareGeometryData(material, result2D, ui = {}) {
     return {
         thickness,
         width,
-        matKFactor,
         xCoordinatesMm,
         bendZoneHalfWidth,
         bendZoneLevel,

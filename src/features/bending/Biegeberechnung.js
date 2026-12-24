@@ -118,7 +118,7 @@ const profileGeometryOf = (state) => buildProfileGeometry({
     ...state,
     ...state.geometry,
     rTool: state.machine?.rTool,
-    kFactor: state.material?.kFactor
+    kFactor: state.machine?.kFactor
 });
 
 const normalizeAngle = (a) => ((a + 180) % 360 + 360) % 360 - 180;
@@ -441,10 +441,10 @@ function BendingWorkspace({ initialState }) {
         () => ({
             ...state,
             ...geometry,
-            kFactor: material?.kFactor,
+            kFactor: machine?.kFactor,
             rTool: machine?.rTool
         }),
-        [state, geometry, material, machine]
+        [state, geometry, machine]
     );
 
     const builtGeometry = useMemo(() => buildProfileGeometry(geometryProfile), [geometryProfile]);
@@ -696,7 +696,7 @@ function BendingWorkspace({ initialState }) {
                     <SetupRow label="Machine">
                         <PickerButton
                             value={machine?.name}
-                            detail={Number.isFinite(Number(machine?.rTool)) ? `tool radius ${machine.rTool} mm` : undefined}
+                            detail={Number.isFinite(Number(machine?.rTool)) ? `tool radius ${machine.rTool} mm · K ${machine.kFactor ?? "—"}` : undefined}
                             onClick={openMachineDialog}
                         />
                     </SetupRow>
@@ -704,7 +704,7 @@ function BendingWorkspace({ initialState }) {
                         <PickerButton
                             value={material?.name}
                             detail={Number.isFinite(Number(material?.minFormingTemp))
-                                ? `forming ${material.minFormingTemp}–${material.maxFormingTemp} °C · K ${material.kFactor}`
+                                ? `forming ${material.minFormingTemp}–${material.maxFormingTemp} °C`
                                 : undefined}
                             onClick={openMaterialDialog}
                         />

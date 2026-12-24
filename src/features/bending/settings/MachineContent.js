@@ -43,6 +43,8 @@ export const HEATER_GROUPS = [
         ]
     }
 ];
+// Положение нейтрального слоя: зависит от радиуса, толщины и способа гибки, поэтому задаётся у станка
+export const K_FACTOR_HINT = "neutral axis position from the inner surface, 0 … 0.5; from a test bend";
 export const HEATER_COLUMNS = [{ key: "top", label: "Top" }, { key: "bottom", label: "Bottom" }];
 
 export const getPath = (obj, path) => path.reduce((o, k) => (o == null ? undefined : o[k]), obj);
@@ -117,6 +119,7 @@ export default function MachineContent({ value = {}, onChange }) {
     });
     const generalRows = [
         { key: "rTool", label: "Tool radius", hint: "inner bend radius", unit: "mm", value: value?.rTool },
+        { key: "kFactor", label: "K-factor", hint: K_FACTOR_HINT, unit: "", value: value?.kFactor },
         { key: "pidPhaseOffsetSeconds", label: "Regulator phase offset", unit: "s", value: value?.pidPhaseOffsetSeconds ?? 0, hint: "shifts both regulator cycles" }
     ];
 

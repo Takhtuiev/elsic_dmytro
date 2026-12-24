@@ -177,7 +177,7 @@ const getContoursHalfWidth = (width, contourGraphsRaw) => {
     return Math.ceil(maxXRaw / step) * step;
 };
 
-const createContoursAxes = (roundedXMax, lastXCoord, matKFactor, colors) => {
+const createContoursAxes = (roundedXMax, lastXCoord, kFactor, colors) => {
     const xLines = [{ value: 0, color: colors.textSecondary, priority: 20 }];
 
     return {
@@ -189,7 +189,7 @@ const createContoursAxes = (roundedXMax, lastXCoord, matKFactor, colors) => {
             // Нейтральная ось K·t — первой: из совпадающих по значению линий график показывает
             // первую, и при K = 0.5 синяя линия K иначе скрывалась бы линией середины.
             lines: [
-                { value: lastXCoord * matKFactor, color: colors.infoMain },
+                { value: lastXCoord * kFactor, color: colors.infoMain },
                 { value: lastXCoord / 2, color: alpha(colors.divider, 0.3) },
             ],
             ranges: [],
@@ -333,7 +333,7 @@ export const buildHeaterDynamicsChart = (
 };
 
 // processYAxis — общая шкала графиков процесса (processTemperatureAxis), для графика по ширине
-export const buildSpatialCharts = (rawData, baseYAxis, processYAxis, matKFactor, colors, layerColors) => {
+export const buildSpatialCharts = (rawData, baseYAxis, processYAxis, kFactor, colors, layerColors) => {
     const chart3YAxis = processYAxis;
 
     if (!rawData) {
@@ -408,7 +408,7 @@ export const buildSpatialCharts = (rawData, baseYAxis, processYAxis, matKFactor,
                 { name: "After pause (bending)", points: vertPointsPause || [], nodePoints: vertNodesPause, color: colors.textPrimary, opacity: 1, lineWidth: 1.8 },
             ],
             axes: {
-                x: { unit: "mm", lines: [{ value: thickness * matKFactor, color: colors.infoMain }, { value: thickness / 2, color: colors.textSecondary }], ranges: [] },
+                x: { unit: "mm", lines: [{ value: thickness * kFactor, color: colors.infoMain }, { value: thickness / 2, color: colors.textSecondary }], ranges: [] },
                 y: baseYAxis,
             },
         },
@@ -435,7 +435,7 @@ export const buildSpatialCharts = (rawData, baseYAxis, processYAxis, matKFactor,
             graphs: contourGraphs,
             showLabels: false,
             showPoints: false,
-            axes: createContoursAxes(contoursHalfWidth, lastXCoord, matKFactor, colors),
+            axes: createContoursAxes(contoursHalfWidth, lastXCoord, kFactor, colors),
             fillPolygons,
             legend,
             probe,

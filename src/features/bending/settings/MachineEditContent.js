@@ -4,7 +4,7 @@ import React, { useCallback } from "react";
 import { Box, MenuItem, TextField, Typography } from "@mui/material";
 import { useCatalog } from "../data/catalog";
 import { PropertyEditTable, TABLES_GRID_SX } from "./settingsKit";
-import { BoxProfileTitle, HEATER_COLUMNS, HEATER_GROUPS, getPath, pathKey } from "./MachineContent";
+import { BoxProfileTitle, HEATER_COLUMNS, HEATER_GROUPS, K_FACTOR_HINT, getPath, pathKey } from "./MachineContent";
 
 // Выбор профиля короба; у нижнего нагревателя пустой выбор — профиль верхнего
 function BoxProfileSelect({ label, value, onChange, profiles, allowInherit }) {
@@ -67,6 +67,7 @@ export default function MachineEditContent({ value = {}, onChange }) {
     }));
     const generalRows = [
         { key: "rTool", label: "Tool radius", hint: "inner bend radius", unit: "mm", value: value?.rTool ?? "" },
+        { key: "kFactor", label: "K-factor", hint: K_FACTOR_HINT, unit: "", value: value?.kFactor ?? "", step: 0.01, max: 0.5 },
         { key: "pidPhaseOffsetSeconds", label: "Regulator phase offset", hint: "shifts both regulator cycles", unit: "s", value: value?.pidPhaseOffsetSeconds ?? "", min: -1e9 }
     ];
 

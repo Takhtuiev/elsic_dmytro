@@ -38,12 +38,6 @@ export const MATERIAL_SECTIONS = [
             { key: "emissivity", label: "Emissivity", unit: "", hint: "0 … 1", step: 0.01, max: 1 },
             { key: "surfaceReflectance", label: "Surface reflectance", unit: "", hint: "0 … 1", step: 0.01, max: 1 }
         ]
-    },
-    {
-        title: "Bending",
-        props: [
-            { key: "kFactor", label: "K-factor", unit: "", hint: "neutral axis position, 0 … 0.5", step: 0.01, max: 0.5 }
-        ]
     }
 ];
 
