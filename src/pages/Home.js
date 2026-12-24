@@ -2,23 +2,23 @@ import React from "react";
 import {
     Box,
     Button,
+    Chip,
     Container,
     Grid,
     Paper,
     Typography,
     useTheme,
 } from "@mui/material";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import CalculateIcon from "@mui/icons-material/Calculate";
 import StraightenIcon from "@mui/icons-material/Straighten";
 import ConstructionIcon from "@mui/icons-material/Construction";
 import ArchitectureIcon from "@mui/icons-material/Architecture";
-import EngineeringIcon from "@mui/icons-material/Engineering"; // Импортируем иконку
+import ShowChartIcon from "@mui/icons-material/ShowChart";
 
 function Home() {
     const theme = useTheme();
-    const navigate = useNavigate();
     const isDark = theme.palette.mode === "dark";
 
     return (
@@ -27,7 +27,7 @@ function Home() {
                 <Container maxWidth="lg">
                     <Box sx={{ py: { xs: 3.5, md: 4.5 } }}>
                         <Typography sx={{ color: "primary.main", fontSize: 12, fontWeight: 800, letterSpacing: 2, mb: 1 }}>
-                            ELSIC_Dmytro • TECHNICAL TOOLS
+                            ELSIC_Dmytro
                         </Typography>
                         <Typography component="h1" sx={{ fontSize: { xs: "2rem", md: "2.7rem" }, fontWeight: 800, lineHeight: 1.15, letterSpacing: "-.03em", mb: 1 }}>
                             Technische Werkzeuge
@@ -49,87 +49,25 @@ function Home() {
                     </Box>
 
                     <Grid container spacing={2}>
-                        {/* Карточка 1: Термическая гибка */}
-                        <Grid size={{ xs: 12, sm: 6, md: 4 }}>
-                            <Paper
-                                onClick={() => navigate("/biegeberechnung")}
-                                elevation={0}
-                                sx={{
-                                    height: "100%",
-                                    minHeight: 145,
-                                    p: 2.5,
-                                    cursor: "pointer",
-                                    bgcolor: "background.paper",
-                                    border: "1px solid",
-                                    borderColor: "divider",
-                                    borderRadius: 2,
-                                    transition: "all .2s ease",
-                                    "&:hover": {
-                                        borderColor: "primary.main",
-                                        transform: "translateY(-2px)",
-                                        boxShadow: isDark ? "0 10px 30px rgba(0,0,0,.3)" : "0 10px 30px rgba(20,70,80,.10)"
-                                    },
-                                    "&:focus-visible": {
-                                        outline: "3px solid",
-                                        outlineColor: "primary.main",
-                                        outlineOffset: 2
-                                    }
-                                }}
-                            >
-                                <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mb: 2 }}>
-                                    <Box sx={{ width: 40, height: 40, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 1.5, bgcolor: isDark ? "rgba(80,190,210,.12)" : "rgba(40,150,170,.10)", color: "primary.main" }}>
-                                        <ArchitectureIcon sx={{ fontSize: 22 }} />
-                                    </Box>
-                                    <Box>
-                                        <Typography sx={{ fontSize: 11, fontWeight: 800, letterSpacing: 1.2, color: "primary.main" }}>
-                                            BERECHNUNG
-                                        </Typography>
-                                        <Typography variant="caption" color="text.secondary" >
-                                            Thermoplastische Materialien
-                                        </Typography>
-                                    </Box>
-                                </Box>
-                                <Typography component="h3" sx={{ fontSize: "1.25rem", fontWeight: 700, mb: 0.7 }}>
-                                    Thermische Biegung
-                                </Typography>
-                                <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.55, mb: 1.5 }} >
-                                    Berechnung der Parameter für die thermische Biegung von PVC und anderen Thermoplasten.
-                                </Typography>
-                                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 2 }}>
-                                    <Typography variant="caption" color="text.secondary" >
-                                        <Box component="span" sx={{ fontWeight: 700, color: "primary.main" }} >
-                                            PVC
-                                        </Box>
-                                        {" "}• weitere Thermoplaste
-                                    </Typography>
-                                    <Button
-                                        variant="contained"
-                                        size="small"
-                                        endIcon={ <ArrowForwardIcon sx={{ fontSize: "17px !important" }} /> }
-                                        onClick={event => {
-                                            event.stopPropagation();
-                                            navigate("/biegeberechnung");
-                                        }}
-                                        sx={{ textTransform: "none", fontWeight: 700, boxShadow: "none", px: 1.5, "&:hover": { boxShadow: "none" } }}
-                                    >
-                                        Öffnen
-                                    </Button>
-                                </Box>
-                            </Paper>
-                        </Grid>
-
-                        {/* Карточка 2: Инженерные расчеты */}
                         <ToolCard
-                            icon={<EngineeringIcon />}
-                            subTitle="INGENIEURWESEN"
-                            caption="Konstruktion & Analyse"
-                            title="Ingenieurberechnungen"
-                            text="Komplexe ingenieurtechnische Berechnungen und statische Analysen."
-                            tags={<><Box component="span" sx={{ fontWeight: 700, color: "primary.main" }}>Statik</Box> • Mechanik</>}
+                            icon={<ArchitectureIcon />}
+                            subTitle="BERECHNUNG"
+                            caption="Thermoplastische Materialien"
+                            title="Thermische Biegung"
+                            text="Berechnung der Parameter für die thermische Biegung von PVC und anderen Thermoplasten."
+                            tags={<><Box component="span" sx={{ fontWeight: 700, color: "primary.main" }}>PVC</Box> • weitere Thermoplaste</>}
+                            path="/biegeberechnung"
+                        />
+                        <ToolCard
+                            icon={<ShowChartIcon />}
+                            subTitle="MESSUNG"
+                            caption="Biegemaschinen"
+                            title="Heizkörper-Temperaturen"
+                            text="Gemessener Temperaturverlauf der oberen und unteren Heizkörper beider Linien."
+                            tags={<><Box component="span" sx={{ fontWeight: 700, color: "primary.main" }}>Linie 1</Box> • Linie 2</>}
                             path="/ingenieur-berechnungen"
                         />
-
-                        {/* Карточка 3: Расчеты */}
+                        {/* Разделы без path ещё не готовы: карточка неактивна, «In Vorbereitung» */}
                         <ToolCard
                             icon={<CalculateIcon />}
                             subTitle="BERECHNUNG"
@@ -137,10 +75,7 @@ function Home() {
                             title="Berechnungen"
                             text="Weitere technische und mathematische Berechnungen für den Alltag."
                             tags={<><Box component="span" sx={{ fontWeight: 700, color: "primary.main" }}>Formeln</Box> • Werte</>}
-                            path="/berechnungen"
                         />
-
-                        {/* Карточка 4: Размеры и геометрия */}
                         <ToolCard
                             icon={<StraightenIcon />}
                             subTitle="GEOMETRIE"
@@ -148,10 +83,7 @@ function Home() {
                             title="Maße & Geometrie"
                             text="Maße, Abstände, Winkel und komplexe geometrische Berechnungen."
                             tags={<><Box component="span" sx={{ fontWeight: 700, color: "primary.main" }}>mm / Zoll</Box> • Winkel</>}
-                            path="/geometrie"
                         />
-
-                        {/* Карточка 5: Производство */}
                         <ToolCard
                             icon={<ConstructionIcon />}
                             subTitle="FERTIGUNG"
@@ -159,7 +91,6 @@ function Home() {
                             title="Fertigung"
                             text="Praktische Hilfswerkzeuge für die tägliche Arbeit an Maschinen."
                             tags={<><Box component="span" sx={{ fontWeight: 700, color: "primary.main" }}>CNC</Box> • Parameter</>}
-                            path="/fertigung"
                         />
                     </Grid>
 
@@ -174,7 +105,7 @@ function Home() {
     );
 }
 
-// Универсальный компонент ToolCard, повторяющий дизайн первой карточки
+// Карточка инструмента: открывается щелчком по всей карточке; без path — раздел ещё не готов
 function ToolCard({ icon, subTitle, caption, title, text, tags, path }) {
     const navigate = useNavigate();
     const theme = useTheme();
@@ -183,28 +114,25 @@ function ToolCard({ icon, subTitle, caption, title, text, tags, path }) {
     return (
         <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <Paper
-                onClick={() => path && navigate(path)}
+                onClick={path ? () => navigate(path) : undefined}
                 elevation={0}
                 sx={{
                     height: "100%",
                     minHeight: 145,
                     p: 2.5,
-                    cursor: "pointer",
                     bgcolor: "background.paper",
                     border: "1px solid",
                     borderColor: "divider",
                     borderRadius: 2,
-                    transition: "all .2s ease",
-                    "&:hover": {
-                        borderColor: "primary.main",
-                        transform: "translateY(-2px)",
-                        boxShadow: isDark ? "0 10px 30px rgba(0,0,0,.3)" : "0 10px 30px rgba(20,70,80,.10)"
-                    },
-                    "&:focus-visible": {
-                        outline: "3px solid",
-                        outlineColor: "primary.main",
-                        outlineOffset: 2
-                    }
+                    ...(path ? {
+                        cursor: "pointer",
+                        transition: "all .2s ease",
+                        "&:hover": {
+                            borderColor: "primary.main",
+                            transform: "translateY(-2px)",
+                            boxShadow: isDark ? "0 10px 30px rgba(0,0,0,.3)" : "0 10px 30px rgba(20,70,80,.10)"
+                        }
+                    } : { borderStyle: "dashed", filter: "grayscale(1)" })
                 }}
             >
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mb: 2 }}>
@@ -230,18 +158,21 @@ function ToolCard({ icon, subTitle, caption, title, text, tags, path }) {
                     <Typography variant="caption" color="text.secondary">
                         {tags}
                     </Typography>
-                    <Button
-                        variant="contained"
-                        size="small"
-                        endIcon={<ArrowForwardIcon sx={{ fontSize: "17px !important" }} />}
-                        onClick={event => {
-                            event.stopPropagation();
-                            if (path) navigate(path);
-                        }}
-                        sx={{ textTransform: "none", fontWeight: 700, boxShadow: "none", px: 1.5, "&:hover": { boxShadow: "none" } }}
-                    >
-                        Öffnen
-                    </Button>
+                    {path ? (
+                        <Button
+                            component={Link}
+                            to={path}
+                            variant="contained"
+                            size="small"
+                            endIcon={<ArrowForwardIcon sx={{ fontSize: "17px !important" }} />}
+                            onClick={(event) => event.stopPropagation()}
+                            sx={{ textTransform: "none", fontWeight: 700, boxShadow: "none", px: 1.5, "&:hover": { boxShadow: "none" } }}
+                        >
+                            Öffnen
+                        </Button>
+                    ) : (
+                        <Chip label="In Vorbereitung" size="small" variant="outlined" sx={{ color: "text.secondary" }} />
+                    )}
                 </Box>
             </Paper>
         </Grid>

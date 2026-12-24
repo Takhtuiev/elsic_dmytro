@@ -6,7 +6,12 @@ import LockIcon from "@mui/icons-material/LockOutlined";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import ContentCopyIcon from "@mui/icons-material/ContentCopyOutlined";
 import { useAuth } from "./AuthProvider";
-import { permissionTitle } from "./format";
+
+// Названия прав для этой страницы (в администрировании они на английском)
+const NEEDED = {
+    "calculation:use": "Berechnungen",
+    "users:manage": "Benutzerverwaltung"
+};
 
 const pulse = keyframes`
     0% { transform: scale(1); opacity: 0.6; }
@@ -36,7 +41,7 @@ export default function AccessDenied({ permission, role }) {
     const { user } = useAuth();
     const [copied, setCopied] = useState(false);
 
-    const needed = permission ? permissionTitle(permission) : role ? `Role “${role}”` : "Access to this page";
+    const needed = permission ? NEEDED[permission] ?? permission : role ? `Rolle „${role}“` : "Zugriff auf diese Seite";
 
     const copyEmail = async () => {
         try {
@@ -70,25 +75,25 @@ export default function AccessDenied({ permission, role }) {
                         <LockIcon />
                     </Box>
                     <Typography component="h1" sx={{ fontSize: "1.35rem", fontWeight: 700, letterSpacing: "-0.01em", mb: 0.75 }}>
-                        {user ? "You don’t have access yet" : "Access denied"}
+                        {user ? "Noch kein Zugriff" : "Zugriff verweigert"}
                     </Typography>
                     <Typography sx={{ fontSize: "0.9rem", color: "text.secondary", lineHeight: 1.55, maxWidth: 360, mx: "auto" }}>
-                        This page requires <Box component="strong" sx={{ color: "text.primary", fontWeight: 600 }}>{needed}</Box>.
-                        {" "}Ask an administrator to assign you a role that includes it.
+                        Für diese Seite benötigen Sie die Berechtigung <Box component="strong" sx={{ color: "text.primary", fontWeight: 600 }}>{needed}</Box>.
+                        {" "}Bitten Sie einen Administrator, Ihnen eine passende Rolle zuzuweisen.
                     </Typography>
                 </Box>
 
                 {user && (
                     <Box sx={{ px: { xs: 2.5, sm: 3.5 }, pb: 2.5 }}>
                         <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2, px: 1.75, py: 0.5 }}>
-                            <InfoRow label="Signed in as">
+                            <InfoRow label="Angemeldet als">
                                 <Typography noWrap sx={{ fontSize: "0.85rem", fontWeight: 500 }}>{user.email}</Typography>
-                                <Tooltip title={copied ? "Copied" : "Copy email for the administrator"}>
+                                <Tooltip title={copied ? "Kopiert" : "E-Mail-Adresse für den Administrator kopieren"}>
                                     <Box
                                         component="button"
                                         type="button"
                                         onClick={copyEmail}
-                                        aria-label="Copy email"
+                                        aria-label="E-Mail-Adresse kopieren"
                                         sx={{
                                             display: "inline-flex", p: 0.25, border: 0, bgcolor: "transparent", cursor: "pointer",
                                             color: copied ? "success.main" : "text.secondary", "&:hover": { color: "primary.main" }
@@ -98,10 +103,10 @@ export default function AccessDenied({ permission, role }) {
                                     </Box>
                                 </Tooltip>
                             </InfoRow>
-                            <InfoRow label="Your roles">
+                            <InfoRow label="Ihre Rollen">
                                 {user.roles.length
                                     ? user.roles.map((r) => <Chip key={r} label={r} size="small" variant="outlined" sx={{ height: 22 }} />)
-                                    : <Typography sx={{ fontSize: "0.85rem", color: "text.secondary" }}>none</Typography>}
+                                    : <Typography sx={{ fontSize: "0.85rem", color: "text.secondary" }}>keine</Typography>}
                             </InfoRow>
                         </Box>
                     </Box>
@@ -124,7 +129,7 @@ export default function AccessDenied({ permission, role }) {
                     >
                         <LiveDot />
                         <Typography sx={{ fontSize: "0.82rem", color: "text.secondary" }}>
-                            Waiting for access — the page opens automatically.
+                            Warten auf Freigabe – die Seite öffnet sich automatisch.
                         </Typography>
                     </Box>
                 )}
@@ -135,11 +140,11 @@ export default function AccessDenied({ permission, role }) {
                         onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/"))}
                         sx={{ textTransform: "none" }}
                     >
-                        Go back
+                        Zurück
                     </Button>
                     {user && (
                         <Button variant="outlined" onClick={() => navigate("/my_account")} sx={{ textTransform: "none" }}>
-                            My account
+                            Mein Konto
                         </Button>
                     )}
                 </Box>

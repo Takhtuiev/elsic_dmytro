@@ -25,7 +25,8 @@ const STORAGE = [
     { name: "sid", type: "Cookie (HttpOnly)", purpose: "Anmeldung: hält Sie angemeldet; enthält nur ein zufälliges Sitzungstoken", duration: "bis zu 30 Tage, verlängert sich bei Nutzung; Löschung bei Abmeldung" },
     { name: "g_oauth", type: "Cookie (HttpOnly)", purpose: "Nur während der Anmeldung mit Google: Schutz des Anmeldevorgangs (state, PKCE)", duration: "10 Minuten, wird nach der Anmeldung gelöscht" },
     { name: "colorMode", type: "Local Storage", purpose: "gewähltes Farbschema (hell/dunkel)", duration: "bis Sie es im Browser löschen" },
-    { name: "bending.solution.open", type: "Local Storage", purpose: "ob der Bereich „Solution“ auf- oder zugeklappt ist", duration: "bis Sie es im Browser löschen" }
+    { name: "bending.solution.open", type: "Local Storage", purpose: "ob der Bereich „Solution“ auf- oder zugeklappt ist", duration: "bis Sie es im Browser löschen" },
+    { name: "bending.lastPartId", type: "Local Storage", purpose: "Kennung des zuletzt geöffneten oder gespeicherten Teils, damit es beim nächsten Besuch wieder geöffnet wird", duration: "bis Sie es im Browser löschen" }
 ];
 
 export default function Datenschutz() {

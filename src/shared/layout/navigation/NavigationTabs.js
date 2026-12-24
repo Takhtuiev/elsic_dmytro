@@ -98,7 +98,7 @@ export default function NavigationMenu() {
                 },
             }}
         >
-            Home
+            Startseite
         </Box>
     ), [theme]);
 
@@ -162,7 +162,7 @@ export default function NavigationMenu() {
                     size="large"
                     onClick={() => setDrawerOpen(true)}
                     sx={{ color: theme.palette.text.primary }}
-                    aria-label="menu"
+                    aria-label="Menü öffnen"
                 >
                     <MenuIcon />
                 </IconButton>
@@ -198,7 +198,7 @@ export default function NavigationMenu() {
                         sx={{ px: 1, py: 1, color: "primary.main" }}
                     >
                         <ChevronLeftIcon sx={{ mr: 1 }} />
-                        <Typography variant="h6" color="primary">Меню</Typography>
+                        <Typography variant="h6" color="primary">Menü</Typography>
                     </ListItemButton>
 
                     {/* Список пунктов */}
@@ -227,7 +227,7 @@ export default function NavigationMenu() {
                             fullWidth
                             onClick={() => setDrawerOpen(false)}
                         >
-                            Закрити
+                            Schließen
                         </Button>
                     </Box>
                 </Drawer>

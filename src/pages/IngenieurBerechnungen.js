@@ -1,393 +1,117 @@
+// Измеренные температуры ТЭНов обеих линий (записи логгера). Цвет — нагреватель: верхний — синий,
+// нижний — зелёный; вертикальные линии и полосы того же цвета — экстремумы и размах его колебаний
 import React from "react";
-import {
-    Box,
-    Container,
-    Paper,
-    Typography,
-    useTheme,
-} from "@mui/material";
+import { Box, Container, Paper, Typography, useTheme } from "@mui/material";
+import { alpha } from "@mui/material/styles";
 import SvgLineChart from "../shared/charts/SvgLineChart";
 import {
-    chartDataCH1,
-    chartDataCH2,
-    chartDataCH3,
-    chartDataCH4,
-    chartDataCH5,
-    chartDataCH6,
-    chartDataCH7, chartDataCH8
+    chartDataCH1, chartDataCH2, chartDataCH3, chartDataCH4,
+    chartDataCH5, chartDataCH6, chartDataCH7, chartDataCH8
 } from "../features/bending/data/machineChartData";
 
-import {alpha} from "@mui/material/styles";
-// Исправленная запись (без сбоев датчика) — пунктиром поверх исходной, контрастным цветом
-// Импортируем ваш собственный SVG-компонент графика
+const LINE_1 = {
+    top: { times: [64, 168, 289, 390, 528], range: [230, 300] },
+    bottom: { times: [30, 146, 277, 413, 542], range: [270, 345] }
+};
+const LINE_2 = {
+    top: { times: [46, 93, 129, 177, 213, 260], range: [253, 273] },
+    bottom: { times: [35, 63, 93, 116, 142, 222, 253, 276], range: [275, 288] }
+};
 
-function IngenieurBerechnungen() {
+// marks — экстремумы и размах (только у записи, по которой они определены)
+// graphs: heater — нагреватель, name — подпись у курсора, faint — второстепенная кривая
+const CHARTS = [
+    {
+        title: "Linie 1, 27.10.2025",
+        note: "dünn: Linie 2 zum Vergleich",
+        marks: LINE_1,
+        graphs: [
+            { heater: "top", name: "Linie 1 oben", points: chartDataCH1, lineWidth: 2 },
+            { heater: "bottom", name: "Linie 1 unten", points: chartDataCH2, lineWidth: 2 },
+            { heater: "top", name: "Linie 2 oben", points: chartDataCH3, lineWidth: 0.7, faint: true },
+            { heater: "bottom", name: "Linie 2 unten", points: chartDataCH4, lineWidth: 0.7, faint: true }
+        ]
+    },
+    {
+        title: "Linie 1, 28.10.2025",
+        note: "kräftig: Anfang des Heizkörpers, blass: Ende",
+        graphs: [
+            { heater: "top", name: "oben, Anfang", points: chartDataCH7, lineWidth: 1.5 },
+            { heater: "top", name: "oben, Ende", points: chartDataCH8, lineWidth: 1, faint: true },
+            { heater: "bottom", name: "unten, Anfang", points: chartDataCH5, lineWidth: 1.5 },
+            { heater: "bottom", name: "unten, Ende", points: chartDataCH6, lineWidth: 1, faint: true }
+        ]
+    },
+    {
+        title: "Linie 2",
+        marks: LINE_2,
+        graphs: [
+            { heater: "top", name: "oben", points: chartDataCH3, lineWidth: 2 },
+            { heater: "bottom", name: "unten", points: chartDataCH4, lineWidth: 2 }
+        ]
+    }
+];
+
+const HEATERS = [{ key: "top", label: "oberer Heizkörper" }, { key: "bottom", label: "unterer Heizkörper" }];
+
+const buildChart = ({ marks, graphs }, colors) => ({
+    showPoints: true,
+    showLabels: true,
+    axes: {
+        x: { unit: "s", lines: !marks ? [] : HEATERS.flatMap(({ key }) => marks[key].times.map((value) => ({ value, color: alpha(colors[key], 0.8) }))) },
+        y: { unit: "°C", ranges: !marks ? [] : HEATERS.map(({ key }) => ({ from: marks[key].range[1], to: marks[key].range[0], color: colors[key] })) }
+    },
+    graphs: graphs.map(({ heater, name, points, lineWidth, faint }, index) => ({
+        index, name, points, lineWidth, showMarker: true, color: faint ? alpha(colors[heater], 0.6) : colors[heater]
+    }))
+});
+
+export default function IngenieurBerechnungen() {
     const theme = useTheme();
-    const isDark = theme.palette.mode === "dark";
-
-    // Преобразуем исходные демонстрационные данные под структуру вашего SvgLineChart
-    const chartConfig1 = {
-        showPoints: true,
-        showLabels: true,
-        axes: {
-            x: { unit: "s" ,
-                lines: [
-                    {
-                        value: 30,
-                        color: alpha(theme.palette.success.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 146,
-                        color: alpha(theme.palette.success.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 277,
-                        color: alpha(theme.palette.success.main, 0.8), // info.main отвечает за синий (информационный) цвет в MUI
-                    },
-                    {
-                        value: 413,
-                        color: alpha(theme.palette.success.main, 0.8), // info.main отвечает за синий (информационный) цвет в MUI
-                    },
-                    {
-                        value: 542,
-                        color: alpha(theme.palette.success.main, 0.8), // info.main отвечает за синий (информационный) цвет в MUI
-                    },
-
-
-                    {
-                        value: 64,
-                        color: alpha(theme.palette.info.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 168,
-                        color: alpha(theme.palette.info.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 289,
-                        color: alpha(theme.palette.info.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 390,
-                        color: alpha(theme.palette.info.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 528,
-                        color: alpha(theme.palette.info.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-
-                ],
-
-            }, // Единица измерения оси X (Деформация)
-            y: { unit: "°" ,
-                ranges: [
-                    { from: 345, to: 270, color: theme.palette.success.main },
-                    { from: 300, to: 230, color: theme.palette.info.main },
-                ]
-
-            },
-        },
-        graphs: [
-            {
-                index: 0,
-                name: "Belastung",
-                color: theme.palette.primary.main,
-                lineWidth: 2,
-                showMarker: true,
-                points: chartDataCH1
-            },
-            {
-                index: 1,
-                name: "Verformung",
-                color: theme.palette.success.main,
-                lineWidth: 2,
-                showMarker: true,
-                points: chartDataCH2
-            },
-            {
-                index: 2,
-                name: "Belastung2",
-                color: alpha(theme.palette.primary.main, 0.7),
-                lineWidth: 0.7,
-                showMarker: true,
-                points: chartDataCH4
-            },
-            {
-                index: 3,
-                name: "Verformung2",
-                color: alpha(theme.palette.success.main, 0.7),
-                lineWidth: 0.7,
-                showMarker: true,
-                points: chartDataCH3
-            }
-        ]
-    };
-
-    const chartConfig3 = {
-        showPoints: true,
-        showLabels: true,
-        axes: {
-            x: { unit: "s" ,
-                lines: [
-                    {
-                        value: 30,
-                        color: alpha(theme.palette.success.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 146,
-                        color: alpha(theme.palette.success.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 277,
-                        color: alpha(theme.palette.success.main, 0.8), // info.main отвечает за синий (информационный) цвет в MUI
-                    },
-                    {
-                        value: 413,
-                        color: alpha(theme.palette.success.main, 0.8), // info.main отвечает за синий (информационный) цвет в MUI
-                    },
-                    {
-                        value: 542,
-                        color: alpha(theme.palette.success.main, 0.8), // info.main отвечает за синий (информационный) цвет в MUI
-                    },
-
-
-                    {
-                        value: 64,
-                        color: alpha(theme.palette.info.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 168,
-                        color: alpha(theme.palette.info.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 289,
-                        color: alpha(theme.palette.info.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 390,
-                        color: alpha(theme.palette.info.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 528,
-                        color: alpha(theme.palette.info.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-
-                ],
-
-            }, // Единица измерения оси X (Деформация)
-            y: { unit: "°" ,
-                ranges: [
-                    { from: 345, to: 270, color: theme.palette.success.main },
-                    { from: 300, to: 230, color: theme.palette.info.main },
-                ]
-
-            },
-        },
-        graphs: [
-            {
-                index: 0,
-                name: "Belastung",
-                color: theme.palette.primary.main,
-                lineWidth: 1,
-                showMarker: true,
-                points: chartDataCH5
-            },
-            {
-                index: 1,
-                name: "Verformung",
-                color: theme.palette.primary.main,
-                lineWidth: 1,
-                showMarker: true,
-                points: chartDataCH6
-            },
-            {
-                index: 2,
-                name: "Belastung21",
-                color: alpha(theme.palette.success.main, 1),
-                lineWidth: 1,
-                showMarker: true,
-                points: chartDataCH7
-            },
-            {
-                index: 3,
-                name: "Verformung21",
-                color: alpha(theme.palette.success.main, 1),
-                lineWidth: 1,
-                showMarker: true,
-                points: chartDataCH8
-            }
-        ]
-    };
-
-
-    const chartConfig2 = {
-        showPoints: true,
-        showLabels: true,
-        axes: {
-            x: { unit: "s" ,
-                lines: [
-                    {
-                        value: 46,
-                        color: alpha(theme.palette.success.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 93,
-                        color: alpha(theme.palette.success.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 129,
-                        color: alpha(theme.palette.success.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 177,
-                        color: alpha(theme.palette.success.main, 0.8), // info.main отвечает за синий (информационный) цвет в MUI
-                    },
-                    {
-                        value: 213,
-                        color: alpha(theme.palette.success.main, 0.8), // info.main отвечает за синий (информационный) цвет в MUI
-                    },
-                    {
-                        value: 260,
-                        color: alpha(theme.palette.success.main, 0.8), // info.main отвечает за синий (информационный) цвет в MUI
-                    },
-
-
-                    {
-                        value: 35,
-                        color: alpha(theme.palette.info.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 63,
-                        color: alpha(theme.palette.info.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 93,
-                        color: alpha(theme.palette.info.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 116,
-                        color: alpha(theme.palette.info.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 142,
-                        color: alpha(theme.palette.info.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 222,
-                        color: alpha(theme.palette.info.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 253,
-                        color: alpha(theme.palette.info.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-                    {
-                        value: 276,
-                        color: alpha(theme.palette.info.main, 0.8), // error.main отвечает за красный цвет в MUI
-                    },
-
-                ],
-
-            }, // Единица измерения оси X (Деформация)
-            y: { unit: "°" ,
-                ranges: [
-                    { from: 273, to: 253, color: theme.palette.success.main },
-                    { from: 288, to: 275, color: theme.palette.info.main },
-                ]
-
-            },
-        },
-        graphs: [
-            {
-                index: 0,
-                name: "Belastung",
-                color: theme.palette.primary.main,
-                lineWidth: 3,
-                showMarker: true,
-                points: chartDataCH4
-            },
-            {
-                index: 1,
-                name: "Verformung",
-                color: theme.palette.success.main,
-                lineWidth: 2,
-                showMarker: true,
-                points: chartDataCH3
-            }
-        ]
-    };
+    const colors = { top: theme.palette.primary.main, bottom: theme.palette.success.main };
 
     return (
         <Box sx={{ minHeight: "100vh", bgcolor: "background.default", color: "text.primary" }}>
-            {/* Шапка страницы */}
             <Box sx={{ bgcolor: "background.paper", borderBottom: "1px solid", borderColor: "divider" }}>
                 <Container maxWidth="lg">
                     <Box sx={{ py: { xs: 3.5, md: 4.5 } }}>
                         <Typography sx={{ color: "primary.main", fontSize: 12, fontWeight: 800, letterSpacing: 2, mb: 1 }}>
-                            ELSIC_Dmytro • TECHNICAL TOOLS
+                            ELSIC_Dmytro
                         </Typography>
-                        <Typography component="h1" sx={{ fontSize: { xs: "2rem", md: "2.7rem" }, fontWeight: 800, lineHeight: 1.15, letterSpacing: "-.03em", mb: 1 }}>
-                            Ingenieurberechnungen
+                        <Typography component="h1" sx={{ fontSize: { xs: "1.7rem", md: "2.7rem" }, fontWeight: 800, lineHeight: 1.15, letterSpacing: "-.03em", mb: 1, overflowWrap: "anywhere" }}>
+                            Heizkörper-Temperaturen
                         </Typography>
-                        <Typography color="text.secondary" sx={{ maxWidth: 650, lineHeight: 1.6 }} >
-                            Technisches Diagramm und ingenieurwissenschaftliche Berechnungen.
+                        <Typography color="text.secondary" sx={{ maxWidth: 650, lineHeight: 1.6 }}>
+                            Gemessener Temperaturverlauf der oberen und unteren Heizkörper beider Biegelinien.
                         </Typography>
                     </Box>
                 </Container>
             </Box>
 
-            {/* Основной контент */}
             <Container maxWidth="lg">
-                <Box sx={{ py: { xs: 4, md: 5 } }}>
-
-                    {/* Контейнер для графика */}
-                    <Paper
-                        elevation={0}
-                        sx={{
-                            p: { xs: 2, md: 3 },
-                            bgcolor: "background.paper",
-                            border: "1px solid",
-                            borderColor: "divider",
-                            borderRadius: 2
-                        }}
-                    >
-                        <Typography component="h2" sx={{ fontSize: "1.25rem", fontWeight: 700, mb: 3 }}>
-                            Diagramm
-                        </Typography>
-
-                        {/* Контейнер с вашим SVG графиком */}
-                        <Box sx={{ width: "100%" }}>
-                            <SvgLineChart
-                                chart={chartConfig1}
-                                maxHeight={400}
-                            />
-                        </Box>
-
-                        <Box sx={{ width: "100%" }}>
-                            <SvgLineChart
-                                chart={chartConfig3}
-                                maxHeight={400}
-                            />
-                        </Box>
-
-                        <Box sx={{ width: "100%" }}>
-                            <SvgLineChart
-                                chart={chartConfig2}
-                                maxHeight={400}
-                            />
-                        </Box>
-
-                    </Paper>
-
-                    {/* Информационный дисклеймер внизу страницы */}
-                    <Box sx={{ mt: 4, px: 2, py: 2, borderLeft: "3px solid", borderColor: "primary.main", bgcolor: isDark ? "rgba(255,255,255,.025)" : "rgba(40,150,170,.04)" }}>
-                        <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.65 }} >
-                            Upper & Lower Heating Elements Temperature Fluctuations
-                        </Typography>
+                <Box sx={{ py: { xs: 3, md: 4 }, display: "flex", flexDirection: "column", gap: 2 }}>
+                    <Box sx={{ display: "flex", flexWrap: "wrap", columnGap: 3, rowGap: 0.5 }}>
+                        {HEATERS.map(({ key, label }) => (
+                            <Box key={key} sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                                <Box sx={{ width: 18, height: 3, borderRadius: 1, bgcolor: colors[key] }} />
+                                <Typography variant="body2" color="text.secondary">{label}</Typography>
+                            </Box>
+                        ))}
                     </Box>
-
+                    {CHARTS.map((c) => (
+                        <Paper key={c.title} variant="outlined" sx={{ p: { xs: 1.5, md: 2.5 }, borderRadius: 2 }}>
+                            <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 1.5, mb: 1.5 }}>
+                                <Typography component="h2" sx={{ fontSize: "1.1rem", fontWeight: 700 }}>{c.title}</Typography>
+                                {c.note && <Typography variant="body2" color="text.secondary">{c.note}</Typography>}
+                            </Box>
+                            <SvgLineChart chart={buildChart(c, colors)} maxHeight={400} />
+                        </Paper>
+                    ))}
+                    <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.65 }}>
+                        Ausfälle des Messfühlers sind in den Aufzeichnungen durch berechnete Werte ersetzt.
+                    </Typography>
                 </Box>
             </Container>
         </Box>
     );
 }
-
-export default IngenieurBerechnungen;

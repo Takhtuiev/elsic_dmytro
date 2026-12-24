@@ -34,10 +34,6 @@ const Home=lazy(
     ()=>import("../pages/Home")
 );
 
-const Contacts=lazy(
-    ()=>import("../pages/Contacts")
-);
-
 const NotFound=lazy(
     ()=>import("../pages/NotFound")
 );
@@ -84,11 +80,6 @@ function AppLayout(){
                         <Route
                             path="/home"
                             element={<Home/>}
-                        />
-
-                        <Route
-                            path="/contacts"
-                            element={<Contacts/>}
                         />
 
                         <Route
@@ -159,11 +150,7 @@ function AppLayout(){
 
                         <Route
                             path="*"
-                            element={
-                                <NotFound
-                                    message="Invalid URL..."
-                                />
-                            }
+                            element={<NotFound/>}
                         />
 
                     </Routes>

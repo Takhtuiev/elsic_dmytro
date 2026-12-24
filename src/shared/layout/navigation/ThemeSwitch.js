@@ -10,9 +10,10 @@ function ThemeSwitch() {
     const colorMode = useColorMode();
 
     return (
-        <Tooltip title={theme.palette.mode === 'light' ? 'dark' : 'light'}>
+        <Tooltip title={theme.palette.mode === 'light' ? 'Dunkles Design' : 'Helles Design'}>
             <IconButton
                 onClick={colorMode.toggleColorMode}
+                aria-label="Design umschalten"
             >
                 {theme.palette.mode === 'dark' ? <Brightness7Icon /> : <Brightness4Icon />}
             </IconButton>

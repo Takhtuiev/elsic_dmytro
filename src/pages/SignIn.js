@@ -11,9 +11,24 @@ import { useAuth, useProviders } from "../shared/auth/AuthProvider";
 const PASSWORD_MIN_LENGTH = 8;
 
 const QUERY_ERRORS = {
-    google: "Google sign-in failed. Please try again.",
-    disabled: "This account is disabled. Contact an administrator."
+    google: "Die Anmeldung mit Google ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
+    disabled: "Dieses Konto ist gesperrt. Bitte wenden Sie sich an einen Administrator."
 };
+
+// Ошибка API → немецкий текст: по коду ошибки, а где кода нет — по статусу ответа
+const API_ERRORS = {
+    invalid_email: "Bitte geben Sie eine gültige E-Mail-Adresse ein.",
+    invalid_password: `Das Passwort ist ungültig: Es braucht mindestens ${PASSWORD_MIN_LENGTH} Zeichen.`,
+    email_taken: "Diese E-Mail-Adresse ist bereits registriert.",
+    unauthorized: "E-Mail-Adresse oder Passwort ist falsch.",
+    forbidden: QUERY_ERRORS.disabled,
+    rate_limited: "Zu viele Versuche. Bitte versuchen Sie es später erneut."
+};
+const STATUS_ERRORS = {
+    0: "Keine Verbindung zum Server.",
+    400: "Bitte geben Sie E-Mail-Adresse und Passwort ein."
+};
+const errorText = (e) => API_ERRORS[e.code] || STATUS_ERRORS[e.status] || "Die Anfrage ist fehlgeschlagen. Bitte versuchen Sie es später erneut.";
 
 // Только внутренний путь сайта
 const safeReturnTo = (value) => (value && value.startsWith("/") && !value.startsWith("//") ? value : "/");
@@ -40,7 +55,7 @@ export default function SignIn() {
         event.preventDefault();
         setError("");
         if (isRegister && form.password.length < PASSWORD_MIN_LENGTH) {
-            setError(`Password must be at least ${PASSWORD_MIN_LENGTH} characters`);
+            setError(`Das Passwort muss mindestens ${PASSWORD_MIN_LENGTH} Zeichen lang sein.`);
             return;
         }
         setBusy(true);
@@ -49,7 +64,7 @@ export default function SignIn() {
             else await login(form.email, form.password);
             navigate(returnTo, { replace: true });
         } catch (e) {
-            setError(e.message);
+            setError(errorText(e));
         } finally {
             setBusy(false);
         }
@@ -59,10 +74,10 @@ export default function SignIn() {
         <Box sx={{ display: "flex", justifyContent: "center", px: 2, py: { xs: 4, sm: 8 } }}>
             <Paper variant="outlined" sx={{ width: "100%", maxWidth: 400, p: { xs: 2.5, sm: 3.5 }, borderRadius: 2 }}>
                 <Typography component="h1" sx={{ fontSize: "1.4rem", fontWeight: 700, mb: 0.5 }}>
-                    {isRegister ? "Create account" : "Sign in"}
+                    {isRegister ? "Konto erstellen" : "Anmelden"}
                 </Typography>
                 <Typography sx={{ fontSize: "0.85rem", color: "text.secondary", mb: 2.5 }}>
-                    {isRegister ? "Access to engineering calculations is granted by an administrator." : "Welcome back."}
+                    {isRegister ? "Den Zugang zu den Berechnungen schaltet ein Administrator frei." : "Willkommen zurück."}
                 </Typography>
 
                 {providers.google && (
@@ -74,9 +89,9 @@ export default function SignIn() {
                             onClick={() => loginWithGoogle(returnTo)}
                             sx={{ textTransform: "none", fontWeight: 600, py: 1, color: "text.primary", borderColor: "divider" }}
                         >
-                            Continue with Google
+                            Mit Google anmelden
                         </Button>
-                        <Divider sx={{ my: 2.25, fontSize: "0.75rem", color: "text.secondary" }}>or</Divider>
+                        <Divider sx={{ my: 2.25, fontSize: "0.75rem", color: "text.secondary" }}>oder</Divider>
                     </>
                 )}
 
@@ -85,7 +100,7 @@ export default function SignIn() {
                         <TextField label="Name" size="small" value={form.name} onChange={set("name")} autoComplete="name" />
                     )}
                     <TextField
-                        label="Email"
+                        label="E-Mail"
                         type="email"
                         size="small"
                         required
@@ -95,21 +110,21 @@ export default function SignIn() {
                         autoFocus
                     />
                     <TextField
-                        label="Password"
+                        label="Passwort"
                         type={showPassword ? "text" : "password"}
                         size="small"
                         required
                         value={form.password}
                         onChange={set("password")}
                         autoComplete={isRegister ? "new-password" : "current-password"}
-                        helperText={isRegister ? `At least ${PASSWORD_MIN_LENGTH} characters` : undefined}
+                        helperText={isRegister ? `Mindestens ${PASSWORD_MIN_LENGTH} Zeichen` : undefined}
                         slotProps={{
                             input: {
                                 endAdornment: (
                                     <InputAdornment position="end">
                                         <IconButton
                                             size="small"
-                                            aria-label={showPassword ? "Hide password" : "Show password"}
+                                            aria-label={showPassword ? "Passwort verbergen" : "Passwort anzeigen"}
                                             onClick={() => setShowPassword((v) => !v)}
                                             edge="end"
                                         >
@@ -124,14 +139,14 @@ export default function SignIn() {
                     {error && <Alert severity="error" sx={{ py: 0 }}>{error}</Alert>}
 
                     <Button type="submit" variant="contained" disabled={busy} sx={{ textTransform: "none", fontWeight: 600, py: 1 }}>
-                        {isRegister ? "Create account" : "Sign in"}
+                        {isRegister ? "Konto erstellen" : "Anmelden"}
                     </Button>
                 </Box>
 
                 <Typography sx={{ fontSize: "0.85rem", color: "text.secondary", mt: 2.5, textAlign: "center" }}>
-                    {isRegister ? "Already have an account? " : "No account yet? "}
+                    {isRegister ? "Bereits ein Konto? " : "Noch kein Konto? "}
                     <Link component="button" type="button" onClick={() => { setMode(isRegister ? "login" : "register"); setError(""); }} sx={{ fontWeight: 600, verticalAlign: "baseline" }}>
-                        {isRegister ? "Sign in" : "Create one"}
+                        {isRegister ? "Anmelden" : "Konto erstellen"}
                     </Link>
                 </Typography>
             </Paper>

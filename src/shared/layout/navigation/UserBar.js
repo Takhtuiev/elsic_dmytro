@@ -75,7 +75,7 @@ function UserBar() {
                     },
                 }}
             >
-                Login
+                Anmelden
             </Button>
         );
     }
@@ -84,7 +84,7 @@ function UserBar() {
     // USER
     // =========================================================
 
-    const name = user.name || user.email || "User";
+    const name = user.name || user.email || "Benutzer";
     const email = user.email || "";
 
     const handleOpen = (event) => {
@@ -116,7 +116,7 @@ function UserBar() {
         <>
             <IconButton
                 onClick={handleOpen}
-                aria-label="User menu"
+                aria-label="Benutzermenü"
                 sx={{
                     width: 42,
                     height: 42,
@@ -238,8 +238,8 @@ function UserBar() {
                         </ListItemIcon>
 
                         <ListItemText
-                            primary="Profile"
-                            secondary="Manage your account"
+                            primary="Profil"
+                            secondary="Konto verwalten"
                         />
                     </MenuItem>
 
@@ -250,8 +250,8 @@ function UserBar() {
                             </ListItemIcon>
 
                             <ListItemText
-                                primary="Administration"
-                                secondary="Users, roles, permissions"
+                                primary="Verwaltung"
+                                secondary="Benutzer, Rollen, Rechte"
                             />
                         </MenuItem>
                     )}
@@ -270,7 +270,7 @@ function UserBar() {
                             <LogoutOutlined fontSize="small" />
                         </ListItemIcon>
 
-                        <ListItemText primary="Sign out" />
+                        <ListItemText primary="Abmelden" />
                     </MenuItem>
                 </Box>
             </Menu>

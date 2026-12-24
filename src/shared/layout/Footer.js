@@ -70,10 +70,6 @@ function Footer() {
                             Startseite
                         </FooterLink>
 
-                        <FooterLink href="/tools">
-                            Werkzeuge
-                        </FooterLink>
-
                         <FooterLink href="/biegeberechnung">
                             Biegeberechnung
                         </FooterLink>
@@ -126,19 +122,7 @@ function Footer() {
                             color: "rgba(255,255,255,.4)",
                         }}
                     >
-                        Entwicklung:{" "}
-                        <Link
-                            href="#"
-                            underline="hover"
-                            sx={{
-                                color: "rgba(255,255,255,.65)",
-                                "&:hover": {
-                                    color: "#fff",
-                                },
-                            }}
-                        >
-                            Dmytro Takhtuiev
-                        </Link>
+                        Entwicklung: Dmytro Takhtuiev
                     </Typography>
                 </Box>
             </Box>
