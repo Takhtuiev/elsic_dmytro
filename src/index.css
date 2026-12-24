@@ -107,10 +107,9 @@ code{
     page-break-inside:avoid;
   }
 
-  /* чертёж — экранной высоты, без точечной сетки */
+  /* чертёж — экранной высоты */
   .bend-preview-drawing{
     height:var(--print-drawing-height) !important;
-    background-image:none !important;
   }
 
   .bend-preview-bottom{

@@ -7,6 +7,7 @@ import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 
 import BendProfileRender from "./BendProfileRender";
+import { DrawingGrid, GridScale, useDrawingGrid } from "./DrawingGrid";
 import { prepareSvgLayers } from "./prepareSvgLayers";
 import SvgLineChart from "../../../shared/charts/SvgLineChart";
 import { validateProfile } from "../geometry/profileValidation";
@@ -798,6 +799,8 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
         return prepareSvgLayers(profile, view, containerSize, geometry);
     }, [profile, validationError, view, containerSize, geometry]);
 
+    const grid = useDrawingGrid(svgData, containerSize);
+
     const committedRotation = Number(view?.rotation ?? 0);
     const visualRotation = Number(rotationPreview ?? committedRotation) - committedRotation;
     const rotationCenter = useMemo(() => {
@@ -929,7 +932,7 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                 status={status}
             />
 
-            {/* Чертёж на фоне инженерной сетки */}
+            {/* Чертёж на фоне масштабной сетки */}
             <Box
                 ref={containerRef}
                 className="bend-preview-drawing"
@@ -941,9 +944,7 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                     alignItems: "center",
                     justifyContent: "center",
                     overflow: "hidden",
-                    backgroundImage: `radial-gradient(${alpha(theme.palette.text.primary, 0.12)} 1px, transparent 1px)`,
-                    backgroundSize: "16px 16px",
-                    backgroundPosition: "8px 8px"
+                    position: "relative"
                 }}
             >
                 {validationError ? (
@@ -952,7 +953,8 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                     </Box>
                 ) : (
                     svgData && (
-                        <svg className="bend-preview-svg" viewBox={svgData.viewBox} width="100%" height="100%" preserveAspectRatio="xMidYMid meet">
+                        <svg className="bend-preview-svg" viewBox={svgData.viewBox} width="100%" height="100%" preserveAspectRatio="xMidYMid meet" style={{ overflow: "visible" }}>
+                            <DrawingGrid grid={grid} color={theme.palette.text.primary} />
                             <g transform={visualRotation ? `rotate(${visualRotation},${rotationCenter.x},${rotationCenter.y})` : undefined}>
                                 <BendProfileRender data={svgData.activeData} strokeColor={colors.active.line} fillColor={colors.active.fill} annotationColor={colors.active.annotation} haloColor={theme.palette.background.paper} />
                                 <BendProfileRender data={svgData.ghostData} strokeColor={colors.ghost.line} fillColor={colors.ghost.fill} annotationColor={colors.ghost.annotation} haloColor={theme.palette.background.paper} isGhost />
@@ -961,6 +963,7 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                         </svg>
                     )
                 )}
+                {!validationError && <GridScale grid={grid} />}
             </Box>
 
             <Box className="bend-preview-bottom" sx={{ display: "flex", flexDirection: "column", width: "100%", borderTop: "1px solid", borderColor: "divider" }}>
