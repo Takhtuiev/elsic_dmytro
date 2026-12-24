@@ -2,7 +2,7 @@
 // (кроме относящихся к одной детали — см. simulationSettings.js)
 import React, { useCallback, useEffect, useState } from "react";
 import { Box, Button, FormControlLabel, Switch, Typography } from "@mui/material";
-import { ACCURACY_MODES, ACCURACY_TOLERANCES, FORMING_CENTER_TARGET } from "../simulation/heating2DModel";
+import { ACCURACY_ERROR_TARGETS_K, ACCURACY_MODES, ACCURACY_TOLERANCES, FORMING_CENTER_TARGET } from "../simulation/heating2DModel";
 import { createSimulation, defaultTargetValue } from "../simulation/simulationSettings";
 import { NumberRow, SegmentedRow, SettingsSection, ToggleRow } from "./settingsKit";
 
@@ -16,8 +16,14 @@ const TARGET_TYPES = [
 
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-// Допуски режима: время нагрева (не точнее доли времени нагрева) и граница зоны гибки
-const toleranceHint = (t) => (t ? `±${t.heatingTimeS} s (≥ ${+(100 * t.heatingTimeFraction).toFixed(2)}%) · ±${t.zoneBoundaryMm} mm` : undefined);
+// Допуск режима — в тех единицах, в которых его держит модель. Нагрев до температуры минимума или поверхности:
+// время нагрева (не точнее доли времени нагрева) и граница зоны гибки. Время нагрева задано или подбирается
+// под среднюю по толщине: ошибка температуры
+const toleranceHint = (mode, targetType) => {
+    if (targetType === "time" || targetType === FORMING_CENTER_TARGET) return `±${ACCURACY_ERROR_TARGETS_K[mode]} K`;
+    const t = ACCURACY_TOLERANCES[mode];
+    return `±${t.heatingTimeS} s (≥ ${+(100 * t.heatingTimeFraction).toFixed(2)}%) · ±${t.zoneBoundaryMm} mm`;
+};
 
 // Пояснение к своему режиму точности: общая цель или заданные части
 const customHint = (p) => {
@@ -49,10 +55,11 @@ export default function SimulationContent({ value = {}, onChange, material, heat
 
     // Точность: режим из списка или свой (объект параметров, обычно из оптимизатора)
     const isCustom = typeof accuracyMode === "object" && accuracyMode !== null;
+    const targetType = TARGET_TYPES.find((t) => t.value === target?.type) || TARGET_TYPES[0];
     const savedCustom = isCustom ? accuracyMode : customAccuracyParams;
     const accuracyValue = isCustom ? "custom" : accuracyMode;
     const accuracyOptions = [
-        ...(ACCURACY_MODES || []).map((m) => ({ value: m, label: capitalize(m), hint: toleranceHint(ACCURACY_TOLERANCES?.[m]) })),
+        ...(ACCURACY_MODES || []).map((m) => ({ value: m, label: capitalize(m), hint: toleranceHint(m, targetType.value) })),
         ...(savedCustom ? [{ value: "custom", label: "Custom", hint: customHint(savedCustom) }] : [])
     ];
     const setAccuracy = (v) => {
@@ -63,7 +70,6 @@ export default function SimulationContent({ value = {}, onChange, material, heat
         update({ accuracyMode: v, ...(savedCustom ? { customAccuracyParams: savedCustom } : {}) });
     };
 
-    const targetType = TARGET_TYPES.find((t) => t.value === target?.type) || TARGET_TYPES[0];
 
     const setTemp = (key) => (v) => update((prev) => ({
         temperatures: linkTemps && key === "ambientC"
@@ -107,7 +113,7 @@ export default function SimulationContent({ value = {}, onChange, material, heat
                 </SettingsSection>
 
                 <SettingsSection title="Solver">
-                    <SegmentedRow label="Accuracy (max. temperature error)" value={accuracyValue} options={accuracyOptions} onChange={setAccuracy} />
+                    <SegmentedRow label="Accuracy (max. calculation error)" value={accuracyValue} options={accuracyOptions} onChange={setAccuracy} />
                     <NumberRow
                         label="Max. simulation time"
                         hint="stops if the target is not reached"
