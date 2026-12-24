@@ -2,7 +2,8 @@ import React,{lazy} from "react";
 import {
     BrowserRouter,
     Route,
-    Routes
+    Routes,
+    useLocation
 } from "react-router-dom";
 
 import "@fontsource/roboto/300.css";
@@ -48,7 +49,11 @@ function AppContent(){
     );
 }
 
+// Расчёт гибки использует широкий экран (три графика в ряд), остальные страницы — обычной ширины
+const WIDE_PATHS=["/biegeberechnung"];
+
 function AppLayout(){
+    const {pathname}=useLocation();
     return(
         <>
             <ScrollToTop/>
@@ -66,7 +71,7 @@ function AppLayout(){
                     sx={{
                         width:"100%",
                         minHeight:"100vh",
-                        maxWidth:"lg",
+                        maxWidth:WIDE_PATHS.includes(pathname)?"xl":"lg",
                         mx:"auto"
                     }}
                 >

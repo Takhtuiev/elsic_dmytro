@@ -32,7 +32,10 @@ import {
 const ENOUGH_THICKNESS = 0.95;
 const NEARLY_FULL_THICKNESS = 0.8;
 
-const CHART_HEIGHT = 160;
+// Одна оценка зоны — у показателя и у требуемой ширины на графике
+const ZONE_VERDICT = { success: "OK", warning: "At the limit", error: "Too narrow" };
+
+const CHART_HEIGHT = 200;
 
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const fixed = (v, digits) => (isNum(v) ? v.toFixed(digits) : null);
@@ -52,7 +55,7 @@ const StatusBadge = ({ isCalculating, progress, status }) => {
                 px: 1,
                 py: 0.25,
                 borderRadius: 10,
-                fontSize: "0.72rem",
+                fontSize: "0.75rem",
                 fontWeight: 600,
                 ...NUMERIC_SX,
                 color: theme.palette[tone].main,
@@ -147,7 +150,7 @@ const PanelTitle = ({ children, aside }) => (
     <Box sx={{ display: "flex", alignItems: "baseline", gap: 1, mb: 0.5 }}>
         <Typography
             sx={{
-                fontSize: "0.66rem",
+                fontSize: "0.75rem",
                 fontWeight: 700,
                 letterSpacing: "0.06em",
                 textTransform: "uppercase",
@@ -171,7 +174,7 @@ const Chip = ({ tone, children }) => (
             px: 0.75,
             py: 0.1,
             borderRadius: 0.75,
-            fontSize: "0.68rem",
+            fontSize: "0.75rem",
             fontWeight: 600,
             whiteSpace: "nowrap",
             color: tone ? `${tone}.main` : "text.secondary",
@@ -207,7 +210,7 @@ const ToleranceRow = ({ label, value, unit, digits, tolerance, toleranceNote, pa
                 )}
             </Box>
             {shown.length > 0 && (
-                <Typography sx={{ ...NUMERIC_SX, fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.35 }}>
+                <Typography sx={{ ...NUMERIC_SX, fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.35 }}>
                     ({shown.map((p, i) => (
                         <React.Fragment key={p.key}>
                             {i > 0 && ", "}
@@ -269,7 +272,7 @@ const AccuracyPanel = ({ accuracy }) => {
                 )}
             </Box>
             {shown.length > 0 && (
-                <Typography sx={{ ...NUMERIC_SX, fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.35, mt: 0.25 }}>
+                <Typography sx={{ ...NUMERIC_SX, fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.35, mt: 0.25 }}>
                     ({shown.map((p, i) => (
                         <React.Fragment key={p.key}>
                             {i > 0 && ", "}
@@ -285,13 +288,13 @@ const AccuracyPanel = ({ accuracy }) => {
 // Показатель: подпись сверху (обычным шрифтом — прописные только у заголовков), значение
 // моноширинным, единица и пояснение в скобках — мельче и серым, sub — вторая строка пояснения
 // hero — главная величина (как итоговая ошибка в Accuracy)
-const Stat = ({ label, value, unit, note, sub, subTitle, tone, emphasis, hero, span }) => (
+const Stat = ({ label, value, unit, note, sub, subTitle, tone, emphasis, hero, span, badge }) => (
     <Box sx={{ minWidth: 0, gridColumn: span ? `span ${span}` : undefined }}>
-        <Typography noWrap sx={{ fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.4 }}>
+        <Typography noWrap sx={{ fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.4 }}>
             {label}
         </Typography>
         <Typography
-            noWrap
+            noWrap={!badge}
             sx={{
                 ...NUMERIC_SX,
                 fontSize: hero ? "1.25rem" : emphasis ? "0.95rem" : "0.85rem",
@@ -302,14 +305,15 @@ const Stat = ({ label, value, unit, note, sub, subTitle, tone, emphasis, hero, s
         >
             {value ?? "—"}
             {unit && value != null && (
-                <Box component="span" sx={{ fontWeight: 400, fontSize: "0.72rem", color: "text.secondary" }}>{` ${unit}`}</Box>
+                <Box component="span" sx={{ fontWeight: 400, fontSize: "0.75rem", color: "text.secondary" }}>{` ${unit}`}</Box>
             )}
             {note && (
-                <Box component="span" sx={{ fontWeight: 400, fontSize: "0.7rem", color: "text.secondary" }}>{` (${note})`}</Box>
+                <Box component="span" sx={{ fontWeight: 400, fontSize: "0.75rem", color: "text.secondary" }}>{` (${note})`}</Box>
             )}
+            {badge && <Box component="span" sx={{ ml: 0.75 }}>{badge}</Box>}
         </Typography>
         {sub && (
-            <Typography title={subTitle} sx={{ ...NUMERIC_SX, fontSize: "0.68rem", color: "text.secondary", lineHeight: 1.35, overflowWrap: "anywhere" }}>
+            <Typography title={subTitle} sx={{ ...NUMERIC_SX, fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.35, overflowWrap: "anywhere" }}>
                 {sub}
             </Typography>
         )}
@@ -357,7 +361,7 @@ const PhaseCell = ({ value, selected, onClick, title, tone, big, stretch }) => (
 const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC, formingRangeC }) => {
     // wrap — на узком экране подпись переносится, а не обрезается
     const caption = (text, sx, wrap) => (
-        <Typography noWrap={!wrap} sx={{ fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.3, ...(wrap && { whiteSpace: { xs: "normal", sm: "nowrap" } }), ...sx }}>{text}</Typography>
+        <Typography noWrap={!wrap} sx={{ fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.3, ...(wrap && { whiteSpace: { xs: "normal", sm: "nowrap" } }), ...sx }}>{text}</Typography>
     );
     const limit = Number(decompositionC);
     const over = (v) => Number.isFinite(limit) && Number.isFinite(v) && v > limit;
@@ -427,7 +431,7 @@ const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC, form
                         {status === "running" && i === 0 && (
                             <Box sx={{ gridColumn: "4 / span 3", gridRow: `2 / span ${rows.length}`, display: "flex", alignItems: "center", gap: 1, px: 1 }}>
                                 <LinearProgress variant="determinate" value={pct} sx={{ flexGrow: 1, height: 4, borderRadius: 2 }} />
-                                <Typography sx={{ ...NUMERIC_SX, fontSize: "0.7rem", color: "text.secondary", minWidth: "2.5em", textAlign: "right" }}>{Math.round(pct)}%</Typography>
+                                <Typography sx={{ ...NUMERIC_SX, fontSize: "0.75rem", color: "text.secondary", minWidth: "2.5em", textAlign: "right" }}>{Math.round(pct)}%</Typography>
                             </Box>
                         )}
                         {r && <>
@@ -447,9 +451,68 @@ const SubNum = ({ children }) => (
     <Box component="span" sx={{ fontWeight: 600 }}>{children}</Box>
 );
 
+// Настройка станка для каждого гиба. Строка — кнопка: открывает вид гиба на чертеже; повторный щелчок —
+// другой конец у упора, затем закрыть. stopEnd — какой конец детали стоит у упора
+const SETUP_COLUMNS = [
+    { key: "stopPosition", label: "Stop position", unit: "mm", digits: 2, hero: true },
+    { key: "barLowering", label: "Bar lowering", unit: "mm", digits: 2 },
+    { key: "bendAngle", label: "Bend angle", unit: "°", digits: 1 }
+];
+const BendSetupTable = ({ rows, onSelect }) => (
+    <Box
+        component="table"
+        sx={(theme) => ({
+            mx: { xs: 0.75, sm: 1.5 },
+            width: { xs: `calc(100% - ${theme.spacing(1.5)})`, sm: `calc(100% - ${theme.spacing(3)})` },
+            borderCollapse: "separate", borderSpacing: 0, border: "1px solid", borderColor: "divider", borderRadius: 1,
+            "& th, & td": { px: { xs: 0.75, sm: 1.25 }, py: 0.6, textAlign: "right", whiteSpace: "nowrap" },
+            "& th": { fontSize: "0.75rem", fontWeight: 400, color: "text.secondary", lineHeight: 1.3, whiteSpace: { xs: "normal", sm: "nowrap" }, verticalAlign: "bottom" },
+            "& td": { ...NUMERIC_SX, fontSize: "0.85rem", borderTop: "1px solid", borderColor: "divider" },
+            "& th:first-of-type, & td:first-of-type": { textAlign: "left" }
+        })}
+    >
+        <thead>
+            <tr>
+                <th>Bend</th>
+                {SETUP_COLUMNS.map((c) => <th key={c.key}>{c.label}, {c.unit}</th>)}
+                <th>At the stop</th>
+            </tr>
+        </thead>
+        <tbody>
+            {rows.map((r) => (
+                <Box
+                    component="tr"
+                    key={r.index}
+                    onClick={() => onSelect(r.index)}
+                    title={r.selected ? "Click: other end at the stop, then close the bend view" : `Show bend ${r.index + 1} on the drawing`}
+                    sx={(theme) => ({
+                        cursor: "pointer",
+                        bgcolor: r.selected ? alpha(theme.palette.primary.main, 0.08) : "transparent",
+                        "&:hover": { bgcolor: r.selected ? alpha(theme.palette.primary.main, 0.12) : "action.hover" }
+                    })}
+                >
+                    <td>
+                        <ButtonBase
+                            aria-pressed={r.selected}
+                            aria-label={`Show bend ${r.index + 1}`}
+                            onClick={(e) => { e.stopPropagation(); onSelect(r.index); }}
+                            sx={{ font: "inherit", fontWeight: 700, color: r.selected ? "primary.main" : "text.primary", px: 0.5, mx: -0.5, borderRadius: 0.5 }}
+                        >
+                            B{r.index + 1}
+                        </ButtonBase>
+                    </td>
+                    {SETUP_COLUMNS.map((c) => (
+                        <Box component="td" key={c.key} sx={{ fontWeight: c.hero ? 700 : 400 }}>{fixed(r.params?.[c.key], c.digits) ?? "—"}</Box>
+                    ))}
+                    <td>L{r.stopLeg} end</td>
+                </Box>
+            ))}
+        </tbody>
+    </Box>
+);
+
 // Рамка секции с сеткой показателей
-// accent — контекстная панель (настройка станка для выбранного гиба): рамка цветом акцента
-const StatPanel = ({ children, accent, columns = "repeat(auto-fill, minmax(8.5rem, 1fr))" }) => (
+const StatPanel = ({ children, columns = "repeat(auto-fill, minmax(8.5rem, 1fr))" }) => (
     <Box
         sx={(theme) => ({
             // на телефоне — уже поля, чтобы содержимое (таблица нагрева) влезло в ширину экрана
@@ -458,8 +521,8 @@ const StatPanel = ({ children, accent, columns = "repeat(auto-fill, minmax(8.5re
             py: 1,
             borderRadius: 1,
             border: "1px solid",
-            borderColor: accent ? theme.palette.primary.main : theme.palette.divider,
-            bgcolor: accent ? alpha(theme.palette.primary.main, 0.04) : "transparent",
+            borderColor: theme.palette.divider,
+            bgcolor: "transparent",
             display: "grid",
             gridTemplateColumns: columns,
             columnGap: 2,
@@ -499,10 +562,10 @@ const SolverPanel = ({ metrics }) => {
 };
 
 // Секция «Solution»: точность слева, параметры решателя справа
-// Свёрнутость секции «Solution» запоминается в браузере (может быть недоступно — тогда по умолчанию)
+// По умолчанию свёрнута; выбор запоминается в браузере (может быть недоступно — тогда по умолчанию)
 const SOLUTION_OPEN_KEY = "bending.solution.open";
 const readSolutionOpen = () => {
-    try { return window.localStorage.getItem(SOLUTION_OPEN_KEY) !== "0"; } catch { return true; }
+    try { return window.localStorage.getItem(SOLUTION_OPEN_KEY) === "1"; } catch { return false; }
 };
 
 const SolutionSection = React.memo(({ metrics, thickness }) => {
@@ -529,7 +592,7 @@ const SolutionSection = React.memo(({ metrics, thickness }) => {
                 action={(
                     <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
                         {!open && summary && (
-                            <Typography sx={{ ...NUMERIC_SX, fontSize: "0.72rem", color: "text.secondary" }}>{summary}</Typography>
+                            <Typography sx={{ ...NUMERIC_SX, fontSize: "0.75rem", color: "text.secondary" }}>{summary}</Typography>
                         )}
                         {mode && (
                             <Box
@@ -538,7 +601,7 @@ const SolutionSection = React.memo(({ metrics, thickness }) => {
                                     px: 0.75,
                                     py: 0.1,
                                     borderRadius: 0.75,
-                                    fontSize: "0.68rem",
+                                    fontSize: "0.75rem",
                                     fontWeight: 600,
                                     bgcolor: alpha(theme.palette.primary.main, 0.1),
                                     color: "primary.main"
@@ -577,7 +640,7 @@ SolutionSection.displayName = "SolutionSection";
 
 // --- Чертёж -------------------------------------------------------------------
 
-const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulation, rotationPreview }) => {
+const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBend, simulation, rotationPreview, onSummaryChange }) => {
     const theme = useTheme();
     const containerRef = useRef(null);
     const [containerSize, setContainerSize] = useState({ width: 800, height: 420 });
@@ -758,15 +821,17 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
     const zoneTone = rawData && Number.isFinite(requiredZoneWidth)
         ? (!zoneShort || formingFraction >= ENOUGH_THICKNESS ? "success" : (formingFraction >= NEARLY_FULL_THICKNESS ? "warning" : "error"))
         : undefined;
+    const zoneColor = zoneTone && theme.palette[zoneTone].main;
 
     // График по ширине: фактическая гибочная зона против требуемой
     const widthChart = useMemo(
         () => spatialCharts?.horizontalWidth && withBendZoneOverlay(spatialCharts.horizontalWidth, {
             halfWidth: spatialCharts.bendZoneHalfWidth,
             requiredWidth: requiredZoneWidth,
+            requiredColor: zoneColor,
             colors: themeColors
         }),
-        [spatialCharts, requiredZoneWidth, themeColors]
+        [spatialCharts, requiredZoneWidth, zoneColor, themeColors]
     );
 
     // Сечение: границы зоны деформации
@@ -783,7 +848,12 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
     const heatingDeltaT = rawData?.heatingDeltaT;
     const pauseDeltaT = rawData?.pauseDeltaT;
     const coolingSeconds = Number(result2D?.coolingTimeSeconds);
-    const bendNumber = (view?.bendIndex ?? -1) + 1;
+    const shownTimeS = isNum(meanResult?.timeS) ? meanResult.timeS
+        : (result2D?.viewPhase === null && isNum(result2D?.heatingTimeSeconds) ? result2D.heatingTimeSeconds : null);
+    // Краткий итог для строки вкладок (телефон)
+    useEffect(() => {
+        onSummaryChange?.({ timeS: shownTimeS, isCalculating, progress, statusType: status?.type ?? null });
+    }, [onSummaryChange, shownTimeS, isCalculating, progress, status?.type]);
     const zoneMargin = Number.isFinite(plasticZoneWidth) && Number.isFinite(requiredZoneWidth) ? plasticZoneWidth - requiredZoneWidth : null;
 
     const charts = [
@@ -841,16 +911,12 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
             </Box>
 
             <Box className="bend-preview-bottom" sx={{ display: "flex", flexDirection: "column", width: "100%", borderTop: "1px solid", borderColor: "divider" }}>
-                {/* Порядок: настройка станка для выбранного гиба (контекст) → нагрев (главный результат и
+                {/* Порядок: настройка станка для всех гибов → нагрев (главный результат и
                     предупреждения) → заготовка → графики → детали решения */}
-                {machineParams && (
+                {bendSetups?.length > 0 && !validationError && (
                     <Box className="print-block">
-                        <SectionHeader title={`Bend ${bendNumber} · machine setup`} />
-                        <StatPanel accent>
-                            <Stat label="Stop position" value={fixed(machineParams.stopPosition, 2)} unit="mm" hero />
-                            <Stat label="Bar lowering" value={fixed(machineParams.barLowering, 2)} unit="mm" />
-                            <Stat label="Bend angle" value={fixed(machineParams.bendAngle, 1)} unit="°" />
-                        </StatPanel>
+                        <SectionHeader title="Bends · machine setup" />
+                        <BendSetupTable rows={bendSetups} onSelect={onSelectBend} />
                     </Box>
                 )}
 
@@ -861,8 +927,7 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
                     <StatPanel>
                         <Stat
                             label="Heating time"
-                            value={isNum(meanResult?.timeS) ? formatTime(meanResult.timeS)
-                                : (result2D?.viewPhase === null && isNum(result2D?.heatingTimeSeconds) ? formatTime(result2D.heatingTimeSeconds) : null)}
+                            value={isNum(shownTimeS) ? formatTime(shownTimeS) : null}
                             sub={isNum(heatingDeltaT) ? <>ΔT = <SubNum>{heatingDeltaT.toFixed(1)} °C</SubNum></> : undefined}
                             tone={status?.type === "error" ? "error" : undefined}
                             hero
@@ -877,13 +942,13 @@ const BendingPreview = ({ profile, geometry, blankLength, machineParams, simulat
                             label="Bending zone"
                             value={rawData ? (Number.isFinite(plasticZoneWidth) ? fixed(plasticZoneWidth, 1) : "0.0") : null}
                             unit="mm"
-                            tone={zoneTone}
+                            badge={zoneTone && <Chip tone={zoneTone}>{ZONE_VERDICT[zoneTone]}</Chip>}
                             emphasis
                             sub={rawData && Number.isFinite(requiredZoneWidth) ? (
                                 <>
                                     need <SubNum>{fixed(requiredZoneWidth, 1)}</SubNum>
-                                    {Number.isFinite(formingFraction) && <> (<SubNum>{zoneShort ? Math.floor(formingFraction * 100) : 100}%</SubNum>)</>}
-                                    {governingBend && (profile?.bends?.length ?? 0) > 1 && ` · B${governingBend.index + 1}`}
+                                    {governingBend && (profile?.bends?.length ?? 0) > 1 && ` for B${governingBend.index + 1}`}
+                                    {zoneTone !== "success" && Number.isFinite(formingFraction) && <> · <SubNum>{Math.floor(formingFraction * 100)}%</SubNum> of thickness</>}
                                 </>
                             ) : undefined}
                             subTitle={[

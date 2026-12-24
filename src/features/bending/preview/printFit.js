@@ -1,5 +1,4 @@
-// Печать расчёта на одну страницу: панель печатается в той же ширине, что на экране
-// (графики и таблицы не перестраиваются), и масштабируется целиком, чтобы влезть в лист.
+// Печать расчёта на одну страницу: панель масштабируется целиком, чтобы влезть в лист.
 // Кнопка печати в программе перед этим подгоняет панель под лист (см. printOnePage).
 // Размер листа и поля совпадают с @page в src/index.css (A4, поля 10 мм).
 
@@ -10,13 +9,11 @@ const PAGE_MARGIN_MM = 10;
 // Запас на округление высот строк при печати, доля страницы
 const FIT_RESERVE = 0.02;
 
-// На узком экране (телефон) панель в экранной ширине — узкая высокая колонка: вписанная в лист по
-// высоте, она печаталась узкой полоской слева. Перед печатью панель временно раскладывается в ширину
-// настольного экрана (графики перерисовываются под неё)
-const PRINT_LAYOUT_WIDTH_PX = 1000;
-// узкая — уже экрана телефона (граница sm в MUI)
-const NARROW_PANEL_PX = 600;
-// высота чертежа профиля, как на компьютере (верхний предел clamp(220px, 42vw, 440px) в BendingPreview)
+// Панель в экранной ширине по пропорциям не похожа на лист: на телефоне это узкая высокая колонка, на
+// компьютере — графики в два ряда по два, и часть ширины листа пустует. Перед печатью панель временно
+// раскладывается в ширину, при которой графики стоят по три в ряд, а панель близка по пропорциям к A4
+const PRINT_LAYOUT_WIDTH_PX = 1100;
+// наименьшая высота чертежа профиля при печати — как на компьютере (верхний предел clamp(220px, 42vw, 440px) в BendingPreview)
 const PRINT_DRAWING_HEIGHT_PX = 440;
 // Время на перерисовку под новый размер (ResizeObserver → кадр анимации → рендер React)
 const RELAYOUT_WAIT_MS = 300;
@@ -31,10 +28,14 @@ const pageHeightPx = () => (PAGE_HEIGHT_MM - 2 * PAGE_MARGIN_MM) * MM_TO_PX;
 // Ширина и высота панели без того, что не печатается (детали решения, служебные кнопки)
 function measurePrinted(preview) {
     const hidden = Array.from(preview.querySelectorAll(".no-print"));
-    const saved = hidden.map((el) => el.style.display);
+    // результаты на телефоне скрыты, пока открыта вкладка ввода, но печатаются всегда
+    const results = Array.from(preview.querySelectorAll(".bend-preview-bottom"));
+    const all = [...hidden, ...results];
+    const saved = all.map((el) => el.style.display);
     hidden.forEach((el) => { el.style.display = "none"; });
+    results.forEach((el) => { el.style.display = "flex"; });
     const size = { width: preview.offsetWidth, height: preview.scrollHeight };
-    hidden.forEach((el, i) => { el.style.display = saved[i]; });
+    all.forEach((el, i) => { el.style.display = saved[i]; });
     return size;
 }
 
@@ -60,9 +61,8 @@ const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => res
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const settle = async () => { await nextFrame(); await nextFrame(); await wait(RELAYOUT_WAIT_MS); };
 
-// Печать кнопкой: на телефоне панель перед печатью раскладывается как на компьютере — в ширину
-// настольного экрана и с чертежом профиля компьютерной высоты, перерисовывается, затем печать,
-// после — как было. На компьютере печать без изменений
+// Печать кнопкой: панель перед печатью раскладывается под лист (ширина, высота чертежа), перерисовывается,
+// затем печать, после — как было. Результат одинаковый с любого экрана
 export async function printOnePage() {
     const preview = document.querySelector(".bend-preview");
     const restores = [];
@@ -72,10 +72,23 @@ export async function printOnePage() {
         restores.push(() => Object.assign(el.style, saved));
     };
     if (preview) {
-        if (preview.offsetWidth > 0 && preview.offsetWidth < NARROW_PANEL_PX) {
+        // вкладка ввода на телефоне: результаты показать до печати, чтобы графики успели нарисоваться
+        const results = preview.querySelector(".bend-preview-bottom");
+        if (results && getComputedStyle(results).display === "none") {
+            setStyle(results, { display: "flex" });
+            await settle();
+        }
+        if (preview.offsetWidth > 0 && preview.offsetWidth !== PRINT_LAYOUT_WIDTH_PX) {
             setStyle(preview, { width: `${PRINT_LAYOUT_WIDTH_PX}px`, maxWidth: "none" });
             const drawing = preview.querySelector(".bend-preview-drawing");
-            if (drawing) setStyle(drawing, { height: `${PRINT_DRAWING_HEIGHT_PX}px` });
+            if (drawing) {
+                setStyle(drawing, { height: `${PRINT_DRAWING_HEIGHT_PX}px` });
+                await settle();
+                // высота листа, оставшаяся снизу, — чертежу
+                const { width, height } = measurePrinted(preview);
+                const free = width * (pageHeightPx() / pageWidthPx()) - height;
+                if (free > 0) setStyle(drawing, { height: `${Math.floor(PRINT_DRAWING_HEIGHT_PX + free)}px` });
+            }
             await settle();
         }
     }
@@ -86,6 +99,11 @@ export async function printOnePage() {
             RESTORE_EVENTS.forEach((e) => document.removeEventListener(e, restore, true));
             restores.reverse().forEach((f) => f());
         };
+        // на компьютере print() ждёт закрытия окна печати — вид возвращается сразу
+        if (!window.matchMedia("(pointer: coarse)").matches) {
+            restore();
+            return;
+        }
         // после текущего нажатия на кнопку печати
         setTimeout(() => RESTORE_EVENTS.forEach((e) => document.addEventListener(e, restore, true)), 0);
     }

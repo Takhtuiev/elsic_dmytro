@@ -8,6 +8,10 @@ import { alpha } from "@mui/material/styles";
 export const MONO_FONT = "'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 export const NUMERIC_SX = { fontFamily: MONO_FONT, fontVariantNumeric: "tabular-nums" };
 
+// Сенсорный экран: кнопки-значки не меньше 40 px, чтобы попадать пальцем
+export const TOUCH = "@media (pointer: coarse)";
+export const TOUCH_SIZE = 40;
+
 // Заголовок секции: мелкие прописные, разрядка, линия до края
 export const SectionHeader = memo(({ title, action, sx }) => (
     <Box
@@ -24,7 +28,7 @@ export const SectionHeader = memo(({ title, action, sx }) => (
         <Typography
             component="h3"
             sx={{
-                fontSize: "0.7rem",
+                fontSize: "0.75rem",
                 fontWeight: 700,
                 letterSpacing: "0.08em",
                 textTransform: "uppercase",
@@ -62,7 +66,7 @@ export const ValueTile = memo(({ label, value, unit, hint, tone, emphasis = fals
         <Typography
             noWrap
             sx={{
-                fontSize: "0.68rem",
+                fontSize: "0.75rem",
                 fontWeight: 600,
                 letterSpacing: "0.04em",
                 textTransform: "uppercase",
@@ -93,7 +97,7 @@ export const ValueTile = memo(({ label, value, unit, hint, tone, emphasis = fals
             )}
         </Box>
         {hint && (
-            <Typography sx={{ ...NUMERIC_SX, fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.3, overflowWrap: "anywhere" }}>
+            <Typography sx={{ ...NUMERIC_SX, fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.3, overflowWrap: "anywhere" }}>
                 {hint}
             </Typography>
         )}
@@ -173,7 +177,7 @@ export const ChartCard = memo(({ title, note, tone, children }) => (
                 {title}
             </Typography>
             {note && (
-                <Typography noWrap sx={{ ml: "auto", fontSize: "0.7rem", color: "text.secondary" }}>
+                <Typography noWrap sx={{ ml: "auto", fontSize: "0.75rem", color: "text.secondary" }}>
                     {note}
                 </Typography>
             )}

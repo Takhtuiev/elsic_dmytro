@@ -18,6 +18,7 @@ import {
 } from "./chartMath";
 import { placeAxisMarks, placeLabels } from "./labelPlacement";
 import {
+    LEGEND_ROW_HEIGHT,
     MARKER_MIN_RADIUS,
     PLOT_BOTTOM,
     PLOT_TOP,
@@ -41,8 +42,8 @@ const dedupeAxisMarks = (marks) => {
 const FONT_FAMILY = '"Roboto Mono","SF Mono",Consolas,"Liberation Mono",monospace';
 const CHAR_WIDTH = 0.6;              // ширина символа моноширинного шрифта, доля от кегля
 const PX_PER_Y_TICK = 26;            // желаемое расстояние между делениями по вертикали
-const PX_PER_X_TICK = 64;            // ...и по горизонтали
-const AXIS_LABEL_GAP = 10;           // минимальный зазор между подписями на оси
+const PX_PER_X_TICK = 72;            // ...и по горизонтали
+const AXIS_LABEL_GAP = 12;           // минимальный зазор между подписями на оси
 const RANGE_OPACITY = 0.07;
 const EDGE_MARK_PRIORITY = Infinity;  // подписи краёв оси X главнее любых отметок
 const TOP_HEADROOM_STEPS = 0.5;     // запас над максимумом данных, доля шага сетки
@@ -63,17 +64,28 @@ function formatExact(value, baseDecimals, step) {
     return formatNumber(value, close ? baseDecimals : baseDecimals + 1);
 }
 
-// Легенда в одну строку: пункты слева направо, не влезающие — не показываются
-function layoutLegend(items, x0, xMax) {
-    const out = [];
-    let x = x0;
+// Легенда: пункты слева направо, не влезающие — в следующую строку. Первая строка короче на место
+// переключателя вида (reserve). Пункт { line: true } — образец линии, иначе — квадрат заливки
+const LEGEND_X = 6;
+const LEGEND_BOX = 9;
+const LEGEND_LINE = 14;
+const LEGEND_GAP = 10;
+const legendMark = (it) => (it.line ? LEGEND_LINE : LEGEND_BOX);
+function layoutLegend(items, width, reserve) {
+    const placed = [];
+    let x = LEGEND_X;
+    let row = 0;
     for (const it of items) {
-        const w = 10 + textWidth(it.label, TICK_FONT) + 10;
-        if (x + w - 10 > xMax) break;
-        out.push({ ...it, x });
-        x += w;
+        const w = legendMark(it) + 3 + textWidth(it.label, TICK_FONT);
+        const xMax = width - 4 - (row === 0 ? reserve : 0);
+        if (x + w > xMax && (x > LEGEND_X || row === 0)) {
+            row++;
+            x = LEGEND_X;
+        }
+        placed.push({ ...it, x, row });
+        x += w + LEGEND_GAP;
     }
-    return out;
+    return { items: placed, rows: placed.length ? row + 1 : 0 };
 }
 
 // Предпочтительная сторона подписи: с выпуклой стороны кривой (у максимума — сверху,
@@ -169,7 +181,10 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
     // --- Поля и масштабы (поле слева зависит от ширины подписей делений) ---
     // Легенда (chart.legend: [{ label, color, opacity }]) — строка над областью графика
     const legendItems = (chart.legend || []).filter(it => it && it.label);
-    const top = legendItems.length || headerReserve > 0 ? PLOT_TOP_WITH_HEADER : PLOT_TOP;
+    const legend = layoutLegend(legendItems, width, headerReserve);
+    const top = legendItems.length || headerReserve > 0
+        ? PLOT_TOP_WITH_HEADER + Math.max(0, legend.rows - 1) * LEGEND_ROW_HEIGHT
+        : PLOT_TOP;
     const bottom = PLOT_BOTTOM;
     const roughH = Math.max(20, height - top - bottom);
     // Над максимумом — не меньше половины шага сетки (если верх шкалы не задан явно)
@@ -617,7 +632,7 @@ export function buildChartModel(chart, width, height, palette, { headerReserve =
         ...gridLayout(),
         yTicks, xTicks, yLimitMarks, xLimitMarks, xLines, xLineNotes, yLineNotes,
         probe: chart.probe?.field ? chart.probe : null,
-        yRanges, xRanges, xRangeNotes, fillPolygons, legend: layoutLegend(legendItems, left, width - 4 - headerReserve)
+        yRanges, xRanges, xRangeNotes, fillPolygons, legend: legend.items
     };
 }
 
@@ -714,7 +729,7 @@ function HoverReadout({ model, hover, rows, xValue, palette, xDecimals, yDecimal
             ? rows.slice(0, 8).map(({ s, v }) => ({ color: seriesColorAt(s, xValue), text: `${formatNumber(v, yDecimals + 1)}${unitSuffix(units.y)}`, name: s.name }))
             : [{ color: null, text: `${formatNumber(yValue, yDecimals + 1)}${unitSuffix(units.y)}`, name: "" }];
     }
-    const fs = 8.5;
+    const fs = TICK_FONT;
     const lineH = fs + 3;
     const nameMax = 22;
     const widthText = Math.max(
@@ -749,7 +764,7 @@ function HoverReadout({ model, hover, rows, xValue, palette, xDecimals, yDecimal
 // ============================================================================
 // Переключатель видов (chart.views): сегменты справа в строке заголовка
 // ============================================================================
-const VIEW_FONT = 8;
+const VIEW_FONT = TICK_FONT;
 const VIEW_PAD = 6;
 const viewSegmentWidths = (views) => views.map(v => textWidth(v.label, VIEW_FONT) + 2 * VIEW_PAD);
 
@@ -759,7 +774,7 @@ function ViewSwitch({ views, active, onSelect, width, palette }) {
     let x = width - 4 - total;
     return (
         <g fontSize={VIEW_FONT} role="radiogroup">
-            <rect x={x} y={3} width={total} height={13} rx={3} fill="none" stroke={palette.divider} />
+            <rect x={x} y={3} width={total} height={17} rx={3} fill="none" stroke={palette.divider} />
             {views.map((v, i) => {
                 const x0 = x;
                 x += widths[i];
@@ -776,11 +791,11 @@ function ViewSwitch({ views, active, onSelect, width, palette }) {
                         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(); } }}
                     >
                         <rect
-                            x={x0 + 1} y={4} width={widths[i] - 2} height={11} rx={2.5}
+                            x={x0 + 1} y={4} width={widths[i] - 2} height={15} rx={2.5}
                             fill={isActive ? alpha(palette.text.primary, palette.mode === "dark" ? 0.18 : 0.1) : "transparent"}
                         />
                         <text
-                            x={x0 + widths[i] / 2} y={9.5} textAnchor="middle" dominantBaseline="central"
+                            x={x0 + widths[i] / 2} y={11.5} textAnchor="middle" dominantBaseline="central"
                             fill={isActive ? palette.text.primary : palette.text.secondary} fontWeight={isActive ? 700 : 400}
                         >
                             {v.label}
@@ -1058,11 +1073,16 @@ const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
                     {model.legend.length > 0 && (
                         <g fontSize={TICK_FONT} fill={axisColor}>
                             {model.legend.map((it, i) => (
-                                <g key={`lg-${i}`} transform={`translate(${it.x},4)`}>
-                                    <rect width={8} height={8} rx={1.5} fill={it.color} fillOpacity={isNum(it.opacity) ? it.opacity : 1}
-                                        stroke={it.stroke || it.color} strokeOpacity={0.9} strokeWidth={it.dashArray ? 1 : 0.75}
-                                        strokeDasharray={it.dashArray || undefined} />
-                                    <text x={11} y={4} dominantBaseline="central" fill={it.textColor || undefined}>{it.label}</text>
+                                <g key={`lg-${i}`} transform={`translate(${it.x},${6 + it.row * LEGEND_ROW_HEIGHT})`}>
+                                    {it.line ? (
+                                        <line x1={0} x2={LEGEND_LINE} y1={LEGEND_BOX / 2} y2={LEGEND_BOX / 2} stroke={it.color}
+                                            strokeWidth={it.lineWidth || 1.5} strokeDasharray={it.dashArray || undefined} />
+                                    ) : (
+                                        <rect width={LEGEND_BOX} height={LEGEND_BOX} rx={1.5} fill={it.color} fillOpacity={isNum(it.opacity) ? it.opacity : 1}
+                                            stroke={it.stroke || it.color} strokeOpacity={0.9} strokeWidth={it.dashArray ? 1 : 0.75}
+                                            strokeDasharray={it.dashArray || undefined} />
+                                    )}
+                                    <text x={legendMark(it) + 3} y={LEGEND_BOX / 2} dominantBaseline="central" fill={it.textColor || undefined}>{it.label}</text>
                                 </g>
                             ))}
                         </g>

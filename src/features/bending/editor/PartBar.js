@@ -7,6 +7,7 @@ import { Alert, Box, Button, TextField, Tooltip, Typography } from "@mui/materia
 import FolderOpenIcon from "@mui/icons-material/FolderOpenOutlined";
 import SaveIcon from "@mui/icons-material/SaveOutlined";
 import NoteAddIcon from "@mui/icons-material/NoteAddOutlined";
+import { TOUCH, TOUCH_SIZE } from "../ui/uiKit";
 import { createCatalogItem, findPartByName, saveCatalogItem, useCatalog } from "../data/catalog";
 
 // Содержимое детали для сохранения и сравнения: числа — числами, без служебных полей.
@@ -85,12 +86,12 @@ export default function PartBar({ state, orientation, savedPart, invalidReason, 
 
     const status = !savedPart
         ? (state.part ? "Deleted from the part list" : "Not saved yet")
-        : dirty ? "Unsaved changes" : "Saved";
+        : dirty ? "Unsaved" : "Saved";
     const owner = savedPart && !savedPart.isMine && savedPart.createdBy
         ? `by ${savedPart.createdBy.name || "another user"}${canOverwrite ? "" : " · read-only"}`
         : "";
     // Три действия одной группой: открыть, новая из текущей, сохранить
-    const btnSx = { textTransform: "none", py: 0, px: 1, minHeight: 26, minWidth: 0, whiteSpace: "nowrap" };
+    const btnSx = { textTransform: "none", py: 0, px: 1, minHeight: 26, minWidth: 0, whiteSpace: "nowrap", [TOUCH]: { minHeight: TOUCH_SIZE } };
     // Open и New — нейтральные (серые): работа со списком деталей. Save — основное действие цветом акцента,
     // отделено от них линией; залито, когда есть что сохранять
     const neutralSx = { ...btnSx, color: "text.secondary", borderColor: "divider", "&:hover": { borderColor: "text.secondary", bgcolor: "action.hover" } };
@@ -114,7 +115,7 @@ export default function PartBar({ state, orientation, savedPart, invalidReason, 
                 slotProps={{ htmlInput: { style: { fontWeight: 600 } } }}
             />
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
-                <Typography noWrap sx={{ fontSize: "0.72rem", flex: 1, minWidth: 0, px: 0.25 }} title={owner || undefined}>
+                <Typography noWrap sx={{ fontSize: "0.75rem", flex: 1, minWidth: 0, px: 0.25 }} title={owner || undefined}>
                     <Box component="span" sx={{ color: dirty ? "warning.main" : "success.main", fontWeight: 600 }}>{status}</Box>
                     {owner && <Box component="span" sx={{ color: "text.secondary" }}>{` · ${owner}`}</Box>}
                 </Typography>

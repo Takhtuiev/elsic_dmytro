@@ -10,6 +10,8 @@ import {
     Menu,
     MenuItem,
     Paper,
+    Tab,
+    Tabs,
     TextField,
     Typography
 } from "@mui/material";
@@ -25,7 +27,8 @@ import { useNavigate } from "react-router-dom";
 import ProfileRow from "./editor/ProfileRow";
 import PreviewToolbar from "./preview/PreviewToolbar";
 import BendingPreview from "./preview/BendingPreview";
-import { SectionHeader, NUMERIC_SX } from "./ui/uiKit";
+import { SectionHeader, NUMERIC_SX, TOUCH } from "./ui/uiKit";
+import { formatTime } from "./ui/formatters";
 import {
     calculateBlankLength,
     calculateOuterLengthToEnd,
@@ -42,7 +45,13 @@ import { BayesianLogDialog } from "./optimizer/BayesianLogDialog";
 import { ACCURACY_MODES, FORMING_CENTER_TARGET } from "./simulation/heating2DModel";
 
 const EDITOR_WIDTH = "23rem";
+// Узкий экран: одна колонка — чертёж, под ним ввод или результаты (вкладки)
+const NARROW = "@media (max-width: 52rem)";
+const PAGE_GAP = 1.5;
 const THICKNESS_PRESETS = [2, 3, 4, 5, 6, 8, 10];
+
+// Цвет времени нагрева в строке вкладок — по состоянию расчёта
+const SUMMARY_COLOR = { error: "error.main", warn: "warning.main" };
 
 // Новый расчёт: первый материал и первый станок справочника (порядок задаётся в базе)
 const createInitialState = (material, machine) => ({
@@ -170,7 +179,7 @@ const PickerButton = ({ value, detail, onClick, icon }) => (
         {icon && <Box sx={{ display: "flex", color: "text.secondary", flexShrink: 0 }}>{icon}</Box>}
         <Box sx={{ minWidth: 0, flex: 1 }}>
             <Typography noWrap sx={{ fontSize: "0.85rem", fontWeight: 600, lineHeight: 1.3 }}>{value || "—"}</Typography>
-            {detail && <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.68rem", color: "text.secondary", lineHeight: 1.3 }}>{detail}</Typography>}
+            {detail && <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.3 }}>{detail}</Typography>}
         </Box>
         <ChevronRightIcon fontSize="small" sx={{ color: "text.secondary", flexShrink: 0 }} />
     </ButtonBase>
@@ -202,7 +211,7 @@ const SizeField = ({ value, onChange, error, step, ariaLabel, presets, width = "
                                         size="small"
                                         aria-label={`${ariaLabel} presets`}
                                         onClick={(e) => setMenuAnchor(e.currentTarget)}
-                                        sx={{ p: 0.1, ml: 0.25, color: "text.secondary" }}
+                                        sx={{ p: 0.1, ml: 0.25, color: "text.secondary", [TOUCH]: { p: 0.75, ml: 0 } }}
                                     >
                                         <KeyboardArrowDownIcon fontSize="small" />
                                     </IconButton>
@@ -404,7 +413,6 @@ function BendingWorkspace({ initialState }) {
     const { material, machine, geometry, simulation, view } = state;
     const { thickness, width, shelves, bends } = geometry;
     const { rotation, mirrored, bendIndex, bendSide } = view;
-    const selectedBend = bends[bendIndex] ?? null;
 
     // Изменение геометрии. Читает вид из prev — без устаревших значений из замыкания.
     const updateGeometry = useCallback((changes) => {
@@ -556,25 +564,27 @@ function BendingWorkspace({ initialState }) {
         setVerticalShelfIndex(null);
     }, []);
 
-    const distanceToOuterApex = useMemo(
-        () => (bendIndex < 0
-            ? 0
-            : Number(calculateOuterLengthToEnd(geometryProfile, bendIndex, bendSide).toFixed(2))),
-        [geometryProfile, bendIndex, bendSide]
+    // Настройка станка для каждого гиба: у выбранного — с открытой стороны, у остальных — с предпочтительной
+    // (короткий конец у упора), как при открытии вида гиба
+    const bendSetups = useMemo(
+        () => bends.map((bend, index) => {
+            const side = index === bendIndex ? bendSide : getPreferredSide(shelves, index);
+            const lInput = Number(calculateOuterLengthToEnd(geometryProfile, index, side).toFixed(2));
+            return {
+                index,
+                selected: index === bendIndex,
+                stopLeg: side === "fromStart" ? 1 : shelves.length,
+                params: calculateBendingMachineParams({
+                    alpha: Number(bend.angle), lInput, isInnerMode: false, t: Number(thickness), rTool: machine?.rTool
+                })
+            };
+        }),
+        [bends, shelves, geometryProfile, bendIndex, bendSide, thickness, machine]
     );
 
-    const machineParams = useMemo(
-        () => (selectedBend
-            ? calculateBendingMachineParams({
-                alpha: Number(selectedBend.angle),
-                lInput: distanceToOuterApex,
-                isInnerMode: false,
-                t: Number(thickness),
-                rTool: machine?.rTool
-            })
-            : null),
-        [selectedBend, distanceToOuterApex, thickness, machine]
-    );
+    // Узкий экран: открытая вкладка и краткий итог нагрева (виден на обеих)
+    const [tab, setTab] = useState("input");
+    const [summary, setSummary] = useState(null);
 
     const blankLength = useMemo(() => calculateBlankLength(geometryProfile), [geometryProfile]);
 
@@ -631,16 +641,36 @@ function BendingWorkspace({ initialState }) {
                 gridTemplateColumns: `${EDITOR_WIDTH} minmax(0, 1fr)`,
                 gridTemplateAreas: `"editor preview"`,
                 alignItems: "start",
-                gap: 1.5,
-                m: 1.5,
-                [`@media (max-width: 52rem)`]: {
+                gap: PAGE_GAP,
+                m: PAGE_GAP,
+                [NARROW]: {
                     gridTemplateColumns: "minmax(0, 1fr)",
-                    gridTemplateAreas: `"preview" "editor"`,
+                    gridTemplateAreas: `"tabs" "preview" "editor"`,
                     m: 0.5,
-                    gap: 1
+                    gap: 1,
+                    ...(tab === "input"
+                        ? { "& .bend-preview-bottom": { display: "none" }, "& .bend-preview": { pb: 0 } }
+                        : { "& .bending-editor-paper": { display: "none" } })
                 }
             }}
         >
+            <Paper
+                variant="outlined"
+                className="no-print"
+                sx={{ display: "none", [NARROW]: { gridArea: "tabs", display: "flex", alignItems: "center", gap: 1, pr: 1.5, position: "sticky", top: 0, zIndex: 5 } }}
+            >
+                <Tabs value={tab} onChange={(_, value) => setTab(value)} sx={{ minHeight: 44, "& .MuiTab-root": { textTransform: "none", fontWeight: 600, minHeight: 44, minWidth: 80 } }}>
+                    <Tab value="input" label="Input" />
+                    <Tab value="result" label="Result" />
+                </Tabs>
+                <Box sx={{ ml: "auto", textAlign: "right", minWidth: 0 }}>
+                    <Typography noWrap sx={{ fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.2 }}>Heating time</Typography>
+                    <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "1rem", fontWeight: 700, lineHeight: 1.25, color: SUMMARY_COLOR[summary?.statusType] ?? "text.primary" }}>
+                        {Number.isFinite(summary?.timeS) ? formatTime(summary.timeS) : summary?.isCalculating ? `${summary.progress}%` : "—"}
+                    </Typography>
+                </Box>
+            </Paper>
+
             <Paper
                 variant="outlined"
                 className="bending-preview-paper"
@@ -660,7 +690,9 @@ function BendingWorkspace({ initialState }) {
                         profile={geometryProfile}
                         geometry={builtGeometry}
                         blankLength={blankLength}
-                        machineParams={machineParams}
+                        bendSetups={bendSetups}
+                        onSelectBend={handleSelectBend}
+                        onSummaryChange={setSummary}
                         simulation={simulation}
                         rotationPreview={rotationPreview}
                     />
@@ -673,7 +705,13 @@ function BendingWorkspace({ initialState }) {
                 sx={{
                     gridArea: "editor",
                     minWidth: 0,
-                    pb: 1.5
+                    pb: 1.5,
+                    // ввод остаётся на экране, пока листаются графики; не влезает по высоте — своя прокрутка
+                    position: "sticky",
+                    top: (theme) => theme.spacing(PAGE_GAP),
+                    maxHeight: (theme) => `calc(100vh - ${theme.spacing(2 * PAGE_GAP)})`,
+                    overflowY: "auto",
+                    [NARROW]: { position: "static", maxHeight: "none", overflowY: "visible" }
                 }}
             >
                 {/* Деталь: имя, открыть сохранённую, сохранить в базу */}
@@ -771,7 +809,7 @@ function BendingWorkspace({ initialState }) {
 
                 <SectionHeader title="Tools" />
                 <Box sx={{ px: 1.5, display: "flex", flexDirection: "column", gap: 1 }}>
-                    <Button variant="contained" fullWidth disableElevation startIcon={<InsightsIcon />} onClick={() => setIsLogOpen(true)}>
+                    <Button variant="outlined" fullWidth startIcon={<InsightsIcon />} sx={{ textTransform: "none" }} onClick={() => setIsLogOpen(true)}>
                         Optimizer dashboard
                     </Button>
                     <Link

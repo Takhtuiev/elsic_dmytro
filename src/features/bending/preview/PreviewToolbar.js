@@ -3,11 +3,16 @@ import { Box, Divider, IconButton, Slider, Tooltip, Typography } from "@mui/mate
 import FlipIcon from "@mui/icons-material/Flip";
 import PrintIcon from "@mui/icons-material/Print";
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
-import { NUMERIC_SX } from "../ui/uiKit";
+import { NUMERIC_SX, TOUCH, TOUCH_SIZE } from "../ui/uiKit";
 import { printOnePage } from "./printFit";
 
+// Угол в пределах −180…180°: в виде гиба поворот считается без ограничения (например, −360°)
+const viewAngle = (value) => {
+    const v = ((Math.round(Number(value) || 0) + 180) % 360 + 360) % 360 - 180;
+    return v === -180 ? 180 : v;
+};
 const formatAngle = (value) => {
-    const v = Math.round(Number(value) || 0);
+    const v = viewAngle(value);
     return `${v > 0 ? "+" : ""}${v}°`;
 };
 
@@ -34,15 +39,16 @@ const PreviewToolbar = React.memo(({
                 gap: 1,
                 flexShrink: 0,
                 borderBottom: "1px solid",
-                borderColor: "divider"
+                borderColor: "divider",
+                [TOUCH]: { "& .MuiIconButton-root": { width: TOUCH_SIZE, height: TOUCH_SIZE } }
             }}
         >
-            <Typography sx={{ fontSize: "0.7rem", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "text.secondary" }}>
+            <Typography sx={{ fontSize: "0.75rem", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "text.secondary" }}>
                 {locked ? `Bend ${bendIndex + 1} view` : "Rotation"}
             </Typography>
 
             <Slider
-                value={Number(rotation) || 0}
+                value={Math.abs(Number(rotation) || 0) > 180 ? viewAngle(rotation) : Number(rotation) || 0}
                 min={-180}
                 max={180}
                 step={1}

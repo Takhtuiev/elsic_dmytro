@@ -114,6 +114,7 @@ code{
   }
 
   .bend-preview-bottom{
+    display:flex !important;
     border-top:0 !important;
   }
 }

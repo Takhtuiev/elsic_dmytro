@@ -41,17 +41,25 @@ const createHorizontalXAxis = (width, colors) => ({
     ranges: []
 });
 
+// Пункт легенды — образец линии
+const lineItem = (label, color, lineWidth = 1.5, extra) => ({ label, color, lineWidth, line: true, ...extra });
+const layerLegend = (layerColors) => [
+    lineItem("Top", layerColors.top),
+    lineItem("Middle", layerColors.center),
+    lineItem("Bottom", layerColors.bottom)
+];
+
 const fmtMm = (v) => (Math.round(v * 10) / 10).toFixed(1);
 
 /**
  * Гибочная зона на графике «Temperature across width».
  * - фактическая зона (вся толщина ≥ уровня): зелёная заливка + сплошные границы со значением на оси;
- * - требуемая зона θ·(r + K·t): пунктир без значений на оси. Если она шире фактической —
- *   пунктир красный, а недостающие полосы между зелёной зоной и пунктиром залиты красным.
+ * - требуемая зона θ·(r + K·t): пунктир без значений на оси. Цвет — общая оценка зоны (requiredColor), та же,
+ *   что у показателя «Bending zone»; недостающие полосы между зоной и пунктиром залиты этим же цветом.
  * Ширины — в легенде в строке заголовка (рядом с переключателем вида), а не поверх кривых.
  * Порог по температуре уже виден горизонтальной полосой окна формования.
  */
-export const withBendZoneOverlay = (chart, { halfWidth, requiredWidth, colors }) => {
+export const withBendZoneOverlay = (chart, { halfWidth, requiredWidth, requiredColor, colors }) => {
     if (!chart?.axes?.x) return chart;
     const hasZone = Number.isFinite(halfWidth) && halfWidth > 0;
     const hasRequired = Number.isFinite(requiredWidth) && requiredWidth > 0;
@@ -62,7 +70,7 @@ export const withBendZoneOverlay = (chart, { halfWidth, requiredWidth, colors })
     const short = hasRequired && reqHalf > zoneHalf + 1e-9;
     const ok = colors.successMain;
     const bad = colors.errorMain;
-    const reqColor = short ? bad : ok;
+    const reqColor = short ? requiredColor || bad : ok;
     const FILL = 0.08;
     const REQUIRED_DASH = "2 3";
 
@@ -72,7 +80,7 @@ export const withBendZoneOverlay = (chart, { halfWidth, requiredWidth, colors })
         hasZone
             ? { label: `Bending zone ${fmtMm(2 * zoneHalf)}mm`, color: ok, opacity: FILL * 2.5, stroke: ok }
             : { label: "No bending zone", color: bad, opacity: FILL * 2.5, stroke: bad },
-        hasRequired && { label: `required ${fmtMm(requiredWidth)}mm`, color: reqColor, opacity: 0, stroke: reqColor, dashArray: REQUIRED_DASH, textColor: short ? bad : undefined },
+        hasRequired && { label: `required ${fmtMm(requiredWidth)}mm`, color: reqColor, opacity: 0, stroke: reqColor, dashArray: REQUIRED_DASH, textColor: short ? reqColor : undefined },
     ].filter(Boolean);
 
     if (hasZone) {
@@ -90,7 +98,7 @@ export const withBendZoneOverlay = (chart, { halfWidth, requiredWidth, colors })
         if (short) {
             // Недостающая ширина: с обеих сторон от фактической зоны (или вся требуемая, если зоны нет)
             ranges.push(...(hasZone
-                ? [{ from: -reqHalf, to: -zoneHalf, color: bad, opacity: FILL }, { from: zoneHalf, to: reqHalf, color: bad, opacity: FILL }]
+                ? [{ from: -reqHalf, to: -zoneHalf, color: reqColor, opacity: FILL }, { from: zoneHalf, to: reqHalf, color: reqColor, opacity: FILL }]
                 : [{ from: -reqHalf, to: reqHalf, color: bad, opacity: FILL }]));
         }
     }
@@ -248,6 +256,7 @@ export const buildTimeDynamicsChart = (rawData, heatTimeSec, processYAxis, color
 
     return {
         graphs: rawData.graphsChart2Raw.map((g) => ({ ...g, ...styleMap[g.typeKey] })),
+        legend: layerLegend(layerColors),
         axes: {
             x: { unit: "s", lines: [{ value: heatTimeSec, color: colors.textSecondary }], ranges: [] },
             y: processYAxis,
@@ -293,9 +302,10 @@ export const buildHeaterDynamicsChart = (
 
     const heaterGraphs = rawData.graphsHeaterRaw.map((g) => ({ ...g, ...styleMap[g.typeKey] }));
 
+    const legend = [lineItem("Top heater", layerColors.top), lineItem("Bottom heater", layerColors.bottom)];
     const config = pidPhaseOffsetSeconds === null ? null : MACHINE_CHARTS[machineName];
     if (!config) {
-        return { graphs: heaterGraphs, axes: defaultAxes };
+        return { graphs: heaterGraphs, legend, axes: defaultAxes };
     }
 
     // Суммируем базовую точку синхронизации (105 или 27) и динамическое смещение станка
@@ -308,7 +318,7 @@ export const buildHeaterDynamicsChart = (
 
     const extraGraphs = [
         {
-            name: "CH1",
+            name: "Top, measured",
             points: sliceAndShiftPoints(config.top),
             color: layerColors.top,
             opacity: 0.85,
@@ -316,7 +326,7 @@ export const buildHeaterDynamicsChart = (
             showMarker: false,
         },
         {
-            name: "CH2",
+            name: "Bottom, measured",
             points: sliceAndShiftPoints(config.bottom),
             color: layerColors.bottom,
             opacity: 0.85,
@@ -328,6 +338,7 @@ export const buildHeaterDynamicsChart = (
 
     return {
         graphs: [...heaterGraphs, ...extraGraphs],
+        legend: [...legend, lineItem("thin: measured", colors.textSecondary, 0.5)],
         axes: defaultAxes,
     };
 };
@@ -402,6 +413,7 @@ export const buildSpatialCharts = (rawData, baseYAxis, processYAxis, kFactor, co
         bendZoneHalfWidth,
         bendZoneLevel,
         verticalSlice: {
+            legend: [lineItem("End of heating", colors.textSecondary, 1.2), lineItem("After pause (bending)", colors.textPrimary, 2)],
             graphs: [
                 // конец нагрева — серая тонкая, после паузы (момент гибки, главная) — тёмная толстая
                 { name: "End of heating", points: vertPointsHeating || [], nodePoints: vertNodesHeating, color: colors.textSecondary, opacity: 1, lineWidth: 1.2 },
@@ -413,6 +425,7 @@ export const buildSpatialCharts = (rawData, baseYAxis, processYAxis, kFactor, co
             },
         },
         horizontalWidth: {
+            legend: [...layerLegend(layerColors), lineItem("thin: end of heating", colors.textSecondary, 0.6)],
             graphs: [
                 { name: "Top surface (heating)", points: rawHorTopH || [], color: layerColors.top,    opacity: 0.8, lineWidth: 0.6 },
                 { name: "Mid-plane (heating)",      points: rawHorMidH || [], color: layerColors.center, opacity: 0.8, lineWidth: 0.6 },

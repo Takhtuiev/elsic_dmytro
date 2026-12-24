@@ -3,7 +3,7 @@ import {
     Box, IconButton, InputAdornment, Menu, MenuItem, TextField, Tooltip
 } from "@mui/material";
 import { alpha } from "@mui/material/styles";
-import { NUMERIC_SX } from "../ui/uiKit";
+import { NUMERIC_SX, TOUCH, TOUCH_SIZE } from "../ui/uiKit";
 
 const ANGLE_PRESETS = [90, 120, 135, 150, 180];
 const BUTTON_SIZE = 30;
@@ -115,6 +115,7 @@ const sanitizeNumber = (value) => {
 // Включённое состояние — акцентный цвет, рамка и лёгкий фон, поэтому видно сразу, какая полка вертикальна
 // и какой гиб открыт.
 const SELECTOR_WIDTH = 50;
+const SELECTOR_WIDTH_TOUCH = 56;
 
 const SelectorButton = ({ label, icon, active, disabled, onClick, ariaLabel, tooltip }) => (
     <Tooltip title={tooltip}>
@@ -130,6 +131,7 @@ const SelectorButton = ({ label, icon, active, disabled, onClick, ariaLabel, too
                     ...NUMERIC_SX,
                     width: SELECTOR_WIDTH,
                     height: BUTTON_SIZE,
+                    [TOUCH]: { width: SELECTOR_WIDTH_TOUCH, height: TOUCH_SIZE },
                     p: 0,
                     display: "inline-flex",
                     alignItems: "center",
@@ -165,6 +167,7 @@ const SelectorButton = ({ label, icon, active, disabled, onClick, ariaLabel, too
 const toolButtonSx = (active = false, tone = "primary") => (theme) => ({
     width: BUTTON_SIZE,
     height: BUTTON_SIZE,
+    [TOUCH]: { width: TOUCH_SIZE, height: TOUCH_SIZE },
     p: 0,
     flexShrink: 0,
     borderRadius: 1,
@@ -207,6 +210,7 @@ const Row = ({ children, selected }) => (
         sx={(theme) => ({
             display: "grid",
             gridTemplateColumns: `${SELECTOR_WIDTH}px minmax(0, 1fr) ${BUTTON_SIZE * 2 + 4}px`,
+            [TOUCH]: { gridTemplateColumns: `${SELECTOR_WIDTH_TOUCH}px minmax(0, 1fr) ${TOUCH_SIZE * 2 + 4}px` },
             alignItems: "center",
             columnGap: 0.75,
             pl: 1,
@@ -281,7 +285,7 @@ const ProfileRow = memo(({
                             <LegSideIcon side={shelf.side} size={24} />
                         </IconButton>
                     </Tooltip>
-                    <Box sx={{ width: BUTTON_SIZE }} />
+                    <Box sx={{ width: BUTTON_SIZE, [TOUCH]: { width: TOUCH_SIZE } }} />
                 </Tools>
             </Row>
 
@@ -311,7 +315,7 @@ const ProfileRow = memo(({
                                     size="small"
                                     aria-label="Angle presets"
                                     onClick={(e) => setAngleMenuAnchor(e.currentTarget)}
-                                    sx={{ p: 0.1, color: "text.secondary" }}
+                                    sx={{ p: 0.1, color: "text.secondary", [TOUCH]: { p: 1, mr: -1 } }}
                                 >
                                     <ChevronDownIcon />
                                 </IconButton>
