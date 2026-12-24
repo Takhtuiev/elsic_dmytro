@@ -37,8 +37,8 @@ export function drawingGrid(svgData, containerSize) {
 
 export const useDrawingGrid = (svgData, containerSize) => useMemo(() => drawingGrid(svgData, containerSize), [svgData, containerSize]);
 
-const MINOR_OPACITY = 0.06;
-const MAJOR_OPACITY = 0.16;
+const MINOR_OPACITY = 0.035;
+const MAJOR_OPACITY = 0.08;
 export const DrawingGrid = memo(({ grid, color }) => grid && (
     <g className="no-print" fill="none" stroke={color} strokeWidth={1} pointerEvents="none">
         <path d={grid.minor} strokeOpacity={MINOR_OPACITY} vectorEffect="non-scaling-stroke" />
