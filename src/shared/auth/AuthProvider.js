@@ -25,13 +25,18 @@ export function AuthProvider({ children }) {
     const [loading, setLoading] = useState(true);
 
     const lastRefresh = useRef(0);
+    // Личные настройки, которых ещё нет на сервере (сохраняются или не сохранились): действуют поверх серверных
+    const unsavedSettings = useRef({});
+    const withUnsaved = useCallback((next) => (next && Object.keys(unsavedSettings.current).length
+        ? { ...next, settings: { ...next.settings, ...unsavedSettings.current } }
+        : next), []);
 
     // Тот же объект, если ничего не изменилось: страница не перерисовывается зря
     const refresh = useCallback(async () => {
         lastRefresh.current = Date.now();
         try {
             const data = await apiFetch("/auth/me");
-            const next = data?.user ?? null;
+            const next = withUnsaved(data?.user ?? null);
             setUser((prev) => (sameUser(prev, next) ? prev : next));
         } catch (e) {
             // Нет связи — оставляем как есть; 401 и прочее — пользователь вышел
@@ -39,7 +44,7 @@ export function AuthProvider({ children }) {
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [withUnsaved]);
 
     useEffect(() => {
         const onVisible = () => {
@@ -71,6 +76,8 @@ export function AuthProvider({ children }) {
 
     const logout = useCallback(async () => {
         await apiFetch("/auth/logout", { method: "POST" }).catch(() => {});
+        unsavedSettings.current = {};
+        setSettingsError(false);
         setUser(null);
     }, []);
 
@@ -84,6 +91,22 @@ export function AuthProvider({ children }) {
         setUser(data.user);
         return data.user;
     }, []);
+
+    // Сохранить часть личных настроек в учётной записи. Действует сразу; не удалось сохранить — действует до
+    // перезагрузки страницы (settingsError), следующая попытка отправляет всё несохранённое
+    const [settingsError, setSettingsError] = useState(false);
+    const saveSettings = useCallback(async (patch) => {
+        unsavedSettings.current = { ...unsavedSettings.current, ...patch };
+        const sent = unsavedSettings.current;
+        setUser((prev) => withUnsaved(prev));
+        try {
+            await apiFetch("/auth/me/settings", { method: "PATCH", body: sent });
+            if (unsavedSettings.current === sent) unsavedSettings.current = {};
+            setSettingsError(false);
+        } catch {
+            setSettingsError(true);
+        }
+    }, [withUnsaved]);
 
     const changePassword = useCallback(async (currentPassword, newPassword) => {
         await apiFetch("/auth/me/password", { method: "POST", body: { currentPassword, newPassword } });
@@ -102,8 +125,10 @@ export function AuthProvider({ children }) {
         logout,
         loginWithGoogle,
         updateProfile,
+        saveSettings,
+        settingsError,
         changePassword
-    }), [user, loading, refresh, login, register, logout, loginWithGoogle, updateProfile, changePassword]);
+    }), [user, loading, refresh, login, register, logout, loginWithGoogle, updateProfile, saveSettings, settingsError, changePassword]);
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

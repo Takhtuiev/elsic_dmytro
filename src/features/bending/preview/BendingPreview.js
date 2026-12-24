@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Box, ButtonBase, IconButton, LinearProgress, Typography, useTheme } from "@mui/material";
+import { Box, Button, ButtonBase, Checkbox, IconButton, LinearProgress, ListItemText, Menu, MenuItem, Typography, useTheme } from "@mui/material";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import { alpha } from "@mui/material/styles";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
@@ -11,9 +12,10 @@ import SvgLineChart from "../../../shared/charts/SvgLineChart";
 import { validateProfile } from "../geometry/profileValidation";
 import { formatTime } from "../ui/formatters";
 import { calculateMass, calculatePlasticZoneWidth, calculateRequiredZoneWidth, findGoverningBend, formingFractionWithin } from "../simulation/bendingMetrics";
+import { useAuth } from "../../../shared/auth/AuthProvider";
 import { useHeatingSimulation } from "../simulation/useHeatingSimulation";
 import { resolveMachine, useCatalog } from "../data/catalog";
-import { ChartCard, NUMERIC_SX, SectionHeader } from "../ui/uiKit";
+import { ChartCard, NUMERIC_SX, SectionHeader, TOUCH, TOUCH_SIZE } from "../ui/uiKit";
 import { ACCURACY_TOLERANCES, HEATING_TIME_SENSITIVITY_WARNING_S_PER_K } from "../simulation/heating2DModel";
 import {
     extractThemeColors,
@@ -31,6 +33,55 @@ import {
 // зона (зелёный), от NEARLY_FULL — предупреждение (жёлтый), меньше — ошибка (красный)
 const ENOUGH_THICKNESS = 0.95;
 const NEARLY_FULL_THICKNESS = 0.8;
+
+// Графики в порядке показа; needs2D — в 1D-модели данных по ширине нет
+const CHARTS = [
+    { key: "slice", title: "Temperature through thickness" },
+    { key: "contours", title: "Cross-section isotherms", needs2D: true },
+    { key: "heaters", title: "Heater temperatures" },
+    { key: "time", title: "Temperature vs. time" },
+    { key: "width", title: "Temperature across width", needs2D: true }
+];
+const NO_CHARTS = [];
+
+// Меню «Charts»: какие графики показывать; не закрывается после каждой галочки
+const ChartsMenu = ({ hidden, has2D, onToggle, saveError }) => {
+    const [anchor, setAnchor] = useState(null);
+    const available = CHARTS.filter((c) => has2D || !c.needs2D);
+    const shown = available.filter((c) => !hidden.includes(c.key)).length;
+    return (
+        <Box className="no-print">
+            <Button
+                size="small"
+                endIcon={<KeyboardArrowDownIcon />}
+                aria-haspopup="menu"
+                aria-expanded={Boolean(anchor)}
+                onClick={(e) => setAnchor(e.currentTarget)}
+                sx={{ textTransform: "none", py: 0, minHeight: 0, fontSize: "0.78rem", [TOUCH]: { minHeight: TOUCH_SIZE } }}
+            >
+                Charts {shown}/{available.length}
+            </Button>
+            <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)}
+                  anchorOrigin={{ vertical: "bottom", horizontal: "right" }} transformOrigin={{ vertical: "top", horizontal: "right" }}>
+                {CHARTS.map((c) => {
+                    const unavailable = c.needs2D && !has2D;
+                    const checked = !unavailable && !hidden.includes(c.key);
+                    return (
+                        <MenuItem key={c.key} dense role="menuitemcheckbox" aria-checked={checked} disabled={unavailable} onClick={() => onToggle(c.key)}>
+                            <Checkbox size="small" checked={checked} tabIndex={-1} disableRipple sx={{ p: 0.5, mr: 0.5 }} />
+                            <ListItemText primary={c.title} secondary={unavailable ? "needs the 2D model" : undefined} />
+                        </MenuItem>
+                    );
+                })}
+                {saveError && (
+                    <Typography component="li" sx={{ px: 2, py: 0.75, fontSize: "0.75rem", color: "warning.main", maxWidth: 260 }}>
+                        Not saved to your account — applies until the page is reloaded.
+                    </Typography>
+                )}
+            </Menu>
+        </Box>
+    );
+};
 
 // Одна оценка зоны — у показателя и у требуемой ширины на графике
 const ZONE_VERDICT = { success: "OK", warning: "At the limit", error: "Too narrow" };
@@ -645,13 +696,13 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
     const containerRef = useRef(null);
     const [containerSize, setContainerSize] = useState({ width: 800, height: 420 });
 
-    const simulationUi = simulation?.ui ?? profile?.simulation?.ui ?? {};
     const hasWidthField = simulation?.oneDimensional !== true;
-    const showVerticalSlice = simulationUi.showVerticalSlice ?? true;
-    const showHorizontalWidth = Boolean(simulationUi.showHorizontalWidth) && hasWidthField;
-    const showTimeDynamics = Boolean(simulationUi.showTimeDynamics);
-    const showContours2D = Boolean(simulationUi.showContours2D) && hasWidthField;
-    const showHeaterDynamics = simulationUi.showHeaterDynamics ?? true;
+    // Какие графики показывать — личная настройка пользователя (хранятся скрытые)
+    const { user, saveSettings, settingsError } = useAuth();
+    const hiddenCharts = user?.settings?.hiddenCharts ?? NO_CHARTS;
+    const toggleChart = (key) => saveSettings({
+        hiddenCharts: hiddenCharts.includes(key) ? hiddenCharts.filter((k) => k !== key) : [...hiddenCharts, key]
+    });
 
     const validationError = useMemo(() => validateProfile(profile), [profile]);
     const view = profile?.view;
@@ -777,15 +828,13 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
     );
 
     const timeDynamicsChart = useMemo(
-        () => (showTimeDynamics ? buildTimeDynamicsChart(rawData, heatTimeSec, processYAxis, themeColors, layerColors) : null),
-        [showTimeDynamics, rawData, heatTimeSec, processYAxis, themeColors, layerColors]
+        () => buildTimeDynamicsChart(rawData, heatTimeSec, processYAxis, themeColors, layerColors),
+        [rawData, heatTimeSec, processYAxis, themeColors, layerColors]
     );
 
     const heaterDynamicsChart = useMemo(
-        () => (showHeaterDynamics
-            ? buildHeaterDynamicsChart(rawData, themeColors, layerColors, profile?.machine?.name, shownPhase)
-            : null),
-        [showHeaterDynamics, rawData, themeColors, layerColors, profile?.machine?.name, shownPhase]
+        () => buildHeaterDynamicsChart(rawData, themeColors, layerColors, profile?.machine?.name, shownPhase),
+        [rawData, themeColors, layerColors, profile?.machine?.name, shownPhase]
     );
 
     const spatialCharts = useMemo(
@@ -818,7 +867,8 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
         [rawData?.formingFractionY, requiredZoneWidth]
     );
     const zoneShort = Number.isFinite(requiredZoneWidth) && !(Number.isFinite(plasticZoneWidth) && plasticZoneWidth >= requiredZoneWidth);
-    const zoneTone = rawData && Number.isFinite(requiredZoneWidth)
+    // в 1D-модели ширины нет — и зоны, и её оценки тоже
+    const zoneTone = rawData && hasWidthField && Number.isFinite(requiredZoneWidth)
         ? (!zoneShort || formingFraction >= ENOUGH_THICKNESS ? "success" : (formingFraction >= NEARLY_FULL_THICKNESS ? "warning" : "error"))
         : undefined;
     const zoneColor = zoneTone && theme.palette[zoneTone].main;
@@ -856,13 +906,16 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
     }, [onSummaryChange, shownTimeS, isCalculating, progress, status?.type]);
     const zoneMargin = Number.isFinite(plasticZoneWidth) && Number.isFinite(requiredZoneWidth) ? plasticZoneWidth - requiredZoneWidth : null;
 
-    const charts = [
-        showVerticalSlice && spatialCharts?.verticalSlice && { key: "slice", title: "Temperature through thickness", chart: spatialCharts.verticalSlice },
-        showContours2D && contoursChart && { key: "contours", title: "Cross-section isotherms", chart: contoursChart },
-        showHeaterDynamics && heaterDynamicsChart && { key: "heaters", title: "Heater temperatures", chart: heaterDynamicsChart },
-        showTimeDynamics && timeDynamicsChart && { key: "time", title: "Temperature vs. time", chart: timeDynamicsChart },
-        showHorizontalWidth && widthChart && { key: "width", title: "Temperature across width", chart: widthChart }
-    ].filter(Boolean);
+    const chartData = {
+        slice: spatialCharts?.verticalSlice,
+        contours: contoursChart,
+        heaters: heaterDynamicsChart,
+        time: timeDynamicsChart,
+        width: widthChart
+    };
+    const charts = CHARTS
+        .filter((c) => !hiddenCharts.includes(c.key) && (hasWidthField || !c.needs2D) && chartData[c.key])
+        .map((c) => ({ ...c, chart: chartData[c.key] }));
 
     return (
         <Box className="bend-preview" sx={{ width: "100%", display: "flex", flexDirection: "column", minHeight: 0, pb: 1.5 }}>
@@ -940,18 +993,18 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                         />
                         <Stat
                             label="Bending zone"
-                            value={rawData ? (Number.isFinite(plasticZoneWidth) ? fixed(plasticZoneWidth, 1) : "0.0") : null}
+                            value={rawData && hasWidthField ? (Number.isFinite(plasticZoneWidth) ? fixed(plasticZoneWidth, 1) : "0.0") : null}
                             unit="mm"
                             badge={zoneTone && <Chip tone={zoneTone}>{ZONE_VERDICT[zoneTone]}</Chip>}
                             emphasis
-                            sub={rawData && Number.isFinite(requiredZoneWidth) ? (
+                            sub={rawData && !hasWidthField ? "needs the 2D model" : rawData && Number.isFinite(requiredZoneWidth) ? (
                                 <>
                                     need <SubNum>{fixed(requiredZoneWidth, 1)}</SubNum>
                                     {governingBend && (profile?.bends?.length ?? 0) > 1 && ` for B${governingBend.index + 1}`}
                                     {zoneTone !== "success" && Number.isFinite(formingFraction) && <> · <SubNum>{Math.floor(formingFraction * 100)}%</SubNum> of thickness</>}
                                 </>
                             ) : undefined}
-                            subTitle={[
+                            subTitle={hasWidthField && [
                                 Number.isFinite(requiredZoneWidth) && `Required ${fixed(requiredZoneWidth, 1)} mm`,
                                 zoneMargin != null && `margin ${zoneMargin >= 0 ? "+" : "−"}${Math.abs(zoneMargin).toFixed(1)} mm`,
                                 zoneShort && Number.isFinite(formingFraction) && `at the edge of the required zone ${Math.floor(formingFraction * 100)}% of the thickness is ≥ ${Math.round(spatialCharts?.bendZoneLevel)} °C`,
@@ -984,9 +1037,10 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                     </StatPanel>
                 </Box>
 
+                <Box className={charts.length ? undefined : "no-print"}>
+                    <SectionHeader title="Thermal analysis" action={<ChartsMenu hidden={hiddenCharts} has2D={hasWidthField} onToggle={toggleChart} saveError={settingsError} />} />
+                </Box>
                 {charts.length > 0 && (
-                    <>
-                        <SectionHeader title="Thermal analysis" />
                         <Box sx={{ position: "relative", px: 1.5 }}>
                             {isCalculating && (
                                 <LinearProgress
@@ -1006,14 +1060,13 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                                     transition: "opacity 0.2s ease"
                                 }}
                             >
-                                {charts.map(({ key, title, note, chart }) => (
-                                    <ChartCard key={key} title={title} note={note}>
+                                {charts.map(({ key, title, chart }) => (
+                                    <ChartCard key={key} title={title}>
                                         <SvgLineChart chart={chart} maxHeight={CHART_HEIGHT} framed={false} />
                                     </ChartCard>
                                 ))}
                             </Box>
                         </Box>
-                    </>
                 )}
 
                 <SolutionSection metrics={result2D?.technicalMetrics} thickness={profileThickness} />

@@ -43,6 +43,8 @@ import PartBar from "./editor/PartBar";
 import { validateProfile } from "./geometry/profileValidation";
 import { BayesianLogDialog } from "./optimizer/BayesianLogDialog";
 import { ACCURACY_MODES, FORMING_CENTER_TARGET } from "./simulation/heating2DModel";
+import { changedConditions, createSimulation, retargetSimulation, savedSimulation } from "./simulation/simulationSettings";
+import { useAuth } from "../../shared/auth/AuthProvider";
 
 const EDITOR_WIDTH = "23rem";
 // Узкий экран: одна колонка — чертёж, под ним ввод или результаты (вкладки)
@@ -54,7 +56,8 @@ const THICKNESS_PRESETS = [2, 3, 4, 5, 6, 8, 10];
 const SUMMARY_COLOR = { error: "error.main", warn: "warning.main" };
 
 // Новый расчёт: первый материал и первый станок справочника (порядок задаётся в базе)
-const createInitialState = (material, machine) => ({
+// settings — сохранённые пользователем параметры симуляции
+const createInitialState = (material, machine, settings) => ({
     name: "Detail-4301",
     // Деталь из базы, из которой открыт расчёт: { id, version }; null — ещё не сохранена
     part: null,
@@ -76,31 +79,7 @@ const createInitialState = (material, machine) => ({
         ]
     },
 
-    simulation: {
-        // --- Физические параметры ---
-        target: {
-            // середина зоны формования в момент гибки; value — для целей по температуре, если их выберут
-            type: FORMING_CENTER_TARGET,
-            value: (material?.minFormingTemp + material?.maxFormingTemp) / 2
-        },
-        oneDimensional: false, // true — расчёт только по толщине (1D); ширина области в 2D считается сама
-        temperatures: { ambientC: 20, ambientRadiationC: 20, initialC: 20 },
-        cooling: { timeSeconds: 10, convectiveHeatTransferCoefficient: 8 },
-        stopAtMaxTemperature: false,
-        maxTimeSeconds: 1800,
-
-        // Точность расчёта: "fast" | "optimal" | "accurate" | объект пользовательских параметров
-        accuracyMode: "optimal",
-
-        // Какие графики показывать
-        ui: {
-            showVerticalSlice: true,
-            showHorizontalWidth: true,
-            showTimeDynamics: true,
-            showHeaterDynamics: true,
-            showContours2D: true
-        }
-    },
+    simulation: createSimulation(material, settings),
 
     view: {
         rotation: 0,
@@ -258,7 +237,7 @@ const describeSimulation = (simulation) => {
         : "Custom";
     return {
         value: targetText,
-        detail: `pause ${simulation?.cooling?.timeSeconds ?? "—"} s · ${mode}${simulation?.oneDimensional ? " · 1D" : ""}`
+        detail: `${simulation?.oneDimensional ? "1D · " : ""}pause ${simulation?.cooling?.timeSeconds ?? "—"} s · ${mode}`
     };
 };
 
@@ -269,9 +248,9 @@ const rememberLastPart = (id) => { try { if (id) window.localStorage.setItem(LAS
 const lastPartId = () => { try { return window.localStorage.getItem(LAST_PART_KEY); } catch { return null; } };
 
 // Состояние расчёта из сохранённой детали: геометрия, материал (если он ещё есть в справочнике), вид
-const stateFromPart = (part, materials, machine) => {
+const stateFromPart = (part, materials, machine, settings) => {
     const material = (part.materialId && materials.find((m) => m.id === part.materialId)) || materials[0];
-    const base = createInitialState(material, machine);
+    const base = createInitialState(material, machine, settings);
     return {
         ...base,
         name: part.name,
@@ -309,6 +288,7 @@ function useInitialPart(enabled) {
 export default function Biegeberechnung() {
     const profile = useSelector((state) => state.bending.profile);
     const catalog = useCatalog();
+    const settings = useAuth().user?.settings?.simulation;
     const defaults = catalog.status === "ready" && catalog.materials[0] && catalog.machines[0];
     const initialPart = useInitialPart(!profile && Boolean(defaults));
 
@@ -316,8 +296,8 @@ export default function Biegeberechnung() {
     if (defaults && initialPart !== undefined) {
         return (
             <BendingWorkspace initialState={initialPart
-                ? stateFromPart(initialPart, catalog.materials, catalog.machines[0])
-                : createInitialState(catalog.materials[0], catalog.machines[0])} />
+                ? stateFromPart(initialPart, catalog.materials, catalog.machines[0], settings)
+                : createInitialState(catalog.materials[0], catalog.machines[0], settings)} />
         );
     }
 
@@ -353,6 +333,9 @@ function BendingWorkspace({ initialState }) {
 
     const lastReturnedData = useSelector(selectLastReturnedData);
 
+    const { user, saveSettings, settingsError } = useAuth();
+    const savedSettings = user?.settings?.simulation;
+
     const [state, setState] = useState(initialState);
     const catalog = useCatalog({ autoload: false });
 
@@ -362,7 +345,11 @@ function BendingWorkspace({ initialState }) {
         const material = fresh(catalog.materials, state.material);
         const machine = fresh(catalog.machines, state.machine);
         if (material || machine) {
-            setState((prev) => ({ ...prev, ...(material && { material }), ...(machine && { machine }) }));
+            setState((prev) => ({
+                ...prev,
+                ...(material && { material, simulation: retargetSimulation(prev.simulation, prev.material, material) }),
+                ...(machine && { machine })
+            }));
         }
     }, [catalog.materials, catalog.machines, state.material, state.machine]);
     const [isLogOpen, setIsLogOpen] = useState(false);
@@ -384,8 +371,14 @@ function BendingWorkspace({ initialState }) {
         const value = data?.value;
 
         if (value !== undefined && ["material", "machine", "simulation"].includes(dialogType)) {
-            setState((prev) => ({ ...prev, [dialogType]: value }));
+            setState((prev) => ({
+                ...prev,
+                [dialogType]: value,
+                ...(dialogType === "material" && { simulation: retargetSimulation(prev.simulation, prev.material, value) })
+            }));
         }
+        // Параметры симуляции — личная настройка: в следующий раз расчёт начнётся с них
+        if (value && dialogType === "simulation") saveSettings({ simulation: savedSimulation(value, savedSettings) });
         // Открыть сохранённую деталь: геометрия и материал (если он ещё есть в справочнике); вид — сначала
         if (dialogType === "parts" && value?.id) {
             rememberLastPart(value.id);
@@ -397,6 +390,7 @@ function BendingWorkspace({ initialState }) {
                 name: value.name,
                 part: { id: value.id, version: value.version },
                 material: partMaterial || prev.material,
+                ...(partMaterial && { simulation: retargetSimulation(prev.simulation, prev.material, partMaterial) }),
                 geometry: {
                     thickness: value.thickness,
                     width: value.width,
@@ -408,7 +402,7 @@ function BendingWorkspace({ initialState }) {
             setVerticalShelfIndex(null);
         }
         dispatch(clearDialogDataReturned());
-    }, [lastReturnedData, dispatch, catalog.materials]);
+    }, [lastReturnedData, dispatch, catalog.materials, saveSettings, savedSettings]);
 
     const { material, machine, geometry, simulation, view } = state;
     const { thickness, width, shelves, bends } = geometry;
@@ -626,10 +620,11 @@ function BendingWorkspace({ initialState }) {
             id: "simulation",
             dialogType: "simulation",
             title: "Simulation parameters",
-            data: { value: simulation, accuracyModes: ACCURACY_MODES }
+            data: { value: simulation, material, heatingTimeS: summary?.timeS }
         }));
-    }, [dispatch, simulation]);
+    }, [dispatch, simulation, material, summary?.timeS]);
 
+    const conditions = changedConditions(simulation);
     const thicknessNumber = Number(thickness);
     const widthNumber = Number(width);
 
@@ -768,6 +763,19 @@ function BendingWorkspace({ initialState }) {
                     </SetupRow>
                     <SetupRow label="Simulation">
                         <PickerButton {...describeSimulation(simulation)} onClick={openSimulationDialog} icon={<TuneIcon fontSize="small" />} />
+                        {conditions.length > 0 && (
+                            <Typography
+                                title={`Your own conditions; standard: ${conditions.map((c) => `${c.label} ${c.standard} ${c.unit}`).join(", ")}`}
+                                sx={{ fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.35, mt: 0.4 }}
+                            >
+                                Changed: {conditions.map((c) => `${c.label} ${c.value === "" ? "—" : c.value} ${c.unit}`).join(", ")}
+                            </Typography>
+                        )}
+                        {settingsError && (
+                            <Typography sx={{ fontSize: "0.75rem", color: "warning.main", lineHeight: 1.35, mt: 0.4 }}>
+                                Not saved to your account — applies until the page is reloaded.
+                            </Typography>
+                        )}
                     </SetupRow>
                 </Box>
 

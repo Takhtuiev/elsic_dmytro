@@ -43,15 +43,9 @@ function smoothProfile(xs, vs) {
  * Генерирует массивы точек для графиков React-компонента на основе физики материала
  * и рассчитанного двумерного температурного профиля.
  */
-export function prepareGeometryData(material, result2D, ui = {}) {
+export function prepareGeometryData(material, result2D) {
     const profileData = result2D?.temperatureProfile;
     if (!profileData) return null;
-
-    const showVerticalSlice = ui.showVerticalSlice ?? true;
-    const showHorizontalWidth = Boolean(ui.showHorizontalWidth);
-    const showContours2D = Boolean(ui.showContours2D);
-    const showTimeDynamics = Boolean(ui.showTimeDynamics);
-    const showHeaterDynamics = ui.showHeaterDynamics ?? true;
 
     // У нагрева и паузы свои сетки по толщине (сетка перестраивается в конце нагрева)
     const { yCoordinatesMm, Ny, heating: heatingPhase, pause: pausePhase } = profileData;
@@ -74,9 +68,9 @@ export function prepareGeometryData(material, result2D, ui = {}) {
 
     // Данные для фазы нагрева
     const columnH = Array.from({ length: NxH }, (_, i) => heating[i * Ny + targetYIdx]);
-    if (showVerticalSlice) columnH.forEach((v, i) => vertNodesHeating.push([xCoordinatesMmH[i], v]));
+    columnH.forEach((v, i) => vertNodesHeating.push([xCoordinatesMmH[i], v]));
     for (const [x, valH] of smoothProfile(Array.from(xCoordinatesMmH), columnH)) {
-        if (showVerticalSlice) vertPointsHeating.push([x, valH]);
+        vertPointsHeating.push([x, valH]);
         if (Number.isFinite(valH)) {
             if (valH > heatingMaxT) heatingMaxT = valH;
             if (valH < heatingMinT) heatingMinT = valH;
@@ -86,9 +80,9 @@ export function prepareGeometryData(material, result2D, ui = {}) {
 
     // Данные для фазы паузы (охлаждения)
     const columnP = Array.from({ length: Nx }, (_, i) => pause[i * Ny + targetYIdx]);
-    if (showVerticalSlice) columnP.forEach((v, i) => vertNodesPause.push([xCoordinatesMm[i], v]));
+    columnP.forEach((v, i) => vertNodesPause.push([xCoordinatesMm[i], v]));
     for (const [x, valP] of smoothProfile(Array.from(xCoordinatesMm), columnP)) {
-        if (showVerticalSlice) vertPointsPause.push([x, valP]);
+        vertPointsPause.push([x, valP]);
         if (Number.isFinite(valP)) {
             if (valP > pauseMaxT) pauseMaxT = valP;
             if (valP < pauseMinT) pauseMinT = valP;
@@ -103,7 +97,7 @@ export function prepareGeometryData(material, result2D, ui = {}) {
     const rawHorTopH = [], rawHorMidH = [], rawHorBotH = [];
     const rawHorTopP = [], rawHorMidP = [], rawHorBotP = [];
 
-    if (showHorizontalWidth && Ny > 1) {
+    if (Ny > 1) {
         // Середина толщины (x = h/2) — интерполяцией по узлам каждой сетки (у нагрева и паузы сетки свои,
         // узел «посередине по номеру» стоит не посередине)
         const midAtH = midThicknessAt(heating, xCoordinatesMmH, NxH, Ny);
@@ -156,7 +150,7 @@ export function prepareGeometryData(material, result2D, ui = {}) {
     // Поля сечения (для чтения температуры под курсором на графике зон)
     let sectionFields = null;
 
-    if (showContours2D && Ny > 1 && Nx > 1 && NxH > 1) {
+    if (Ny > 1 && Nx > 1 && NxH > 1) {
         // Границы и зоны — единая схема (Chart/temperatureZones.js)
         const levels = temperatureLevels(material).map(l => ({ name: l.key, value: l.value }));
 
@@ -203,7 +197,7 @@ export function prepareGeometryData(material, result2D, ui = {}) {
 
     // --- CHART 2 (Time Dynamics) ---
     const graphsChart2Raw = [];
-    if (showTimeDynamics && result2D.history) {
+    if (result2D.history) {
         const hist2D = result2D.history;
         const times = hist2D.time || [];
         const heatTimeSec = Number(result2D.heatingTimeSeconds || 0);
@@ -247,7 +241,7 @@ export function prepareGeometryData(material, result2D, ui = {}) {
 
     // --- CHART 5 (Heater Dynamics) ---
     const graphsHeaterRaw = [];
-    if (showHeaterDynamics && result2D.history?.topHeaterC && result2D.history?.bottomHeaterC) {
+    if (result2D.history?.topHeaterC && result2D.history?.bottomHeaterC) {
         const hist2D = result2D.history;
         const times = hist2D.time || [];
         const heatTimeSec = Number(result2D.heatingTimeSeconds || 0);

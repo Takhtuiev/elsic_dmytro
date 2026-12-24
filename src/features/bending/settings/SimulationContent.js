@@ -1,7 +1,9 @@
-// Окно настроек расчёта нагрева: цель, точность, условия, отображение
+// Окно настроек расчёта нагрева: цель, точность, условия. После «Apply» они запоминаются в учётной записи
+// (кроме относящихся к одной детали — см. simulationSettings.js)
 import React, { useCallback, useEffect, useState } from "react";
-import { Box, FormControlLabel, Switch, Typography } from "@mui/material";
+import { Box, Button, FormControlLabel, Switch, Typography } from "@mui/material";
 import { ACCURACY_MODES, ACCURACY_TOLERANCES, FORMING_CENTER_TARGET } from "../simulation/heating2DModel";
+import { createSimulation, defaultTargetValue } from "../simulation/simulationSettings";
 import { NumberRow, SegmentedRow, SettingsSection, ToggleRow } from "./settingsKit";
 
 const TARGET_TYPES = [
@@ -10,14 +12,6 @@ const TARGET_TYPES = [
     { value: "minTemperature", label: "Min. temperature", unit: "°C", hint: "coldest point of the section" },
     { value: "surfaceTemperature", label: "Surface", unit: "°C", hint: "hotter surface" },
     { value: "time", label: "Time", unit: "s", hint: "fixed heating time" }
-];
-
-const CHARTS = [
-    { key: "showVerticalSlice", label: "Temperature through thickness", def: true },
-    { key: "showTimeDynamics", label: "Temperature vs. time", def: false },
-    { key: "showHeaterDynamics", label: "Heater temperatures", def: true },
-    { key: "showHorizontalWidth", label: "Temperature across width", def: false },
-    { key: "showContours2D", label: "Cross-section isotherms", def: false }
 ];
 
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -33,7 +27,8 @@ const customHint = (p) => {
     return parts.length ? "per part" : null;
 };
 
-export default function SimulationContent({ value = {}, onChange }) {
+// material и heatingTimeS (последний расчёт этой детали) — для значения цели при её выборе
+export default function SimulationContent({ value = {}, onChange, material, heatingTimeS }) {
     const {
         temperatures,
         cooling,
@@ -42,8 +37,7 @@ export default function SimulationContent({ value = {}, onChange }) {
         maxTimeSeconds,
         oneDimensional = false,
         accuracyMode = "optimal",
-        customAccuracyParams = null,
-        ui
+        customAccuracyParams = null
     } = value;
 
     const [linkTemps, setLinkTemps] = useState(true);
@@ -101,7 +95,7 @@ export default function SimulationContent({ value = {}, onChange }) {
                     <SegmentedRow
                         value={targetType.value}
                         options={TARGET_TYPES.map((t) => ({ value: t.value, label: t.label }))}
-                        onChange={(v) => update((prev) => ({ target: { ...prev.target, type: v } }))}
+                        onChange={(v) => update({ target: { type: v, value: defaultTargetValue(v, { material, heatingTimeS }) } })}
                     />
                     {targetType.note ? (
                         <Typography sx={{ fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.4, py: 0.5 }}>{targetType.note}</Typography>
@@ -138,17 +132,6 @@ export default function SimulationContent({ value = {}, onChange }) {
                         onChange={(c) => update({ oneDimensional: c })}
                     />
                 </SettingsSection>
-
-                <SettingsSection title="Charts">
-                    {CHARTS.map((c) => (
-                        <ToggleRow
-                            key={c.key}
-                            label={c.label}
-                            checked={ui?.[c.key] ?? c.def}
-                            onChange={(checked) => update((prev) => ({ ui: { ...prev.ui, [c.key]: checked } }))}
-                        />
-                    ))}
-                </SettingsSection>
             </Box>
 
             <Box sx={{ display: "flex", flexDirection: "column", gap: 1.75 }}>
@@ -184,6 +167,15 @@ export default function SimulationContent({ value = {}, onChange }) {
                         unit="W/(m²·K)"
                     />
                 </SettingsSection>
+
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+                    <Typography sx={{ flex: 1, fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.4 }}>
+                        Saved to your account for the next calculations, except the target value, target time, 1D model and custom accuracy.
+                    </Typography>
+                    <Button size="small" variant="outlined" onClick={() => onChange?.(createSimulation(material))} sx={{ textTransform: "none", whiteSpace: "nowrap" }}>
+                        Reset to defaults
+                    </Button>
+                </Box>
             </Box>
         </Box>
     );

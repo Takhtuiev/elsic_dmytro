@@ -85,7 +85,8 @@ export default function Datenschutz() {
                 "bei Anmeldung mit Google: Google-Kontokennung, Adresse des Profilbilds, Bestätigung der E-Mail-Adresse",
                 "zugewiesene Rollen und Berechtigungen",
                 "Zeitpunkt der Registrierung und der letzten Anmeldung",
-                "Status des Kontos (aktiv oder gesperrt)"
+                "Status des Kontos (aktiv oder gesperrt)",
+                "Ihre persönlichen Einstellungen für die Berechnung: angezeigte Diagramme und Simulationsparameter (z. B. Pause, Temperaturen, Genauigkeit)"
             ]} />
             <P>
                 Zweck ist die Bereitstellung des Kontos und die Zugriffskontrolle auf die Funktionen. Rechtsgrundlage

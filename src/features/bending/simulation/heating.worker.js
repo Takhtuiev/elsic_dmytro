@@ -44,18 +44,13 @@ self.onmessage = (event) => {
     }
 
     try {
-        const ui = profile.simulation?.ui;
-        const shouldStoreHistory = Boolean(
-            ui?.showTimeDynamics || (ui?.showHeaterDynamics ?? true)
-        );
-
         // Прогресс модель считает сама — по доле нагрузки (подбор сеток + расчёт)
         const result2D = simulate2DHeating({
             thicknessMm: profile.thickness,
             material: profile.material,
             machine: profile.machine,
             simulation: profile.simulation,
-            storeHistory: shouldStoreHistory,
+            storeHistory: true,
             onProgress: (percent) => {
                 self.postMessage({ type: "PROGRESS", percent });
             }
@@ -75,11 +70,7 @@ self.onmessage = (event) => {
             technicalMetrics: result2D?.technicalMetrics // Прокидываем объединенную структуру
         };
 
-        const geometryData = prepareGeometryData(
-            profile.material,
-            result2D,
-            profile.simulation?.ui
-        );
+        const geometryData = prepareGeometryData(profile.material, result2D);
 
         self.postMessage({
             type: "SUCCESS",
