@@ -99,10 +99,11 @@ const MAX_CONSECUTIVE_REJECTIONS = 12;
 // Предохранитель от зацикливания итераций Пикара (не настройка: обычно сходятся за 2–7 итераций,
 // при отсутствии сходимости цикл прерывается раньше — по скорости сходимости)
 const MAX_PICARD_ITERATIONS = 40;
-// Разрешение оценки ошибки, K: ошибки показываются и сравниваются оптимизатором до 0,001 K.
-// Итерации Пикара останавливаются, когда оценка оставшейся ошибки итераций меньше разрешения:
-// недоделанные итерации не должны быть различимы в оценке точности (иначе она скачет
-// от расчёта к расчёту в зависимости от числа итераций)
+// Доля допуска шага по времени, до которой доводится всё, что решается итерациями: нелинейность шага, момент
+// достижения цели, первый шаг фазы (iterationToleranceK). Их ошибка должна быть мала на фоне ошибки самого
+// шага; для неявных методов эту долю берут 1–10 % (Hairer, Wanner)
+const ITERATION_ERROR_SHARE = 0.01;
+// Разрешение показа погрешности, К: с такой точностью она выводится и сравнивается оптимизатором
 export const ERROR_RESOLUTION_K = 0.001;
 // Поправка на ошибку: уравнение переноса даёт ошибку сеток и шага по времени со знаком, и в результате
 // она вычитается (T + e). Допуски и показанная ошибка относятся к исправленному результату, т.е. к остатку —
@@ -116,7 +117,7 @@ export const ERROR_RESOLUTION_K = 0.001;
 //    A ∝ dt², следующий член ∝ dt³, т.е. ∝ A^(3/2). Сумма модулей, а не сумма со знаком: ошибки шагов разных
 //    знаков почти гасят друг друга, и при колебаниях ТЭНов их сумма бывает случайно близка к нулю.
 // Коэффициенты — по 252 расчётам (обе линии, 2–10 мм, с колебаниями ТЭНов и без, 118–133 °C, все режимы),
-// повторённым на втрое более мелких сетках и с более мелким шагом: фактическая ошибка — не больше 0,94
+// повторённым на втрое более мелких сетках и с более мелким шагом: фактическая ошибка — не больше 0,97
 // оценки. Итог сверен с независимым эталоном (явная схема)
 const REMAINDER_SHARE = 0.05;
 const REMAINDER_X_PER_K = 0.2;
@@ -2164,7 +2165,7 @@ export function simulate2DHeating(args) {
     const timeScale = cachedPlan ? cachedPlan.timeScale : planned && cfgGiven.heatingTimeToleranceS > 0 ? (() => {
         let tolK = Number.MAX_VALUE, out = null;
         for (let pass = 0; pass < 2; pass++) {
-            const r = simulate2DHeating({ thicknessMm, material, machine, simulation: { ...simulation, oneDimensional: true, accuracyMode: { gridErrorXK: Number.MAX_VALUE, gridErrorYK: Number.MAX_VALUE, timeToleranceK: tolK } }, gridCoordinatesX: uniformCoordinatesX(thicknessMm, MIN_GRID_NODES_X) });
+            const r = simulate2DHeating({ thicknessMm, material, machine, simulation: { ...simulation, oneDimensional: true, accuracyMode: { gridErrorXK: cfgGiven.errorTargetK, gridErrorYK: cfgGiven.errorTargetK, timeToleranceK: tolK } }, gridCoordinatesX: uniformCoordinatesX(thicknessMm, MIN_GRID_NODES_X) });
             const rate = r?.technicalMetrics?.accuracy?.heatingRateKps;
             if (!(rate > 0) || !r.reachedTarget) break;
             const timeS = Math.max(cfgGiven.heatingTimeToleranceS, cfgGiven.heatingTimeToleranceFraction * r.heatingTimeSeconds);
@@ -2369,7 +2370,7 @@ export function simulate2DHeating(args) {
                 Tout[i] = next;
             }
             totalCpuUnits += Nx * (ASSEMBLY_COST_PER_NODE + 8);
-            if (maxDelta < ERROR_RESOLUTION_K) break;
+            if (maxDelta < iterationToleranceK()) break;
         }
     };
     const predictStartStep = (T) => {
@@ -2394,7 +2395,7 @@ export function simulate2DHeating(args) {
         // нижняя граница). Возвращается наибольший опробованный шаг, у которого ошибка в допуске;
         // если такого нет — шаг с гарантией по нижней границе q
         let best = 0;
-        for (let k = 0; k < MAX_PICARD_ITERATIONS && err > 0 && Math.abs(err - tol) > ERROR_RESOLUTION_K; k++) {
+        for (let k = 0; k < MAX_PICARD_ITERATIONS && err > 0 && Math.abs(err - tol) > iterationToleranceK(); k++) {
             const q = prev ? clamp(Math.log(prev[1] / err) / Math.log(prev[0] / h), PROBE_ERROR_ORDER_MIN, PROBE_ERROR_ORDER_MAX) : PROBE_ERROR_ORDER_MIN;
             prev = [h, err];
             h *= Math.pow(tol / err, 1 / q);
@@ -2561,6 +2562,11 @@ export function simulate2DHeating(args) {
         return -slope * m;
     };
     const phaseTimeToleranceK = () => (currentPhase === "heating" ? cfg.heatingTimeToleranceK : cfg.timeToleranceK);
+    // Порог итераций, К. У расчётов без допуска по времени (подбор сетки по толщине) — от допуска сетки
+    const iterationToleranceK = () => {
+        const timeToleranceK = phaseTimeToleranceK();
+        return ITERATION_ERROR_SHARE * (timeToleranceK < Number.MAX_VALUE ? timeToleranceK : cfg.gridErrorXK);
+    };
     let lastReportedPercent = searchPercent > 0 ? searchPercent : -PROGRESS_REPORT_STEP_PERCENT;
     const switchToCoolingPhase = () => {
         currentPhase = "cooling";
@@ -2692,7 +2698,7 @@ export function simulate2DHeating(args) {
                 resT[i] = next;
             }
             totalCpuUnits += n * (ASSEMBLY_COST_PER_NODE + 8);
-            if (maxDelta < ERROR_RESOLUTION_K) break;
+            if (maxDelta < iterationToleranceK()) break;
         }
         Tprev.set(Told);
         for (let i = 0; i < n; i++) Told[i] += e.alpha * (resT[i] - Told[i]);
@@ -3821,15 +3827,16 @@ export function simulate2DHeating(args) {
             // неизвестна — остаток оценивается самой поправкой
             const rho = Number.isFinite(prevDeltaK) && prevDeltaK > 0 ? maxDeltaK / prevDeltaK : NaN;
             picardRemainingErrK = !Number.isFinite(rho) ? maxDeltaK : rho < 1 ? maxDeltaK * rho / (1 - rho) : Infinity;
-            // остаток итераций неразличим в оценке ошибки
-            if (picardRemainingErrK < ERROR_RESOLUTION_K) {
+            // остаток итераций мал на фоне ошибки шага по времени
+            const iterationTolK = iterationToleranceK();
+            if (picardRemainingErrK < iterationTolK) {
                 nonlinearConverged = true;
                 break;
             }
             if (useChord) {
                 // Хорда (старое разложение) сходится медленно или не сходится: обновить разложение,
                 // если оставшиеся итерации хорды обошлись бы дороже одного разложения
-                const chordItersLeft = rho < 1 ? Math.log(ERROR_RESOLUTION_K / picardRemainingErrK) / Math.log(rho) : Infinity;
+                const chordItersLeft = rho < 1 ? Math.log(iterationTolK / picardRemainingErrK) / Math.log(rho) : Infinity;
                 if (chordItersLeft * CHORD_PASS_CPU_COST > PICARD_PASS_CPU_COST) luValidForStep = false;
             } else if (rho >= 1) {
                 // Не сжимает даже итерация со свежей матрицей — шаг не сойдётся: отказ, шаг уменьшается
@@ -3891,8 +3898,8 @@ export function simulate2DHeating(args) {
             // Проба с ошибкой больше допуска — старт пересчитывается с меньшим шагом. Меньшую ошибку
             // принимаем как есть: увеличить первый шаг стоило бы ещё трёх решений, а после пробы
             // регулятор и так растит шаг (до BDF2_MAX_STEP_RATIO за шаг)
-            // превышение меньше разрешения оценки ошибки неразличимо — проба принимается
-            if (err - tol > ERROR_RESOLUTION_K) {
+            // превышение в пределах порога итераций — проба принимается
+            if (err - tol > iterationToleranceK()) {
                 // повтор с шагом, гарантированно укладывающимся в допуск (нижняя граница показателя)
                 dt = sp.h * Math.pow(tol / err, 1 / PROBE_ERROR_ORDER_MIN);
                 startProbe = { stage: "retry" };
@@ -3921,9 +3928,9 @@ export function simulate2DHeating(args) {
                 }
             }
             const deltaTOverheat = maxObservedT - maxOldT;
-            // Перескок порога больше разрешения — шаг пересчитывается короче (линейно до порога), пока
-            // перескок не станет неразличимым. Каждый пересчёт короче предыдущего: maxOld < порог < maxObserved
-            if (stopAtMaxTemperature && maxObservedT - decompTempK > ERROR_RESOLUTION_K && maxOldT < decompTempK) {
+            // Перескок предела больше порога итераций — шаг пересчитывается короче (линейно до предела), пока
+            // перескок не станет мал. Каждый пересчёт короче предыдущего: maxOld < предел < maxObserved
+            if (stopAtMaxTemperature && maxObservedT - decompTempK > iterationToleranceK() && maxOldT < decompTempK) {
                 const nextDt = dt * (decompTempK - maxOldT) / deltaTOverheat;
                 if (nextDt >= MIN_TIME_STEP_S) {
                     countRejectedSteps++;
@@ -3976,8 +3983,8 @@ export function simulate2DHeating(args) {
                     // шаг пересчитывается точно до момента цели: интерполяция между слоями добавляет
                     // свою ошибку, которую шаг по времени не контролирует
                     const alpha = clamp((targetK - oldNodeT) / deltaTTarget, 0.0, 1.0);
-                    // промах по цели различим в результате (больше разрешения) — пересчёт
-                    if (criticalNewK - targetK > ERROR_RESOLUTION_K) {
+                    // промах по цели больше порога итераций — пересчёт
+                    if (criticalNewK - targetK > iterationToleranceK()) {
                         targetStepRedone = true;
                         countRejectedSteps++;
                         dt *= alpha;

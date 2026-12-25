@@ -402,10 +402,10 @@ const sections = [
                     items={[
                         <><b>Ortsdiskretisierung</b> — konservatives Kontrollvolumen-Schema auf ungleichmäßigen Gittern über Dicke und Breite <Cite k="patankar" />. Die Knotenverteilung ist {OWN}: Über die Dicke verdichten sich die Knoten dort, wo das Temperaturprofil stärker gekrümmt ist (an den Oberflächen), Erwärmung und Pause haben eigene Gitter; über die Breite liegen die Knoten am Schlitzrand dichter.</>,
                         <><b>Zeitschema</b> — implizites BDF2-Verfahren (Backward Differentiation Formula, Rückwärtsdifferenzenformel zweiter Ordnung) mit variabler Schrittweite, formuliert für die Enthalpie <Cite k="hairer" />. Erster Schritt einer Phase und Schritte nach Sprüngen der Randbedingungen — implizites Euler-Verfahren. BDF2 wird bei einem Verhältnis benachbarter Schritte <M>{String.raw`\omega<1+\sqrt2`}</M> angewandt — der Grenze der Nullstabilität von BDF2 auf variablem Gitter <Cite k="grigorieff" />.</>,
-                        <><b>Nichtlinearität</b> (Strahlung <M>T^4</M>, Wärmekapazität im Glasübergang) — Picard-Iterationen (Fixpunktiteration: Koeffizienten werden mit der letzten Näherung neu berechnet) in jedem Schritt <Cite k="patankar" />. Das Abbruchkriterium ist {OWN}: Die Iterationen laufen, solange der geschätzte Restfehler größer als 0,001 K ist.</>,
+                        <><b>Nichtlinearität</b> (Strahlung <M>T^4</M>, Wärmekapazität im Glasübergang) — Picard-Iterationen (Fixpunktiteration: Koeffizienten werden mit der letzten Näherung neu berechnet) in jedem Schritt <Cite k="patankar" />. Die Iterationen laufen, solange ihr Restfehler (abgeschätzt aus der Konvergenzgeschwindigkeit) größer als 1 % der Toleranz des Zeitschritts ist: Dann ist er klein gegenüber dem Fehler des Schritts selbst. Die Regel folgt <Cite k="hairer" />, wo für diesen Anteil 1–10 % empfohlen werden.</>,
                         <><b>Lineares Gleichungssystem</b> je Schritt — Bandmatrix, LU-Zerlegung (in eine untere L- und eine obere U-Dreiecksmatrix) <Cite k="press" />. Die Zerlegung wird für die Fehlerabschätzung wiederverwendet.</>,
                         <><b>Zeitschritt</b> wird automatisch nach der Schätzung des lokalen Fehlers gewählt <Cite k="hairer" />: am Phasenbeginn (schnelle Reaktion der Oberfläche) klein, danach wachsend.</>,
-                        <><b>Zeitpunkt des Zielerreichens</b> wird exakt bestimmt ({OWN}): Überschreitet ein Schritt das Ziel um mehr als 0,001 K, wird er kürzer wiederholt.</>
+                        <><b>Zeitpunkt des Zielerreichens</b> wird exakt bestimmt ({OWN}): Überschreitet ein Schritt das Ziel um mehr als dieselbe Schwelle — 1 % der Toleranz des Zeitschritts —, wird er kürzer wiederholt.</>
                     ]}
                 />
             </>
@@ -466,7 +466,7 @@ const sections = [
                     nach einem anderen Verfahren verglichen (explizites Schema auf feinem Gitter), weitere 252 wurden auf
                     dreifach feineren Gittern und mit feineren Zeitschritten wiederholt: zwei Linien, Platten 2–10 mm, alle
                     Genauigkeitsmodi, mit und ohne Schwankungen der Heizkörpertemperatur. Der tatsächliche Fehler lag nie
-                    über dem angezeigten: Im ungünstigsten Fall erreichte er das 0,94-Fache davon.
+                    über dem angezeigten: Im ungünstigsten Fall erreichte er das 0,97-Fache davon.
                 </P>
                 <P>
                     Der Genauigkeitsmodus begrenzt diesen Fehler. Für die Ziele <b>Mean at bending</b> und <b>Time</b>{" "}
