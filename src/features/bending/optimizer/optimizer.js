@@ -3809,9 +3809,10 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         // лучшего известного V0: E[(V0 − V)+] = ∫₀^V0 Π P(нарушение k ≤ v) dv. Ведёт и к допустимой точке, и,
         // если пределы невыполнимы, — к наименьшему нарушению
         const violationLimits = [];
-        if (!hasFeasibleResult && fallbackViolation > 0 && Number.isFinite(fallbackViolation)) {
+        const knownViolation = fallbackViolation; // V0 этого шага
+        if (!hasFeasibleResult && knownViolation > 0 && Number.isFinite(knownViolation)) {
             for (let j = 0; j < VIOLATION_LEVELS; j++) {
-                const v = fallbackViolation * (j + 0.5) / VIOLATION_LEVELS;
+                const v = knownViolation * (j + 0.5) / VIOLATION_LEVELS;
                 violationLimits.push(constraintDefs.map((_, k) =>
                     Math.expm1(constraintToY(k, Math.max(constraintTols[k], v * violationScale(k))))));
             }
@@ -3822,7 +3823,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             for (const limits of violationLimits) {
                 sum += constraintPreds.reduce((p, c, k) => p * probabilityBelow(c, limits[k]), 1);
             }
-            return fallbackViolation * sum / violationLimits.length;
+            return knownViolation * sum / violationLimits.length;
         };
         let bestViolationReduction = 0;
         const scoreCandidate = (candX) => {
@@ -3845,7 +3846,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
                 // Вероятность допустимости + ожидаемая доля, на которую уменьшится нарушение
                 const reduction = expectedViolationReduction(constraintPreds);
                 bestViolationReduction = Math.max(bestViolationReduction, reduction);
-                acquisition = pFeasible + (violationLimits.length ? reduction / fallbackViolation : 0);
+                acquisition = pFeasible + (violationLimits.length ? reduction / knownViolation : 0);
             }
             return {
                 acquisition,

@@ -473,7 +473,7 @@ const ParamChart = memo(function ParamChart({ points, xMin, xMax, xLabel, xUnit,
         const pathD = connect ? sorted.map((p, i) => `${i ? "L" : "M"}${x(p.x).toFixed(1)},${y(p.y).toFixed(1)}`).join("") : "";
         const ticks = [0, 0.5, 1].map((f) => { const v = yMin + f * (yMax - yMin); return { v, py: y(v) }; });
         return { valid, x, y, m, plotW, plotH, pathD, ticks, x0, x1, logX };
-    }, [points, width, height, xMin, xMax, connect, limits]);
+    }, [points, width, height, xMin, xMax, connect, limits, xLimits?.min, xLimits?.max]);
 
     const onMove = useCallback((e) => {
         if (!model) return;

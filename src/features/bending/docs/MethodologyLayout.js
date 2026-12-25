@@ -146,7 +146,7 @@ export function CrossSectionFigure({ labels, caption }) {
     const REC = 8;                               // утопленность ТЭНа от выхода щели δ
     const yTopBox = 60;
     const LT = yTopBox + WALL + CH + LIP;        // губки верхнего короба
-    const S0 = LT + H, S1 = S0 + T, SM = (S0 + S1) / 2;
+    const S0 = LT + H, S1 = S0 + T;
     const LB = S1 + H;                           // губки нижнего короба
     const yBotBox = LB + LIP + CH + WALL;
     const DIM = yBotBox + 14, HEIGHT = DIM + 12;

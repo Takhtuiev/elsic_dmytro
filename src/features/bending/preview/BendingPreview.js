@@ -1007,13 +1007,13 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                                     {zoneTone !== "success" && Number.isFinite(formingFraction) && <> · <SubNum>{Math.floor(formingFraction * 100)}%</SubNum> of thickness</>}
                                 </>
                             ) : undefined}
-                            subTitle={hasWidthField && [
+                            subTitle={(hasWidthField && [
                                 Number.isFinite(requiredZoneWidth) && `Required ${fixed(requiredZoneWidth, 1)} mm`,
                                 zoneMargin != null && `margin ${zoneMargin >= 0 ? "+" : "−"}${Math.abs(zoneMargin).toFixed(1)} mm`,
                                 zoneShort && Number.isFinite(formingFraction) && `at the edge of the required zone ${Math.floor(formingFraction * 100)}% of the thickness is ≥ ${Math.round(spatialCharts?.bendZoneLevel)} °C`,
                                 Number.isFinite(spatialCharts?.bendZoneLevel) && `full thickness ≥ ${Math.round(spatialCharts.bendZoneLevel)} °C`,
                                 governingBend && `bend ${governingBend.index + 1}: ${Math.round(180 - governingBend.angle)}°, r ${toolRadius} mm`
-                            ].filter(Boolean).join(" · ") || undefined}
+                            ].filter(Boolean).join(" · ")) || undefined}
                         />
                         <HeatingSummary mean={meanResult} phaseRange={phaseRange} view={phaseView} onChange={setPhaseView}
                                         decompositionC={decompositionC}

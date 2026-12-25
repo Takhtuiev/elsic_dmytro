@@ -2054,19 +2054,20 @@ function simulateFormingCenter(args) {
     // прогресс: почти всё — первый расчёт (с подбором сеток)
     const spans = [[5, 95], [95, 99]];
     let t = p.t, aborted = false, shown = 0, refinements = 0;
+    // Прогресс одного расчёта: занимает долю [a, b] общего, до него сделана работа done; назад не идёт
+    const progressOf = ([a, b], done) => (percent, info) => {
+        shown = Math.max(shown, Math.round(a + (b - a) * percent / 100));
+        const stop = onProgress(shown, info && { ...info, calculationTimeMs: performance.now() - start, cpuWorkloadUnits: done + info.cpuWorkloadUnits });
+        if (stop === true) aborted = true;
+        return stop;
+    };
     lo = 0;
     hi = Infinity;
     for (let k = 0; k < FORMING_CENTER_MAX_RUNS; k++) {
-        const [a, b] = spans[Math.min(k, spans.length - 1)], done = cpuUnits;
         p = measure(simulate2DHeating({
             ...args, usePlanCache: false, planHolder: holder, deferRefinement: true, refinements, meanTargetC: centerC,
             simulation: { ...simulation, target: { type: "time", value: t } },
-            onProgress: onProgress && ((percent, info) => {
-                shown = Math.max(shown, Math.round(a + (b - a) * percent / 100));
-                const stop = onProgress(shown, info && { ...info, calculationTimeMs: performance.now() - start, cpuWorkloadUnits: done + info.cpuWorkloadUnits });
-                if (stop === true) aborted = true;
-                return stop;
-            })
+            onProgress: onProgress && progressOf(spans[Math.min(k, spans.length - 1)], cpuUnits)
         }));
         if (aborted || !Number.isFinite(p.f) || (p.f === 0 && !p.r.planRefined)) break;
         if (unreachable(p)) return notReached();
@@ -3483,9 +3484,11 @@ export function simulate2DHeating(args) {
                 for (let it = 0; it < 50; it++) { const mid = 0.5 * (lo + hi); if (valueAt(mid) >= formingBoundaryK) lo = mid; else hi = mid; }
                 const yMm = 0.5 * (lo + hi);
                 const w = lagrangeWeights(stencil.ys, yMm), dw = lagrangeDerivWeights(stencil.ys, yMm);
-                let x = 0, y = 0, t = 0, a = 0, q = 0, slope = 0;
+                const heatingRate = gridErr.rate?.[1];
+                let x = 0, y = 0, t = 0, a = 0, q = 0, slope = 0, dTdt = 0;
                 for (let m = 0; m < 4; m++) {
                     const c = stencil.cols[m], k = cold[c] * strideX + c * strideY;
+                    if (heatingRate) dTdt += w[m] * heatingRate[k];
                     x += w[m] * eX[k]; y += w[m] * eY[k]; t += w[m] * eT[k]; a += w[m] * eA[k]; q += w[m] * eQ[k];
                     slope += dw[m] * coldK[c];
                 }
@@ -3506,7 +3509,7 @@ export function simulate2DHeating(args) {
                 out.zonePosMm = yMm;
                 out.zoneShiftMm = slope !== 0 ? -(x + y + t) / slope : 0; // поправка положения границы
                 // скорость, с которой граница уходит от оси, если греть дольше (мм/с)
-                if (gridErr.rate && slope !== 0) out.zoneRateMmps = -stencil.cols.reduce((sum, c, m) => sum + w[m] * gridErr.rate[1][cold[c] * strideX + c * strideY], 0) / slope;
+                if (heatingRate && slope !== 0) out.zoneRateMmps = -dTdt / slope;
                 if (simulation.exportErrorFields) out.zone = { X: Math.abs(x), Y: yScale, A: Math.max(0, a), XP: Math.abs(q), XC: Math.abs(x - q), slopeKpmm: dTdyAbs };
                 if (dTdyAbs > 0 && bound / dTdyAbs >= out.zoneMm) {
                     out.zoneMm = bound / dTdyAbs;
