@@ -45,7 +45,7 @@ const FIRST_LINE = 10 * SHEET_MM; // от детали до первой раз�
 const NEXT_LINE = 7 * SHEET_MM;   // между размерными линиями; ближе к детали размерную линию не ставят
 const MIN_ARC = 5 * SHEET_MM;     // наименьший радиус дуги угла
 const OVERSHOOT = 2 * SHEET_MM;   // выход выносной линии за размерную
-export const CONTOUR_GAP = 1.5 * SHEET_MM; // зазор между контуром детали и тонкими линиями
+const CONTOUR_GAP = 1.5 * SHEET_MM; // зазор между деталью и выносной линией
 
 // --- геометрия --------------------------------------------------------------
 
@@ -191,14 +191,11 @@ function shelfCandidates(d) {
         const textBelowLine = up.x * n.x + up.y * n.y < 0;
         const D = sheet + D0;
         const extensionLine = (vertex, { next, rounding }) => {
-            // Между контуром и линией — всегда один и тот же зазор. Вершина скруглённого гиба сама отстоит от
-            // контура: если дальше зазора, линия идёт прямо от неё
-            let from = (next ? faceAlong(vertex, next, n) : sheet) + gap;
-            if (rounding) {
-                const ahead = (rounding.x - vertex.x) * n.x + (rounding.y - vertex.y) * n.y;
-                if (ahead > 0) from = Math.max(from, ahead + gap);
-                else if (from === gap && Math.hypot(rounding.x - vertex.x, rounding.y - vertex.y) >= gap) from = 0;
-            }
+            // Зазор — один и тот же, от апекса (пересечения граней) или угла торца. Начало не внутри детали:
+            // размер, вынесенный через толщину, — за листом; у внутренней стороны — за скруглением
+            const along = next ? faceAlong(vertex, next, n) : 0;
+            const ahead = rounding ? (rounding.x - vertex.x) * n.x + (rounding.y - vertex.y) * n.y : 0;
+            const from = Math.max(along, sheet, ahead) + gap;
             const to = D + extOver;
             return from < to ? [add(vertex, n, from), add(vertex, n, to)] : null;
         };

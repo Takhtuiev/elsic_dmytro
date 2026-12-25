@@ -1,6 +1,6 @@
 import { calculateOuterLengthToEnd } from "../geometry/Calculations";
 import { FONT_SIZE, PADDING } from "./svgConstants";
-import { CONTOUR_GAP, placeDimensions } from "./dimensionPlacement";
+import { placeDimensions } from "./dimensionPlacement";
 
 // Подготовка слоёв чертежа профиля: геометрия (зеркало, поворот), подписи длин полок
 // и углов гибов. Положение подписей выбирается совместно для всех слоёв
@@ -231,36 +231,17 @@ export const buildLayer = ({
         if (d) dimensions.push(d);
     };
 
-    // У скруглённого гиба размер полки берётся от вершины — точки, где пересекаются продолжения граней;
-    // продолжения видны тонкими линиями
-    const projections = new Map();
-    const gap = CONTOUR_GAP * fontSize;
-    const towards = (from, to, distance) => {
-        const t = distance / Math.hypot(to.x - from.x, to.y - from.y);
-        return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
-    };
-    // Конец полки у вершины k; next — вершина соседней полки. Продолжения — если вершина заметно отстоит от контура
-    const shelfEnd = (sideArr, oppArr, k, next, key) => {
+    // Конец полки у вершины k; next — вершина соседней полки за гибом, rounding — ближайшая к вершине точка скругления
+    const shelfEnd = (sideArr, oppArr, k, next) => {
         const arc = innerRadius > 0 && next ? bendArc(sideArr, oppArr, k, innerRadius, thickness) : null;
-        if (!arc) return { next };
-        const vertex = sideArr[k];
-        const distance = (p) => Math.hypot(p.x - vertex.x, p.y - vertex.y);
-        const rounding = arc.reduce((best, p) => (distance(p) < distance(best) ? p : best));
-        const standOff = distance(rounding);
-        if (standOff >= gap) {
-            // Продолжение грани — касательная к дуге радиуса R: на расстоянии s от точки касания оно отстоит от
-            // дуги на √(R² + s²) − R. Линия начинается там, где это расстояние равно зазору
-            const R = (distance(arc[0]) ** 2 - standOff ** 2) / (2 * standOff);
-            const start = Math.sqrt(gap * gap + 2 * R * gap);
-            projections.set(key, [arc[0], arc[arc.length - 1]].map((p) => [towards(p, vertex, start), vertex]));
-        }
-        return { next, rounding };
+        const distance = (p) => Math.hypot(p.x - sideArr[k].x, p.y - sideArr[k].y);
+        return { next, rounding: arc?.reduce((best, p) => (distance(p) < distance(best) ? p : best)) };
     };
 
     ctxShelves.slice(start, end).forEach((shelf, j) => {
         const [ctxCurrent, ctxOpposite] = shelf.isTop ? [ctxSideA, ctxSideB] : [ctxSideB, ctxSideA];
         const ends = [[start + j, start + j - 1], [start + j + 1, start + j + 2]]
-            .map(([k, next]) => shelfEnd(ctxCurrent, ctxOpposite, k, ctxCurrent[next], `${shelf.isTop}${k}`));
+            .map(([k, next]) => shelfEnd(ctxCurrent, ctxOpposite, k, ctxCurrent[next]));
         const current = shelf.isTop ? a : b;
         const opposite = shelf.isTop ? b : a;
         const d = shelfDimension(current[j], current[j + 1], opposite[j], opposite[j + 1], drawingNumber(shelf.length), fontSize, thickness, ends);
@@ -292,7 +273,7 @@ export const buildLayer = ({
         ),
         dimensions,
         labels: [],
-        dims: projections.size ? [{ lines: [...projections.values()].flat(), arrows: [], fontSize }] : [],
+        dims: [],
         angles: [],
         strokeStartCap: start === 0,
         strokeEndCap: end === ctxShelves.length
