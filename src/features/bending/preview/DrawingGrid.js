@@ -22,10 +22,19 @@ function gridStep(pxPerMm) {
     return power * MANTISSAS.find((m) => m * power >= min * (1 - 1e-9));
 }
 
-// Все линии чертежа отрезками: контуры, выносные и размерные линии
+// Всё начерченное отрезками: контуры, выносные и размерные линии, тексты размеров (их средняя линия)
 function drawingSegments(layers) {
     const chain = (points) => points.slice(1).map((p, i) => [points[i], p]);
-    return layers.flatMap((l) => [...chain(l.a), ...chain(l.b), ...(l.dims || []).flatMap((d) => d.lines)]);
+    const textLine = ({ x, y, angle, text, fontSize }) => {
+        const half = (text.length * fontSize * 0.6) / 2, turn = (angle * Math.PI) / 180;
+        const dx = Math.cos(turn) * half, dy = Math.sin(turn) * half;
+        return [{ x: x - dx, y: y - dy }, { x: x + dx, y: y + dy }];
+    };
+    return layers.flatMap((l) => [
+        ...chain(l.a), ...chain(l.b),
+        ...(l.dims || []).flatMap((d) => d.lines),
+        ...[...(l.labels || []), ...(l.angles || [])].map(textLine)
+    ]);
 }
 
 // Скобка с подписью — у того угла, где меньше всего линий чертежа под ними

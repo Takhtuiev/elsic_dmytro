@@ -124,6 +124,7 @@ const BendProfileRender = ({
                         fontSize={ang.fontSize || 11}
                         fill={annotationColor}
                         fontWeight={ANNOTATION_FONT_WEIGHT}
+                        transform={`rotate(${ang.angle},${ang.x},${ang.y})`}
                         {...halo}
                     >
                         {ang.text}

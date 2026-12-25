@@ -1,5 +1,5 @@
 import { calculateOuterLengthToEnd } from "../geometry/Calculations";
-import { LABEL_OFFSET, FONT_SIZE, PADDING } from "./svgConstants";
+import { FONT_SIZE, PADDING } from "./svgConstants";
 import { placeDimensions } from "./dimensionPlacement";
 
 // Подготовка слоёв чертежа профиля: геометрия (зеркало, поворот), подписи длин полок
@@ -10,15 +10,21 @@ const RAD_TO_DEG = 180 / Math.PI;
 const EPSILON = 1e-5;
 // Средняя ширина символа относительно кегля (моноширинная оценка)
 const CHAR_WIDTH = 0.6;
-// Размеры длин — как на чертеже: только число (миллиметры подразумеваются)
+// Число на чертеже — без единицы (миллиметры подразумеваются), дробная часть через запятую (ISO 129-1)
+const drawingNumber = (value) => String(value).replace(".", ",");
 
-// Масштаб подписей: чертёж вписывается в контейнер, подписи должны оставаться
-// одного экранного размера при любом размере детали
-const getLabelScale = (geometrySize, containerSize) => {
-    if (!geometrySize?.width || !geometrySize?.height || !containerSize?.width || !containerSize?.height) return 1;
-    const scale = Math.max(geometrySize.width / containerSize.width, geometrySize.height / containerSize.height) * 1.15;
-    return Math.min(2.5, Math.max(0.6, scale));
+// Масштаб подписей (мм на пиксель экрана): чертёж вписывается в контейнер, а текст и стрелки остаются одного
+// экранного размера при любой детали. margin — сколько пикселей по каждой оси занимают размеры вокруг
+// детали; детали остаётся не меньше половины контейнера
+const getLabelScale = (part, containerSize, margin) => {
+    if (!containerSize?.width || !containerSize?.height) return 1;
+    const along = (key) => part[key] / Math.max(containerSize[key] - margin[key], containerSize[key] / 2);
+    return Math.max(along("width"), along("height"));
 };
+// Поля под размеры известны только после расстановки, а расстановка зависит от масштаба: уточнение, пока
+// размер текста отличается от заданного больше чем на SCALE_TOLERANCE (доля)
+const SCALE_TOLERANCE = 0.03;
+const MAX_SCALE_PASSES = 3;
 
 const rotatePoint = (p, cos, sin) => ({ x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos });
 
@@ -112,7 +118,7 @@ const roundedSide = (side, opp, start, end, innerRadius, thickness, trim = {}) =
 const shelfTextWidth = (text, fontSize) => String(text).length * fontSize * CHAR_WIDTH;
 
 // Запрос на подпись длины полки: размерная грань (f0 → f1), наружу — от противоположной грани
-function shelfDimension(f0, f1, o0, o1, lengthText, fontSize, thickness) {
+function shelfDimension(f0, f1, o0, o1, lengthText, fontSize, thickness, beyond) {
     const dx = f1.x - f0.x;
     const dy = f1.y - f0.y;
     const len = Math.hypot(dx, dy);
@@ -150,13 +156,14 @@ function shelfDimension(f0, f1, o0, o1, lengthText, fontSize, thickness) {
         n: { x: nx, y: ny },
         length: len,
         thickness,
-        gap: LABEL_OFFSET * (fontSize / FONT_SIZE) * 0.6,
-        segment: [f0, f1]
+        segment: [f0, f1],
+        opposite: [o0, o1],
+        beyond // [до начала, после конца]: следующая вершина той же стороны за гибом; undefined — торец детали
     };
 }
 
 // Запрос на размер угла: вершина с внутренней стороны гиба, грани и биссектриса внутрь угла
-function angleDimension(vertex, prevPoint, nextPoint, oppVertex, bendText, fontSize) {
+function angleDimension(vertex, prevPoint, nextPoint, oppVertex, bendText, fontSize, innerRadius) {
     const v1 = { x: prevPoint.x - vertex.x, y: prevPoint.y - vertex.y };
     const v2 = { x: nextPoint.x - vertex.x, y: nextPoint.y - vertex.y };
     const l1 = Math.hypot(v1.x, v1.y);
@@ -181,6 +188,7 @@ function angleDimension(vertex, prevPoint, nextPoint, oppVertex, bendText, fontS
         bx = sx / sl;
         by = sy / sl;
     }
+    const halfOpening = Math.acos(Math.max(-1, Math.min(1, u1.x * u2.x + u1.y * u2.y))) / 2;
     return {
         kind: "angle",
         text: bendText,
@@ -193,7 +201,8 @@ function angleDimension(vertex, prevPoint, nextPoint, oppVertex, bendText, fontS
         u2,
         legs: [l1, l2],
         b: { x: bx, y: by },
-        halfOpening: Math.acos(Math.max(-1, Math.min(1, u1.x * u2.x + u1.y * u2.y))) / 2
+        halfOpening,
+        tangent: innerRadius / Math.tan(halfOpening) // от вершины до конца скругления
     };
 }
 
@@ -218,14 +227,25 @@ export const buildLayer = ({
 
     const addAngle = (sideArr, oppArr, i, bend) => {
         if (!sideArr[i - 1] || !sideArr[i] || !sideArr[i + 1] || !oppArr[i]) return;
-        const d = angleDimension(sideArr[i], sideArr[i - 1], sideArr[i + 1], oppArr[i], `${bend.angle}°`, fontSize);
+        const d = angleDimension(sideArr[i], sideArr[i - 1], sideArr[i + 1], oppArr[i], `${drawingNumber(bend.angle)}°`, fontSize, innerRadius);
         if (d) dimensions.push(d);
     };
 
+    // У скруглённого гиба размер полки берётся от вершины — точки, где пересекаются продолжения граней;
+    // продолжения видны тонкими линиями
+    const projections = new Map();
+    const addProjection = (sideArr, oppArr, k, key) => {
+        if (!(innerRadius > 0) || projections.has(key)) return;
+        const arc = bendArc(sideArr, oppArr, k, innerRadius, thickness);
+        if (arc) projections.set(key, [[arc[0], sideArr[k]], [sideArr[k], arc[arc.length - 1]]]);
+    };
+
     ctxShelves.slice(start, end).forEach((shelf, j) => {
+        const [ctxCurrent, ctxOpposite] = shelf.isTop ? [ctxSideA, ctxSideB] : [ctxSideB, ctxSideA];
+        for (const k of [start + j, start + j + 1]) addProjection(ctxCurrent, ctxOpposite, k, `${shelf.isTop}${k}`);
         const current = shelf.isTop ? a : b;
         const opposite = shelf.isTop ? b : a;
-        const d = shelfDimension(current[j], current[j + 1], opposite[j], opposite[j + 1], shelf.length, fontSize, thickness);
+        const d = shelfDimension(current[j], current[j + 1], opposite[j], opposite[j + 1], drawingNumber(shelf.length), fontSize, thickness, [ctxCurrent[start + j - 1], ctxCurrent[start + j + 2]]);
         if (d) dimensions.push(d);
 
         const bend = ctxBends[start + j];
@@ -254,7 +274,7 @@ export const buildLayer = ({
         ),
         dimensions,
         labels: [],
-        dims: [],
+        dims: projections.size ? [{ lines: [...projections.values()].flat(), arrows: [], fontSize }] : [],
         angles: [],
         strokeStartCap: start === 0,
         strokeEndCap: end === ctxShelves.length
@@ -268,10 +288,10 @@ function finalizeLayer(layer) {
         const p = d.placed;
         if (!p) continue;
         if (d.kind === "shelf") {
-            layer.labels.push({ text: d.text, x: p.x, y: p.y, angle: d.angle, fontSize: d.fontSize });
+            layer.labels.push({ text: d.text, x: p.x, y: p.y, angle: p.angle, fontSize: d.fontSize });
             layer.dims.push({ lines: p.lines, arrows: p.arrows, fontSize: d.fontSize });
         } else {
-            layer.angles.push({ text: d.text, x: p.x, y: p.y, path: p.path, arrows: p.arrows, fontSize: d.fontSize });
+            layer.angles.push({ text: d.text, x: p.x, y: p.y, angle: p.angle, path: p.path, arrows: p.arrows, fontSize: d.fontSize });
         }
     }
     delete layer.dimensions;
@@ -320,7 +340,7 @@ function addLayerToBounds(bounds, layer) {
     };
     for (const d of layer.dimensions) {
         if (!d.placed) continue;
-        addBoxToBounds(bounds, d.placed.x, d.placed.y, d.w, d.h, d.angle);
+        addBoxToBounds(bounds, d.placed.x, d.placed.y, d.w, d.h, d.placed.angle);
         for (const [p, q] of d.placed.lines) {
             addPoint(p);
             addPoint(q);
@@ -396,7 +416,7 @@ export const prepareSvgLayers = (profile, view, containerSize, geometry) => {
         if (p.y < minY) minY = p.y;
         if (p.y > maxY) maxY = p.y;
     }
-    const labelScale = getLabelScale({ width: maxX - minX, height: maxY - minY }, containerSize);
+    const part = { width: maxX - minX, height: maxY - minY };
 
     let activeStart = 0;
     let activeEnd = totalShelves;
@@ -414,66 +434,82 @@ export const prepareSvgLayers = (profile, view, containerSize, geometry) => {
         }
     }
 
-    const layerOptions = { ctxSideA: sideA, ctxSideB: sideB, ctxShelves: shelves, ctxBends: bends, labelScale, thickness, innerRadius };
-    let blueData = null;
-    const blueRaw = calculateBlueRawData(profile, bendIndex, bendSide, blueLength, sideA, sideB);
-    if (blueRaw) {
-        const i = bendIndex + 1;
-        const isToEnd = bendSide === "toEnd";
-        const bendA = sideA[i];
-        const bendB = sideB[i];
-        const adjacentA = sideA[isToEnd ? i - 1 : i + 1];
-        const adjacentB = sideB[isToEnd ? i - 1 : i + 1];
-        if (bendA && bendB && adjacentA && adjacentB) {
-            const blueShelf = { ...shelves[bendIndex + 1], length: blueLength, isTop: blueRaw.lengthSide === "A" };
-            blueData = buildLayer({
-                start: isToEnd ? 1 : 0,
-                end: isToEnd ? 2 : 1,
-                ctxSideA: isToEnd ? [adjacentA, bendA, blueRaw.endPointA] : [blueRaw.endPointA, bendA, adjacentA],
-                ctxSideB: isToEnd ? [adjacentB, bendB, blueRaw.endPointB] : [blueRaw.endPointB, bendB, adjacentB],
-                ctxShelves: isToEnd ? [shelves[bendIndex], blueShelf] : [blueShelf, shelves[bendIndex]],
-                ctxBends: [bends[bendIndex]],
-                showCutAngle: true,
-                labelScale,
-                thickness,
-                innerRadius
-            });
-            blueData.strokeStartCap = !isToEnd;
-            blueData.strokeEndCap = isToEnd;
+    const layout = (labelScale, refine) => {
+        const layerOptions = { ctxSideA: sideA, ctxSideB: sideB, ctxShelves: shelves, ctxBends: bends, labelScale, thickness, innerRadius };
+        let blueData = null;
+        const blueRaw = calculateBlueRawData(profile, bendIndex, bendSide, blueLength, sideA, sideB);
+        if (blueRaw) {
+            const i = bendIndex + 1;
+            const isToEnd = bendSide === "toEnd";
+            const bendA = sideA[i];
+            const bendB = sideB[i];
+            const adjacentA = sideA[isToEnd ? i - 1 : i + 1];
+            const adjacentB = sideB[isToEnd ? i - 1 : i + 1];
+            if (bendA && bendB && adjacentA && adjacentB) {
+                const blueShelf = { ...shelves[bendIndex + 1], length: blueLength, isTop: blueRaw.lengthSide === "A" };
+                blueData = buildLayer({
+                    start: isToEnd ? 1 : 0,
+                    end: isToEnd ? 2 : 1,
+                    ctxSideA: isToEnd ? [adjacentA, bendA, blueRaw.endPointA] : [blueRaw.endPointA, bendA, adjacentA],
+                    ctxSideB: isToEnd ? [adjacentB, bendB, blueRaw.endPointB] : [blueRaw.endPointB, bendB, adjacentB],
+                    ctxShelves: isToEnd ? [shelves[bendIndex], blueShelf] : [blueShelf, shelves[bendIndex]],
+                    ctxBends: [bends[bendIndex]],
+                    showCutAngle: true,
+                    labelScale,
+                    thickness,
+                    innerRadius
+                });
+                blueData.strokeStartCap = !isToEnd;
+                blueData.strokeEndCap = isToEnd;
+            }
         }
-    }
 
-    // Гиб, выбранный в виде гиба, скругляет синий слой; активный и серый доходят только до него
-    const cutVertex = blueData ? bendIndex + 1 : -1;
-    const trimFor = (start, end) => ({ start: start === cutVertex, end: end === cutVertex });
-    const activeData = buildLayer({ ...layerOptions, start: activeStart, end: activeEnd, trim: trimFor(activeStart, activeEnd) });
-    const ghostData = ghostStart >= 0 ? buildLayer({ ...layerOptions, start: ghostStart, end: ghostEnd, trim: trimFor(ghostStart, ghostEnd) }) : null;
+        // Гиб, выбранный в виде гиба, скругляет синий слой; активный и серый доходят только до него
+        const cutVertex = blueData ? bendIndex + 1 : -1;
+        const trimFor = (start, end) => ({ start: start === cutVertex, end: end === cutVertex });
+        const activeData = buildLayer({ ...layerOptions, start: activeStart, end: activeEnd, trim: trimFor(activeStart, activeEnd) });
+        const ghostData = ghostStart >= 0 ? buildLayer({ ...layerOptions, start: ghostStart, end: ghostEnd, trim: trimFor(ghostStart, ghostEnd) }) : null;
 
-    // Размеры активного и синего слоёв размещаются совместно; серый слой — фон:
-    // его не учитывают, а его размеры обходят уже нарисованное
-    const layers = [
-        { layer: activeData, priority: 2 },
-        { layer: blueData, priority: 3 },
-        { layer: ghostData, priority: 1, background: true }
-    ].filter((l) => l.layer);
-    removeDuplicateDimensions(ghostData, [activeData, blueData]);
-    placeDimensions(layers);
+        // Размеры активного и синего слоёв размещаются совместно; серый слой — фон:
+        // его не учитывают, а его размеры обходят уже нарисованное
+        const layers = [
+            { layer: activeData, priority: 2 },
+            { layer: blueData, priority: 3 },
+            { layer: ghostData, priority: 1, background: true }
+        ].filter((l) => l.layer);
+        removeDuplicateDimensions(ghostData, [activeData, blueData]);
+        placeDimensions(layers, refine);
 
-    const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-    for (const { layer } of layers) addLayerToBounds(bounds, layer);
-    if (![bounds.minX, bounds.minY, bounds.maxX, bounds.maxY].every(Number.isFinite)) return null;
-    for (const { layer } of layers) finalizeLayer(layer);
+        const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+        for (const { layer } of layers) addLayerToBounds(bounds, layer);
+        if (![bounds.minX, bounds.minY, bounds.maxX, bounds.maxY].every(Number.isFinite)) return null;
 
-    const pad = PADDING * labelScale;
-    return {
-        activeData,
-        ghostData,
-        blueData,
-        viewBox: [
-            bounds.minX - pad,
-            bounds.minY - pad,
-            bounds.maxX - bounds.minX + pad * 2,
-            bounds.maxY - bounds.minY + pad * 2
-        ].join(" ")
+        const pad = PADDING * labelScale;
+        const box = {
+            x: bounds.minX - pad,
+            y: bounds.minY - pad,
+            width: bounds.maxX - bounds.minX + pad * 2,
+            height: bounds.maxY - bounds.minY + pad * 2
+        };
+        return { layers, activeData, ghostData, blueData, box };
     };
+
+    let labelScale = getLabelScale(part, containerSize, { width: 0, height: 0 });
+    let result = layout(labelScale, false);
+    for (let pass = 1; result && containerSize && pass < MAX_SCALE_PASSES; pass++) {
+        const { box } = result;
+        const mmPerPixel = Math.max(box.width / containerSize.width, box.height / containerSize.height);
+        if (Math.abs(labelScale / mmPerPixel - 1) <= SCALE_TOLERANCE) break;
+        labelScale = getLabelScale(part, containerSize, {
+            width: (box.width - part.width) / labelScale,
+            height: (box.height - part.height) / labelScale
+        });
+        result = layout(labelScale, false);
+    }
+    result = result && layout(labelScale, true);
+    if (!result) return null;
+    for (const { layer } of result.layers) finalizeLayer(layer);
+
+    const { activeData, ghostData, blueData, box } = result;
+    return { activeData, ghostData, blueData, viewBox: [box.x, box.y, box.width, box.height].join(" ") };
 };

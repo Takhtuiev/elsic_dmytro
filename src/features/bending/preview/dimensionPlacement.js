@@ -1,13 +1,17 @@
-// Размеры на чертеже профиля в стиле инженерного чертежа:
+import { ANNOTATION_LINE_WIDTH, FONT_SIZE } from "./svgConstants";
+
+// Размеры на чертеже профиля по DIN EN ISO 129-1:
 //   длина полки — выносные линии от концов размерной грани, размерная линия
 //                 параллельно полке, стрелки на концах, текст над размерной линией;
 //                 если полка короткая — стрелки снаружи, текст за концом;
-//   угол гиба   — размерная дуга со стрелками, упирающимися в грани, текст у середины дуги.
+//   угол гиба   — размерная дуга со стрелками, упирающимися в грани, текст по касательной над дугой.
+// Все тексты читаются снизу или справа.
 //
 // Для каждого размера перебираются варианты (отступ размерной линии, положение текста,
 // радиус дуги и т.д.). Цена варианта: наезд текста и размерных линий на профиль,
 // пересечения с другими размерами, удаление от детали, неоднозначность.
-// Выбор — жадно с самых «зажатых», затем несколько проходов улучшения.
+// Выбор — жадно с самых «зажатых», затем проходы улучшения: по одному размеру и, где два размера мешают
+// друг другу, парой.
 
 const COST = {
     labelOverlap: 4000,    // × доля наложения текстов
@@ -15,21 +19,32 @@ const COST = {
     textOnLine: 400,       // × длина линии под текстом / кегль
     dimCrossesPart: 250,   // размерная линия пересекает контур детали
     extCrossesPart: 120,   // выносная линия пересекает контур детали
-    dimCrossesDim: 120,    // размерные линии двух размеров пересекаются
+    dimCrossesDim: 200,    // размерные линии двух размеров пересекаются
+    extCrossesDim: 100,    // выносная линия пересекает размерную линию другого размера
+    extCrossesExt: 40,     // выносные линии двух размеров пересекаются
     arrowOnLine: 700,      // стрелка лежит на линии другого размера (сливается с ней)
     ambiguous: 60,         // текст ближе к чужому элементу, чем к своему
+    acrossSheet: 15,       // размер внутренней грани вынесен через толщину листа наружу
     offsetStep: 5,         // каждая ступень удаления размерной линии от детали
+    closeToPart: 10,       // тесный чертёж: линия или дуга ближе к детали, чем принято
     textShift: 6,          // текст сдвинут от середины размерной линии
     textOutside: 12,       // текст вынесен за стрелку (короткий размер)
     angleTurn: 3,          // текст угла повёрнут от биссектрисы (за 15°)
-    angleRadiusStep: 4     // каждая ступень увеличения радиуса дуги
+    angleRadiusStep: 4,    // каждая ступень увеличения радиуса дуги
+    angleBelowLine: 20,    // текст угла под дугой, а не над ней
+    angleBeyondLeg: 60     // дуга угла выходит за короткую полку: нужно продолжение грани
 };
 
 const PAD_RATIO = 0.15;    // запас вокруг текста, доля кегля
-export const ARROW_LENGTH = 0.5;  // длина стрелки размера длины, доля кегля
-export const ARROW_WIDTH = 0.17;  // полуширина основания стрелки, доля кегля
-const ARC_ARROW_TO_RADIUS = 0.3;  // стрелка дуги угла пропорциональна радиусу дуги
-const ARROW_ASPECT = ARROW_WIDTH / ARROW_LENGTH;
+// Стрелка — закрашенная, 15°, длиной в 10 толщин размерной линии; размеры — в долях кегля
+export const ARROW_LENGTH = (10 * ANNOTATION_LINE_WIDTH) / FONT_SIZE;
+export const ARROW_WIDTH = ARROW_LENGTH * Math.tan((7.5 * Math.PI) / 180); // полуширина основания
+// Миллиметр бумажного чертежа в долях кегля: цифры на нём высотой 3,5 мм, на экране — 0.71 кегля
+const SHEET_MM = 0.71 / 3.5;
+const FIRST_LINE = 10 * SHEET_MM; // от детали до первой размерной линии
+const NEXT_LINE = 7 * SHEET_MM;   // между размерными линиями; ближе к детали размерную линию не ставят
+const MIN_ARC = 5 * SHEET_MM;     // наименьший радиус дуги угла
+const OVERSHOOT = 2 * SHEET_MM;   // выход выносной линии за размерную
 
 // --- геометрия --------------------------------------------------------------
 
@@ -84,6 +99,24 @@ function boxOverlap(A, B) {
     return Math.min(1, minRatio);
 }
 
+// Габарит варианта размера: текст, линии и стрелки
+function candidateBounds(c, box) {
+    const rx = Math.abs(box.c) * box.hw + Math.abs(box.s) * box.hh;
+    const ry = Math.abs(box.s) * box.hw + Math.abs(box.c) * box.hh;
+    const out = { minX: c.x - rx, maxX: c.x + rx, minY: c.y - ry, maxY: c.y + ry };
+    const include = (q, pad) => {
+        out.minX = Math.min(out.minX, q.x - pad);
+        out.maxX = Math.max(out.maxX, q.x + pad);
+        out.minY = Math.min(out.minY, q.y - pad);
+        out.maxY = Math.max(out.maxY, q.y + pad);
+    };
+    for (const [p, q] of c.lines) { include(p, 0); include(q, 0); }
+    for (const ar of c.arrows) include(ar.tip, ar.len + ar.half);
+    return out;
+}
+
+const apart = (a, b) => a.maxX < b.minX || b.maxX < a.minX || a.maxY < b.minY || b.maxY < a.minY;
+
 function segmentsCross(p1, p2, p3, p4) {
     const d1 = (p2.x - p1.x) * (p3.y - p1.y) - (p2.y - p1.y) * (p3.x - p1.x);
     const d2 = (p2.x - p1.x) * (p4.y - p1.y) - (p2.y - p1.y) * (p4.x - p1.x);
@@ -101,11 +134,19 @@ function pointSegmentDistance(p, a, b) {
 
 const add = (p, v, k) => ({ x: p.x + v.x * k, y: p.y + v.y * k });
 
+// На каком расстоянии от вершины вдоль n кончается соседняя грань (vertex → next), если она идёт вдоль n:
+// там выносной линией служит сам контур. Иначе 0
+function faceAlong(vertex, next, n) {
+    const dx = next.x - vertex.x, dy = next.y - vertex.y;
+    const len = Math.hypot(dx, dy);
+    return dx * n.x + dy * n.y > len * (1 - 1e-6) ? len : 0;
+}
+
 // --- варианты размера длины ---------------------------------------------------
 
 function shelfCandidates(d) {
     const out = [];
-    const { u, n, length, w, h, fontSize } = d;
+    const { u, length, w, h, fontSize } = d;
     const [f0, f1] = d.segment;
     // Порядок концов по направлению текста u (f0 → f1 может идти против u)
     const sameDir = (f1.x - f0.x) * u.x + (f1.y - f0.y) * u.y >= 0;
@@ -114,8 +155,10 @@ function shelfCandidates(d) {
     const mid = { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 };
 
     const arrowL = ARROW_LENGTH * fontSize;
-    const extGap = 0.25 * fontSize;      // зазор между деталью и выносной линией
-    const extOver = 0.35 * fontSize;     // выход выносной линии за размерную
+    const freeGap = 0.25 * fontSize;     // зазор между торцом детали и выносной линией
+    // у гиба выносная линия выходит из вершины — пересечения продолжений граней (без зазора)
+    const beyond = sameDir ? d.beyond : [d.beyond[1], d.beyond[0]]; // вершины соседних полок за гибами
+    const extOver = OVERSHOOT * fontSize;    // выход выносной линии за размерную
     const textGap = 0.2 * fontSize;      // зазор между размерной линией и текстом
     const arrowsInside = length >= 2.6 * arrowL;
 
@@ -131,18 +174,28 @@ function shelfCandidates(d) {
 
     // Текст всегда стоит низом к размерной линии (над ней в системе чтения текста).
     // «Верх» текста — нормаль слева от направления чтения u; если наружная нормаль n
-    // смотрит в «низ» текста, текст встаёт между размерной линией и деталью,
-    // а сама линия отодвигается на высоту текста
+    // смотрит в «низ» текста, текст встаёт между размерной линией и деталью
+    // (расстояния до неё и между линиями больше высоты текста)
     const up = { x: u.y, y: -u.x };
-    const textBelowLine = up.x * n.x + up.y * n.y < 0;
 
-    const offsets = [1.3, 2.3, 3.4, 4.6].map((k) => k * fontSize);
-    offsets.forEach((D0, k) => {
-        const D = textBelowLine ? D0 + h + textGap : D0;
+    const offsets = [
+        { D0: NEXT_LINE * fontSize, cost: COST.closeToPart },
+        ...[0, 1, 2].map((k) => ({ D0: (FIRST_LINE + k * NEXT_LINE) * fontSize, cost: k * COST.offsetStep }))
+    ];
+    // Размерная линия — со стороны размерной грани или, через толщину листа, с противоположной:
+    // так внутренние размеры выносятся наружу и не пересекаются внутри профиля
+    const sides = [{ n: d.n, sheet: 0, cost: 0 }, { n: { x: -d.n.x, y: -d.n.y }, sheet: d.thickness, cost: COST.acrossSheet }];
+    sides.forEach(({ n, sheet, cost: sideCost }) => offsets.forEach(({ D0, cost: offsetCost }) => {
+        const textBelowLine = up.x * n.x + up.y * n.y < 0;
+        const D = sheet + D0;
+        const extensionLine = (vertex, next) => {
+            const from = next ? faceAlong(vertex, next, n) : sheet + freeGap;
+            const to = D + extOver;
+            return from < to ? [add(vertex, n, from), add(vertex, n, to)] : null;
+        };
         const a0 = add(p0, n, D);
         const a1 = add(p1, n, D);
-        const ext0 = [add(p0, n, extGap), add(p0, n, D + extOver)];
-        const ext1 = [add(p1, n, extGap), add(p1, n, D + extOver)];
+        const extLines = [extensionLine(p0, beyond[0]), extensionLine(p1, beyond[1])].filter(Boolean);
         for (const sh of shifts) {
             const isOutside = Math.abs(sh.t) > length / 2;
             // Размерная линия; при стрелках снаружи и вынесенном тексте — продлевается под текст
@@ -160,17 +213,18 @@ function shelfCandidates(d) {
             out.push({
                 x: text.x,
                 y: text.y,
-                cost: k * COST.offsetStep + sh.cost,
-                lines: [ext0, ext1, [lineStart, lineEnd]],
+                cost: sideCost + offsetCost + sh.cost,
+                lines: [...extLines, [lineStart, lineEnd]],
                 dimLine: [lineStart, lineEnd],
-                extLines: [ext0, ext1],
+                extLines,
+                reach: [add(mid, n, sheet + freeGap), add(mid, n, D)],
                 arrows: (arrowsInside
                     ? [{ tip: a0, dir: { x: -u.x, y: -u.y } }, { tip: a1, dir: u }]
                     : [{ tip: a0, dir: u }, { tip: a1, dir: { x: -u.x, y: -u.y } }]
-                ).map((ar) => ({ ...ar, len: arrowL, half: arrowL * ARROW_ASPECT }))
+                ).map((ar) => ({ ...ar, len: arrowL, half: ARROW_WIDTH * fontSize }))
             });
         }
-    });
+    }));
     return out;
 }
 
@@ -179,86 +233,92 @@ function shelfCandidates(d) {
 function angleCandidates(d) {
     const out = [];
     const { vertex, u1, u2, b, halfOpening, legs, w, h, fontSize } = d;
-    const textGap = 0.25 * fontSize;
-    const maxR = 0.85 * Math.min(legs[0], legs[1]);
-    const radii = [1.3, 2.0, 2.8].map((k) => k * fontSize).filter((r, i) => i === 0 || r <= maxR);
+    const textGap = 0.2 * fontSize;
+    const arrowL = ARROW_LENGTH * fontSize;
+    const at = (center, ang, r) => ({ x: center.x + Math.cos(ang) * r, y: center.y + Math.sin(ang) * r });
 
     const a1 = Math.atan2(u1.y, u1.x);
     let delta = Math.atan2(u2.y, u2.x) - a1;
     while (delta > Math.PI) delta -= 2 * Math.PI;
     while (delta < -Math.PI) delta += 2 * Math.PI;
+    const a2 = a1 + delta;
+    const dirSign = Math.sign(delta) || 1;
 
-    radii.forEach((R0, ri) => {
-        const R = Math.min(R0, Math.max(maxR, 0.6 * fontSize));
-        const arcPts = [];
-        for (let k = 0; k <= 12; k++) {
-            const t = a1 + (delta * k) / 12;
-            arcPts.push({ x: vertex.x + Math.cos(t) * R, y: vertex.y + Math.sin(t) * R });
-        }
-        const P1 = arcPts[0];
-        const P2 = arcPts[arcPts.length - 1];
-        const arcLen = Math.abs(delta) * R;
-        const arrowL = Math.min(0.45 * fontSize, Math.max(0.22 * fontSize, ARC_ARROW_TO_RADIUS * R));
-        // Стрелки внутрь дуги, если она достаточно длинная; иначе — снаружи
-        const inside = arcLen >= 2.6 * arrowL;
-        const tangent = (P, other) => {
-            const rx = P.x - vertex.x, ry = P.y - vertex.y;
-            const rl = Math.hypot(rx, ry) || 1;
-            let tx = -ry / rl, ty = rx / rl;
-            if (tx * (P.x - other.x) + ty * (P.y - other.y) < 0) { tx = -tx; ty = -ty; }
-            return { x: tx, y: ty }; // наружу от середины дуги
-        };
-        const t1 = tangent(P1, P2);
-        const t2 = tangent(P2, P1);
-        const dirSign = Math.sign(delta) || 1;
-        const a2 = a1 + delta;
+    // Стрелки стоят на прямых частях граней: дуга размера — не ближе конца скругления гиба
+    const straight = d.tangent + ARROW_WIDTH * fontSize;
+    const usualR = Math.max(NEXT_LINE * fontSize, straight);
+    const closeR = Math.max(MIN_ARC * fontSize, straight);
+
+    // Дуга радиуса R: линия, стрелки и продолжения граней, если полка короче радиуса
+    const arcAt = (R) => {
         const arrowAngle = arrowL / R;
-        // Стрелки изогнуты по дуге: остриё на конце дуги, тело уходит вдоль дуги
-        // (внутрь — при стрелках внутри, наружу — при стрелках снаружи)
-        const curved = (tipAngle, bodySign, dir) => ({
-            tip: { x: vertex.x + Math.cos(tipAngle) * R, y: vertex.y + Math.sin(tipAngle) * R },
-            dir,
+        // Стрелки внутрь дуги, если она достаточно длинная; иначе — снаружи
+        const inside = Math.abs(delta) * R >= 2.6 * arrowL;
+        // Стрелки изогнуты по дуге: остриё на конце дуги, тело уходит вдоль неё (внутрь или наружу)
+        const curved = (tipAngle, bodySign) => ({
+            tip: at(vertex, tipAngle, R),
+            dir: { x: Math.sin(tipAngle) * bodySign, y: -Math.cos(tipAngle) * bodySign },
             len: arrowL,
-            half: arrowL * ARROW_ASPECT,
+            half: ARROW_WIDTH * fontSize,
             arc: { cx: vertex.x, cy: vertex.y, r: R, tipAngle, sweep: bodySign * arrowAngle }
         });
-        const arrows = inside
-            ? [curved(a1, dirSign, t1), curved(a2, -dirSign, t2)]
-            : [curved(a1, -dirSign, { x: -t1.x, y: -t1.y }), curved(a2, dirSign, { x: -t2.x, y: -t2.y })];
-
-        // Дуга (при стрелках снаружи — с продолжением за концы) как ломаная
-        const tail = inside ? 0 : 1.8 * arrowAngle;
+        const bodySign = inside ? dirSign : -dirSign;
+        const tail = inside ? 0 : 1.8 * arrowAngle; // при стрелках снаружи дуга продолжается за концы
         const from = a1 - dirSign * tail;
         const span = delta + 2 * dirSign * tail;
         const steps = Math.max(8, Math.ceil(Math.abs(span) / 0.08));
-        const arcLine = [];
-        for (let k = 0; k <= steps; k++) {
-            const t = from + (span * k) / steps;
-            arcLine.push({ x: vertex.x + Math.cos(t) * R, y: vertex.y + Math.sin(t) * R });
-        }
-        const lines = [];
-        for (let k = 0; k < arcLine.length - 1; k++) lines.push([arcLine[k], arcLine[k + 1]]);
-        const path = arcLine.map((q, k) => `${k ? "L" : "M"} ${q.x} ${q.y}`).join(" ");
+        const arcLine = Array.from({ length: steps + 1 }, (_, k) => at(vertex, from + (span * k) / steps, R));
+        const extLines = [[u1, legs[0]], [u2, legs[1]]]
+            .filter(([, leg]) => leg < R)
+            .map(([u, leg]) => [add(vertex, u, leg), add(vertex, u, R + OVERSHOOT * fontSize)]);
+        return {
+            arrows: [curved(a1, bodySign), curved(a2, -bodySign)],
+            lines: [...arcLine.slice(1).map((q, k) => [arcLine[k], q]), ...extLines],
+            extLines,
+            path: [
+                arcLine.map((q, k) => `${k ? "L" : "M"} ${q.x} ${q.y}`).join(" "),
+                ...extLines.map(([p, q]) => `M ${p.x} ${p.y} L ${q.x} ${q.y}`)
+            ].join(" "),
+            cost: extLines.length * COST.angleBeyondLeg
+        };
+    };
 
-        for (const k of [0, 1, -1, 2, -2, 3, -3]) {
-            const phi = (k * 15 * Math.PI) / 180;
-            if (Math.abs(phi) > Math.max(0, halfOpening - 0.12)) continue;
-            const dx = b.x * Math.cos(phi) - b.y * Math.sin(phi);
-            const dy = b.x * Math.sin(phi) + b.y * Math.cos(phi);
-            const textRadius = Math.abs(dx) * w / 2 + Math.abs(dy) * h / 2;
-            const r = R + textGap + textRadius;
-            out.push({
-                x: vertex.x + dx * r,
-                y: vertex.y + dy * r,
-                cost: Math.abs(k) * COST.angleTurn + ri * COST.angleRadiusStep,
-                lines,
-                dimLine: null,
-                extLines: [],
-                arrows,
-                path
-            });
+    for (const k of [0, 1, -1, 2, -2, 3, -3]) {
+        const phi = (k * 15 * Math.PI) / 180;
+        const room = halfOpening - Math.abs(phi); // от направления текста до ближайшей грани
+        if (room < 0.12) continue;
+        const dir = {
+            x: b.x * Math.cos(phi) - b.y * Math.sin(phi),
+            y: b.x * Math.sin(phi) + b.y * Math.cos(phi)
+        };
+        // Текст по касательной к дуге, читается снизу или справа
+        let angle = Math.atan2(dir.x, -dir.y) * 180 / Math.PI;
+        if (angle >= 90 - 1e-6) angle -= 180;
+        else if (angle < -90 - 1e-6) angle += 180;
+        const turn = angle * Math.PI / 180;
+        // «Над линией» в системе чтения текста — это снаружи дуги или, если дуга обращена вниз, внутри неё
+        const aboveIsOutside = Math.sin(turn) * dir.x - Math.cos(turn) * dir.y > 0;
+        for (const outside of [aboveIsOutside, !aboveIsOutside]) {
+            // внутри дуги текст должен поместиться между гранями
+            const innerEdge = (w / 2 + PAD_RATIO * fontSize) / Math.tan(Math.min(room, Math.PI / 2));
+            const baseR = outside ? usualR : Math.max(usualR, innerEdge + h + textGap);
+            const radii = [0, 1, 2].map((i) => ({ R: baseR + i * 0.5 * NEXT_LINE * fontSize, radiusCost: i * COST.angleRadiusStep }));
+            if (outside && closeR < usualR) radii.push({ R: closeR, radiusCost: COST.closeToPart });
+            for (const { R, radiusCost } of radii) {
+                const arc = arcAt(R);
+                const r = outside ? R + textGap + h / 2 : R - textGap - h / 2;
+                out.push({
+                    ...arc,
+                    x: vertex.x + dir.x * r,
+                    y: vertex.y + dir.y * r,
+                    angle,
+                    cost: arc.cost + Math.abs(k) * COST.angleTurn + radiusCost
+                        + (outside === aboveIsOutside ? 0 : COST.angleBelowLine),
+                    dimLine: null
+                });
+            }
         }
-    });
+    }
     return out;
 }
 
@@ -268,18 +328,19 @@ function angleCandidates(d) {
  * @param {Array<{layer: {a, b, dimensions}, priority: number, background?: boolean}>} layers
  * Слои с background: true («призрак») — фон: размеры остальных слоёв их не учитывают,
  * а сами они размещаются после и обходят всё уже нарисованное.
- * Записывает в каждый запрос d.placed = { x, y, lines, arrows, path? }.
+ * refine: false — быстрая расстановка без улучшения парами (для подбора масштаба).
+ * Записывает в каждый запрос d.placed = { x, y, angle, lines, arrows, path? }.
  */
-export function placeDimensions(layers) {
+export function placeDimensions(layers, refine = true) {
     const foreground = layers.filter((l) => !l.background);
     const background = layers.filter((l) => l.background);
-    const fixed = solveLayers(foreground, foreground, []);
-    if (background.length) solveLayers(background, layers, fixed);
+    const fixed = solveLayers(foreground, foreground, [], refine);
+    if (background.length) solveLayers(background, layers, fixed, refine);
 }
 
 // Размещение размеров слоёв targets; контур и элементы для проверок — из context;
 // fixed — уже размещённые размеры (неподвижные препятствия)
-function solveLayers(targets, context, fixed) {
+function solveLayers(targets, context, fixed, refine) {
     const items = [];
     const partLines = [];
     const shelfSegments = [];
@@ -304,14 +365,18 @@ function solveLayers(targets, context, fixed) {
         const pad = d.fontSize * PAD_RATIO;
         const raw = d.kind === "shelf" ? shelfCandidates(d) : angleCandidates(d);
         it.cands = raw.map((c) => {
-            const box = makeBox(c.x, c.y, d.w, d.h, d.angle, pad);
+            const box = makeBox(c.x, c.y, d.w, d.h, c.angle ?? d.angle, pad);
             let cost = c.cost;
             let under = 0;
             for (const [p, q] of partLines) under += segmentInBox(box, p, q);
             cost += (under / d.fontSize) * COST.textOnLine;
             for (const [p, q] of partLines) {
                 if (c.dimLine && segmentsCross(c.dimLine[0], c.dimLine[1], p, q)) cost += COST.dimCrossesPart;
+                // свою полку выносные линии размера, вынесенного через толщину, пересекают всегда
+                if (d.opposite && p === d.opposite[0] && q === d.opposite[1]) continue;
                 for (const e of c.extLines) if (segmentsCross(e[0], e[1], p, q)) cost += COST.extCrossesPart;
+                // между полкой и её размерной линией — другая часть детали: размер читается как чужой
+                if (c.reach && segmentsCross(c.reach[0], c.reach[1], p, q)) cost += COST.dimCrossesPart;
             }
             if (d.kind === "angle") {
                 const own = Math.hypot(c.x - d.vertex.x, c.y - d.vertex.y);
@@ -326,12 +391,13 @@ function solveLayers(targets, context, fixed) {
                 const cy = ar.tip.y - ar.dir.y * ar.len / 2;
                 return makeBox(cx, cy, ar.len, ar.half * 2, Math.atan2(ar.dir.y, ar.dir.x) * 180 / Math.PI, ar.half * 0.5);
             });
-            return { ...c, box, arrowBoxes, cost };
+            return { ...c, box, arrowBoxes, cost, bounds: candidateBounds(c, box), extPoints: new Set(c.extLines.map((l) => l[0])) };
         }).sort((p, q) => p.cost - q.cost);
     }
 
     // Попарная цена: тексты, текст на чужих размерных линиях, пересечение размерных линий
     const pairCost = (A, B, fsA, fsB) => {
+        if (apart(A.bounds, B.bounds)) return 0;
         let c = 0;
         const ov = boxOverlap(A.box, B.box);
         if (ov > 0) c += COST.labelOverlapAny + ov * COST.labelOverlap;
@@ -340,7 +406,11 @@ function solveLayers(targets, context, fixed) {
         for (const [p, q] of A.lines) under += segmentInBox(B.box, p, q);
         c += (under / Math.min(fsA, fsB)) * COST.textOnLine;
         for (const [p, q] of A.lines) {
-            for (const [r, s] of B.lines) if (segmentsCross(p, q, r, s)) c += COST.dimCrossesDim;
+            for (const [r, s] of B.lines) {
+                if (!segmentsCross(p, q, r, s)) continue;
+                const ext = A.extPoints.has(p) + B.extPoints.has(r);
+                c += ext === 2 ? COST.extCrossesExt : ext === 1 ? COST.extCrossesDim : COST.dimCrossesDim;
+            }
         }
         // Стрелка на чужой линии или на чужой стрелке — сливается
         const arrowHits = (boxes, lines, otherBoxes) => {
@@ -357,21 +427,36 @@ function solveLayers(targets, context, fixed) {
         return c;
     };
 
+    // Цена пары вариантов нужна много раз — считается один раз
+    const pairCache = new Map();
+    const itemsCost = (i, k, j, l) => {
+        if (i > j) return itemsCost(j, l, i, k);
+        const key = `${i},${k},${j},${l}`;
+        let c = pairCache.get(key);
+        if (c === undefined) {
+            c = pairCost(items[i].cands[k], items[j].cands[l], items[i].d.fontSize, items[j].d.fontSize);
+            pairCache.set(key, c);
+        }
+        return c;
+    };
+    for (const it of items) {
+        for (const c of it.cands) for (const f of fixed) c.cost += pairCost(c, f.cand, it.d.fontSize, f.fontSize);
+        it.cands.sort((p, q) => p.cost - q.cost);
+    }
+
     const choice = new Array(items.length).fill(-1);
-    const costOf = (i, k) => {
-        const A = items[i].cands[k];
-        let c = A.cost;
-        for (const f of fixed) c += pairCost(A, f.cand, items[i].d.fontSize, f.fontSize);
+    const costOf = (i, k, except = -1) => {
+        let c = items[i].cands[k].cost;
         for (let j = 0; j < items.length; j++) {
-            if (j === i || choice[j] < 0) continue;
-            c += pairCost(A, items[j].cands[choice[j]], items[i].d.fontSize, items[j].d.fontSize);
+            if (j !== i && j !== except && choice[j] >= 0) c += itemsCost(i, k, j, choice[j]);
         }
         return c;
     };
     const best = (i) => {
         let bk = 0;
         let bc = Infinity;
-        for (let k = 0; k < items[i].cands.length; k++) {
+        // варианты — по возрастанию собственной цены: дальше дешевле не будет
+        for (let k = 0; k < items[i].cands.length && items[i].cands[k].cost < bc; k++) {
             const c = costOf(i, k);
             if (c < bc - 1e-9) {
                 bc = c;
@@ -379,6 +464,29 @@ function solveLayers(targets, context, fixed) {
             }
         }
         return { k: bk, c: bc };
+    };
+    // Лучшая пара вариантов двух мешающих друг другу размеров при неподвижных остальных
+    const improvePair = (i, j) => {
+        const costs = (a, b) => items[a].cands
+            .map((_, k) => ({ k, c: costOf(a, k, b) }))
+            .sort((p, q) => p.c - q.c);
+        const ci = costs(i, j);
+        const cj = costs(j, i);
+        let bc = costOf(i, choice[i], j) + costOf(j, choice[j], i) + itemsCost(i, choice[i], j, choice[j]) - 1e-6;
+        let found = null;
+        for (const p of ci) {
+            if (p.c + cj[0].c >= bc) break;
+            for (const q of cj) {
+                if (p.c + q.c >= bc) break;
+                const c = p.c + q.c + itemsCost(i, p.k, j, q.k);
+                if (c < bc) {
+                    bc = c;
+                    found = [p.k, q.k];
+                }
+            }
+        }
+        if (found) [choice[i], choice[j]] = found;
+        return Boolean(found);
     };
 
     const freeCount = items.map((it) => it.cands.filter((c) => c.cost < it.cands[0].cost + 20).length);
@@ -394,12 +502,17 @@ function solveLayers(targets, context, fixed) {
                 changed = true;
             }
         }
+        for (let i = 0; refine && i < items.length; i++) {
+            for (let j = i + 1; j < items.length; j++) {
+                if (itemsCost(i, choice[i], j, choice[j]) >= COST.extCrossesDim && improvePair(i, j)) changed = true;
+            }
+        }
         if (!changed) break;
     }
 
     return items.map((it, i) => {
         const c = it.cands[choice[i]];
-        it.d.placed = { x: c.x, y: c.y, lines: c.lines, arrows: c.arrows, path: c.path };
+        it.d.placed = { x: c.x, y: c.y, lines: c.lines, arrows: c.arrows, path: c.path, angle: c.angle ?? it.d.angle };
         return { cand: c, fontSize: it.d.fontSize };
     });
 }

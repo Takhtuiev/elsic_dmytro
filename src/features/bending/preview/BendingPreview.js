@@ -127,7 +127,7 @@ const HeaderItem = ({ label, value }) => (
     </Typography>
 );
 
-const PartHeader = React.memo(({ partName, materialName, thickness, width, isCalculating, progress, status }) => (
+const PartHeader = React.memo(({ partName, materialName, thickness, width, bendRadius, isCalculating, progress, status }) => (
     <Box
         className="bend-preview-header"
         sx={{
@@ -146,6 +146,7 @@ const PartHeader = React.memo(({ partName, materialName, thickness, width, isCal
         <Typography noWrap sx={{ fontSize: "0.95rem", fontWeight: 700, mr: 0.5 }}>{partName || "Untitled part"}</Typography>
         <HeaderItem label="Material" value={materialName || "—"} />
         <HeaderItem label="t =" value={isNum(thickness) && thickness > 0 ? `${thickness} mm` : "—"} />
+        {isNum(bendRadius) && <HeaderItem label="R =" value={`${bendRadius} mm`} />}
         <HeaderItem label="b =" value={isNum(width) && width > 0 ? `${width} mm` : "—"} />
         <Box sx={{ ml: "auto" }}>
             <StatusBadge isCalculating={isCalculating} progress={progress} status={status} />
@@ -928,6 +929,7 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                 materialName={profile?.material?.name}
                 thickness={profileThickness}
                 width={profileWidth}
+                bendRadius={profile?.bends?.length ? toolRadius : null}
                 isCalculating={isCalculating}
                 progress={progress}
                 status={status}
