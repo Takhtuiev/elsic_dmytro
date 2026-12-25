@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
     Box,
     Button,
     ButtonBase,
     CircularProgress,
+    GlobalStyles,
     IconButton,
     InputAdornment,
     Link,
@@ -15,6 +16,7 @@ import {
     TextField,
     Typography
 } from "@mui/material";
+import { keyframes } from "@mui/material/styles";
 import AddIcon from "@mui/icons-material/Add";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
@@ -45,10 +47,20 @@ import { BayesianLogDialog } from "./optimizer/BayesianLogDialog";
 import { ACCURACY_MODES, FORMING_CENTER_TARGET } from "./simulation/heating2DModel";
 import { changedConditions, createSimulation, retargetSimulation, savedSimulation } from "./simulation/simulationSettings";
 import { useAuth } from "../../shared/auth/AuthProvider";
+import useSwipe from "../../shared/ui/useSwipe";
 
 const EDITOR_WIDTH = "23rem";
 // Узкий экран: одна колонка — чертёж, под ним ввод или результаты (вкладки)
-const NARROW = "@media (max-width: 52rem)";
+const NARROW_QUERY = "(max-width: 52rem)";
+const NARROW = `@media ${NARROW_QUERY}`;
+// Открытая вкладка въезжает со своей стороны: ввод — слева, результаты — справа. Только на экране: печать не
+// должна застать сдвиг
+const SLIDE = `@media screen and ${NARROW_QUERY} and (prefers-reduced-motion: no-preference)`;
+const slideFrom = (x) => keyframes`from { transform: translateX(${x}); opacity: 0; }`;
+const SLIDE_INPUT = slideFrom("-2rem");
+const SLIDE_RESULT = slideFrom("2rem");
+// Вкладки листаются пальцем вбок; на такой же жест Chrome уходит «назад», и расчёт закрывается
+const NO_SWIPE_BACK = <GlobalStyles styles={{ [NARROW]: { html: { overscrollBehaviorX: "none" } } }} />;
 const PAGE_GAP = 1.5;
 const THICKNESS_PRESETS = [2, 3, 4, 5, 6, 8, 10];
 
@@ -576,9 +588,34 @@ function BendingWorkspace({ initialState }) {
         [bends, shelves, geometryProfile, bendIndex, bendSide, thickness, machine]
     );
 
-    // Узкий экран: открытая вкладка и краткий итог нагрева (виден на обеих)
-    const [tab, setTab] = useState("input");
+    // Узкий экран: открытая вкладка (switched — её уже меняли) и краткий итог нагрева (виден на обеих)
+    const pageRef = useRef(null);
+    const tabsRef = useRef(null);
+    const [{ tab, switched }, setTabState] = useState({ tab: "input", switched: false });
     const [summary, setSummary] = useState(null);
+    const tabScroll = useRef({});
+    const openTab = (next) => {
+        if (next === tab) return;
+        tabScroll.current[tab] = window.scrollY;
+        setTabState({ tab: next, switched: true });
+    };
+    // Свайп: палец влево — результаты, вправо — ввод. На широком экране видно и то и другое, вкладок нет
+    useSwipe(pageRef, (direction) => {
+        if (window.matchMedia(NARROW_QUERY).matches) openTab(direction === "left" ? "result" : "input");
+    });
+    // У каждой вкладки своя прокрутка: поменял ввод, вернулся — перед глазами тот же график. В первый раз
+    // результаты открываются с начала, если чертёж над ними уже пролистан
+    useLayoutEffect(() => {
+        if (!switched) return;
+        const saved = tabScroll.current[tab];
+        if (saved !== undefined) {
+            window.scrollTo(0, saved);
+            return;
+        }
+        const results = pageRef.current.querySelector(".bend-preview-bottom");
+        const covered = tabsRef.current.getBoundingClientRect().bottom - results.getBoundingClientRect().top;
+        if (covered > 0) window.scrollBy(0, -covered);
+    }, [tab, switched]);
 
     const blankLength = useMemo(() => calculateBlankLength(geometryProfile), [geometryProfile]);
 
@@ -630,6 +667,7 @@ function BendingWorkspace({ initialState }) {
 
     return (
         <Box
+            ref={pageRef}
             className="biege-main-page"
             sx={{
                 display: "grid",
@@ -646,15 +684,22 @@ function BendingWorkspace({ initialState }) {
                     ...(tab === "input"
                         ? { "& .bend-preview-bottom": { display: "none" }, "& .bend-preview": { pb: 0 } }
                         : { "& .bending-editor-paper": { display: "none" } })
-                }
+                },
+                ...(switched && {
+                    [SLIDE]: tab === "input"
+                        ? { "& .bending-editor-paper": { animation: `${SLIDE_INPUT} 200ms ease-out` } }
+                        : { "& .bend-preview-bottom": { animation: `${SLIDE_RESULT} 200ms ease-out` } }
+                })
             }}
         >
+            {NO_SWIPE_BACK}
             <Paper
+                ref={tabsRef}
                 variant="outlined"
                 className="no-print"
                 sx={{ display: "none", [NARROW]: { gridArea: "tabs", display: "flex", alignItems: "center", gap: 1, pr: 1.5, position: "sticky", top: 0, zIndex: 5 } }}
             >
-                <Tabs value={tab} onChange={(_, value) => setTab(value)} sx={{ minHeight: 44, "& .MuiTab-root": { textTransform: "none", fontWeight: 600, minHeight: 44, minWidth: 80 } }}>
+                <Tabs value={tab} onChange={(_, value) => openTab(value)} sx={{ minHeight: 44, "& .MuiTab-root": { textTransform: "none", fontWeight: 600, minHeight: 44, minWidth: 80 } }}>
                     <Tab value="input" label="Input" />
                     <Tab value="result" label="Result" />
                 </Tabs>
