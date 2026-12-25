@@ -434,7 +434,8 @@ function searchGridX({ thicknessMm, material, machine, simulation }, targetK, st
             material,
             machine,
             simulation: { ...simulation, oneDimensional: true, accuracyMode: { gridErrorXK: targetK, gridErrorYK: targetK, timeToleranceK: Number.MAX_VALUE } },
-            gridCoordinatesX: coords
+            gridCoordinatesX: coords,
+            subtractError: false
         });
         if (!run?.temperatureProfile) return null;
         cpuUnits += run.technicalMetrics.cpuWorkloadUnits;
@@ -516,7 +517,8 @@ function autoCoordinatesX(params, targetK) {
             // от шага почти не зависит), пауза — с заданным
             simulation: { ...simulation, oneDimensional: true, accuracyMode: { gridErrorXK: targetK, gridErrorYK: targetK, timeToleranceK, heatingTimeToleranceK: Number.MAX_VALUE } },
             gridCoordinatesX: heat.coords,
-            gridCoordinatesXPause: pauseCoords
+            gridCoordinatesXPause: pauseCoords,
+            subtractError: false
         });
         if (!r?.temperatureProfile) return null;
         cpuUnits += r.technicalMetrics.cpuWorkloadUnits;
@@ -580,7 +582,8 @@ function autoZoneIntervalsY({ thicknessMm, material, machine, simulation }, targ
             simulation: { ...simulation, oneDimensional: false, accuracyMode: { gridErrorXK: targetK, gridErrorYK: targetK, timeToleranceK: searchTimeToleranceK } },
             gridCoordinatesX: gridX ? gridX.heating : uniformCoordinatesX(thicknessMm, intervalsX),
             gridCoordinatesXPause: gridX ? gridX.pause : null,
-            gridZoneIntervalsY: intervals
+            gridZoneIntervalsY: intervals,
+            subtractError: false
         });
         if (!run?.temperatureProfile) return null;
         cpuUnits += run.technicalMetrics.cpuWorkloadUnits;
@@ -731,7 +734,7 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTa
     const halfX = xs.coords.filter((_, i) => i % 2 === 0 || i === xs.coords.length - 1);
     const coarseX = hasPause && halfX.length >= MIN_GRID_NODES_X ? halfX : xs.coords;
     const Nc = coarseX.length - 1;
-    const ax = simulate2DHeating({ ...params, simulation: probe, gridCoordinatesX: coarseX, ...(hasPause ? { gridCoordinatesXPause: xs.coords } : {}), ...(is1D ? {} : { gridZoneIntervalsY: nLow }) });
+    const ax = simulate2DHeating({ ...params, simulation: probe, subtractError: false, gridCoordinatesX: coarseX, ...(hasPause ? { gridCoordinatesXPause: xs.coords } : {}), ...(is1D ? {} : { gridZoneIntervalsY: nLow }) });
     if (!ax?.temperatureProfile) return null;
     cpuUnits += ax.technicalMetrics.cpuWorkloadUnits;
     // шагов по фазам: у нагрева своя сетка по толщине (реже — в конце нагрева тонких слоёв нет)
@@ -2029,7 +2032,6 @@ function simulateFormingCenter(args) {
         gridCoordinatesX: heatingX,
         gridCoordinatesXPause: (simulation.cooling?.timeSeconds || 0) > 0 ? pauseX : null,
         gridZoneIntervalsY: MIN_RESULT_ZONE_INTERVALS_Y,
-        subtractError: true,
         meanTargetC: centerC
     }));
     // первое приближение — время, за которое до цели доходит холодная точка
@@ -2107,10 +2109,11 @@ export function simulate2DHeating(args) {
     // planHolder — { plan }: план сеток, общий для серии расчётов с близким временем нагрева
     // deferRefinement — при выходе за допуск уплотнённый план только сохранить (в planHolder) и вернуть расчёт
     // с planRefined: серия всё равно повторяет расчёт; plan, refinements — повтор с уплотнённым планом
-    // subtractError — вычитать найденную ошибку и при заданных сетках (грубый поиск времени нагрева)
+    // subtractError — вычитать найденную ошибку из результата; false — пробные расчёты подбора сеток: им нужны
+    // поля и ошибка сетки как есть
     // meanTargetC — сдвинуть конец нагрева так, чтобы средняя по толщине при гибке стала равна этой температуре
     // (simulateFormingCenter); в ответе — meanTarget
-    const { thicknessMm, material, machine, simulation, storeHistory = false, onProgress, gridCoordinatesX = null, gridCoordinatesXPause = null, gridZoneIntervalsY = null, usePlanCache = true, planHolder = null, plan: givenPlan = null, deferRefinement = false, refinements = 0, subtractError = false, meanTargetC = null } = args;
+    const { thicknessMm, material, machine, simulation, storeHistory = false, onProgress, gridCoordinatesX = null, gridCoordinatesXPause = null, gridZoneIntervalsY = null, usePlanCache = true, planHolder = null, plan: givenPlan = null, deferRefinement = false, refinements = 0, subtractError = true, meanTargetC = null } = args;
     const calculationStart = performance.now();
 
     // --- 7.1. Валидация входных данных ---
@@ -2152,8 +2155,7 @@ export function simulate2DHeating(args) {
     const cfgGiven = resolveSimulationConfig(simulation);
     // Общая цель: части (сетки и шаг по времени) делит модель; расчёты подбора задают части сами
     const planned = cfgGiven.errorTargetK != null && !gridCoordinatesX && !gridZoneIntervalsY;
-    // Найденная ошибка вычитается из результата; подбору сеток нужны поля и ошибки как есть
-    const corrected = planned || subtractError;
+    const corrected = subtractError;
     lastSimulationErrorMessage = null;
     // Допуск по времени нагрева → допуск температуры на оси: ΔT = Δt·Ṫ (Ṫ — скорость нагрева контролируемой
     // точки в момент цели, по быстрому 1D-расчёту: на оси 2D-расчёт ведёт себя как 1D)
@@ -2165,7 +2167,7 @@ export function simulate2DHeating(args) {
     const timeScale = cachedPlan ? cachedPlan.timeScale : planned && cfgGiven.heatingTimeToleranceS > 0 ? (() => {
         let tolK = Number.MAX_VALUE, out = null;
         for (let pass = 0; pass < 2; pass++) {
-            const r = simulate2DHeating({ thicknessMm, material, machine, simulation: { ...simulation, oneDimensional: true, accuracyMode: { gridErrorXK: cfgGiven.errorTargetK, gridErrorYK: cfgGiven.errorTargetK, timeToleranceK: tolK } }, gridCoordinatesX: uniformCoordinatesX(thicknessMm, MIN_GRID_NODES_X) });
+            const r = simulate2DHeating({ thicknessMm, material, machine, simulation: { ...simulation, oneDimensional: true, accuracyMode: { gridErrorXK: cfgGiven.errorTargetK, gridErrorYK: cfgGiven.errorTargetK, timeToleranceK: tolK } }, gridCoordinatesX: uniformCoordinatesX(thicknessMm, MIN_GRID_NODES_X), subtractError: false });
             const rate = r?.technicalMetrics?.accuracy?.heatingRateKps;
             if (!(rate > 0) || !r.reachedTarget) break;
             const timeS = Math.max(cfgGiven.heatingTimeToleranceS, cfgGiven.heatingTimeToleranceFraction * r.heatingTimeSeconds);
@@ -2213,7 +2215,9 @@ export function simulate2DHeating(args) {
     const zoneIntervalsGiven = gridZoneIntervalsY || (budget ? budget.zoneIntervalsY : null);
     const autoY = cfg.is1D || zoneIntervalsGiven ? null : autoZoneIntervalsY({ thicknessMm, material, machine, simulation: simulationParts }, cfg.gridErrorYK, reportSearch, mainCpuAt);
     if (!cfg.is1D && !zoneIntervalsGiven && !autoY) return makeError("Grid Y selection failed.");
-    const planY = cfg.is1D ? null : buildGridPlanY(mach, zoneIntervalsGiven || autoY.intervals);
+    // не реже сетки, при которой оценка ошибки по ширине верна: она вычитается из результата
+    const zoneIntervals = zoneIntervalsGiven || (autoY && Math.max(autoY.intervals, corrected && autoX ? resolvingZoneIntervals(material, mach, simulation.temperatures.initialC, autoX.heatingTimeSeconds) : 0));
+    const planY = cfg.is1D ? null : buildGridPlanY(mach, zoneIntervals);
     const activeY = cfg.is1D ? [0] : planY.inner.slice();
     let Ny = activeY.length;
 
