@@ -1,5 +1,6 @@
 // Масштабная сетка под чертежом: единица чертежа — миллиметр, поэтому шаг сетки — настоящие миллиметры.
-// Начало — левый нижний угол детали. Одна клетка в свободном углу закрашена, рядом — её размер. Не печатается
+// Начало — левый нижний угол детали. Размер клетки — скобкой по нижней стороне одной из клеток в свободном
+// углу. Не печатается
 import React, { memo, useMemo } from "react";
 import { MONO_FONT } from "../ui/uiKit";
 import { clipLength } from "./dimensionPlacement";
@@ -8,6 +9,7 @@ const MIN_STEP_PX = 14;      // мелкие линии не чаще
 const MAJOR_EVERY = 5;       // каждая пятая — жирнее
 const MANTISSAS = [1, 2, 5, 10];
 const EDGE_PX = 8;           // подписанная клетка — не ближе к краю чертежа
+const BRACKET_PX = 5;        // высота скобки
 const LABEL_PX = 12;         // кегль подписи; ширина знака моноширинного шрифта — 0.6 кегля
 const LABEL_GAP_PX = 6;
 // Углы по порядку предпочтения: [справа, сверху]
@@ -26,29 +28,30 @@ function drawingSegments(layers) {
     return layers.flatMap((l) => [...chain(l.a), ...chain(l.b), ...(l.dims || []).flatMap((d) => d.lines)]);
 }
 
-// Клетка с подписью — у того угла, где меньше всего линий чертежа под ней
-function labelledCell({ view, origin, step, pxPerMm, layers }) {
+// Скобка с подписью — у того угла, где меньше всего линий чертежа под ними
+function cellLabel({ view, origin, step, pxPerMm, layers }) {
     const px = (v) => v / pxPerMm;
-    const text = `${step} mm`;
+    const text = `grid ${step} mm`;
     const textWidth = px(text.length * LABEL_PX * 0.6);
     const segments = drawingSegments(layers);
     const candidates = CORNERS.map(([right, top]) => {
-        // крайняя целая клетка: левый верхний угол
+        // крайняя целая клетка: левая и нижняя стороны
         const x = right
             ? origin.x + (Math.floor((view.right - px(EDGE_PX) - origin.x) / step) - 1) * step
             : origin.x + Math.ceil((view.left + px(EDGE_PX) - origin.x) / step) * step;
         const y = top
-            ? origin.y + Math.ceil((view.top + px(EDGE_PX) - origin.y) / step) * step
-            : origin.y + (Math.floor((view.bottom - px(EDGE_PX) - origin.y) / step) - 1) * step;
+            ? origin.y + (Math.ceil((view.top + px(EDGE_PX) - origin.y) / step) + 1) * step
+            : origin.y + Math.floor((view.bottom - px(EDGE_PX) - origin.y) / step) * step;
         const width = step + px(LABEL_GAP_PX) + textWidth;
-        const center = { x: right ? x + step - width / 2 : x + width / 2, y: y + step / 2 };
+        const center = { x: right ? x + step - width / 2 : x + width / 2, y: y - px(BRACKET_PX) / 2 };
         const covered = segments.reduce((sum, [p, q]) => (
-            sum + clipLength(p.x - center.x, p.y - center.y, q.x - center.x, q.y - center.y, width / 2, step / 2)
+            sum + clipLength(p.x - center.x, p.y - center.y, q.x - center.x, q.y - center.y, width / 2, px(LABEL_PX) / 2)
         ), 0);
         return {
-            x, y, text, covered,
+            text, covered,
+            bracket: `M${x} ${y - px(BRACKET_PX)}V${y}H${x + step}V${y - px(BRACKET_PX)}`,
             textX: right ? x - px(LABEL_GAP_PX) : x + step + px(LABEL_GAP_PX),
-            textY: y + step / 2,
+            textY: center.y,
             anchor: right ? "end" : "start",
             fontSize: px(LABEL_PX)
         };
@@ -74,23 +77,27 @@ export function drawingGrid(svgData, containerSize) {
     };
     lines(view.left, view.right, origin.x, (v) => `M${v} ${view.top}V${view.bottom}`);
     lines(view.top, view.bottom, origin.y, (v) => `M${view.left} ${v}H${view.right}`);
-    return { ...paths, step, cell: labelledCell({ view, origin, step, pxPerMm, layers }) };
+    return { ...paths, label: cellLabel({ view, origin, step, pxPerMm, layers }) };
 }
 
 export const useDrawingGrid = (svgData, containerSize) => useMemo(() => drawingGrid(svgData, containerSize), [svgData, containerSize]);
 
 const MINOR_OPACITY = 0.035;
 const MAJOR_OPACITY = 0.08;
-const CELL_OPACITY = 0.1;
-export const DrawingGrid = memo(({ grid, color, labelColor }) => grid && (
+// haloColor — фон: подпись читается поверх линий сетки
+export const DrawingGrid = memo(({ grid, color, labelColor, haloColor }) => grid && (
     <g className="no-print" pointerEvents="none">
         <g fill="none" stroke={color} strokeWidth={1}>
             <path d={grid.minor} strokeOpacity={MINOR_OPACITY} vectorEffect="non-scaling-stroke" />
             <path d={grid.major} strokeOpacity={MAJOR_OPACITY} vectorEffect="non-scaling-stroke" />
         </g>
-        <rect x={grid.cell.x} y={grid.cell.y} width={grid.step} height={grid.step} fill={color} fillOpacity={CELL_OPACITY} />
-        <text x={grid.cell.textX} y={grid.cell.textY} textAnchor={grid.cell.anchor} dominantBaseline="central" fontSize={grid.cell.fontSize} fontFamily={MONO_FONT} fill={labelColor}>
-            {grid.cell.text}
+        <path d={grid.label.bracket} fill="none" stroke={labelColor} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+        <text
+            x={grid.label.textX} y={grid.label.textY} textAnchor={grid.label.anchor} dominantBaseline="central"
+            fontSize={grid.label.fontSize} fontFamily={MONO_FONT} fill={labelColor}
+            stroke={haloColor} strokeWidth={3} strokeLinejoin="round" paintOrder="stroke" vectorEffect="non-scaling-stroke"
+        >
+            {grid.label.text}
         </text>
     </g>
 ));
