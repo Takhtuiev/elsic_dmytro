@@ -1914,6 +1914,9 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
     // let: готовые расчёты других целей (options.replay) бюджет этого запуска не расходуют
     let totalIterations = currentExecutionCount + Math.floor(budget.iterations);
     const initPointsCount = Math.min(totalIterations, Math.floor(budget.initPoints));
+    // Повторы готовых расчётов (repeated): номер шага не растёт, но место в бюджете они занимают — иначе поиск в
+    // узких пределах, где сетка везде одна и та же, не кончился бы
+    let repeatsCount = 0;
 
     for (const key of paramKeys) {
         const range = config[key];
@@ -3240,7 +3243,10 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             evaluationSummary: stepEvaluationSummary
         };
 
-        emitStructuredLog(stepMode, res.status?.message || "Simulation completed", finalSnapshot);
+        // Те же сетки, шаг и нагрузка, что у прошлого расчёта: для модели это наблюдение — в этом промежутке
+        // ничего не меняется, — но не шаг: расчёт не делался, и в журнал он не идёт
+        const isRepeat = res.repeated === true;
+        if (!isRepeat) emitStructuredLog(stepMode, res.status?.message || "Simulation completed", finalSnapshot);
         const outcomeStatus = isValidObservation ? "SUCCESS" : (isAborted ? "ABORT" : "ERROR");
         updateTrustRegions(
             normX,
@@ -3249,6 +3255,10 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
             outcomeStatus,
             decision?.sourceDiagnostics?.regionId ?? -1
         );
+        if (isRepeat) {
+            currentExecutionCount--;
+            repeatsCount++;
+        }
         return isValidObservation
             ? { load, violation: totalViolation, feasible: allConstraintsFeasible }
             : null;
@@ -3276,7 +3286,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
         const abortCeiling = task.earlyAbort?.ceiling ?? Infinity;
         const canUseAbortGuard = Boolean(task.earlyAbort) && Number.isFinite(abortCeiling);
 
-        while (currentExecutionCount < initPointsCount) {
+        while (currentExecutionCount + repeatsCount < initPointsCount) {
             await new Promise(resolve => setTimeout(resolve, 0));
             if (typeof options.shouldStop === "function" && options.shouldStop()) {
                 break;
@@ -3434,7 +3444,7 @@ export async function optimizeForMaxSpeed(baseParams, simulateFn, options = {}) 
 
     seedRegionsIfEmpty();
 
-    while (currentExecutionCount < totalIterations) {
+    while (currentExecutionCount + repeatsCount < totalIterations) {
         await new Promise(resolve => setTimeout(resolve, 0));
         if (typeof options.shouldStop === "function" && options.shouldStop()) {
             break;

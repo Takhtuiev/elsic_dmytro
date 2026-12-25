@@ -10,7 +10,7 @@ const getTimestamp = () => new Date().toLocaleTimeString("uk-UA", { hour12: fals
 
 // Состояние предыдущего запуска: «Продолжить» обязано работать с теми же
 // исходными данными и той же задачей, на которых обучена модель
-let lastRun = null; // { resumeState, baseParams, taskId, paramOverrides }
+let lastRun = null; // { resumeState, baseParams, taskId, paramOverrides, runCache }
 let stopRequested = false;
 let isRunning = false;
 
@@ -205,7 +205,9 @@ async function run(command, data) {
     const task = resolveOptimizerTask(taskId, baseParams, paramOverrides, data.options?.settingsOverrides || null);
     const workerStartTime = performance.now();
 
-    const simulate = (params) => simulate2DHeating(params);
+    // готовые расчёты поиска: близкие допуски дают ту же сетку и тот же расчёт
+    const runCache = isContinue ? lastRun.runCache : new Map();
+    const simulate = (params) => simulate2DHeating({ ...params, runCache });
 
     // Модель сообщает прогресс каждые 2 % (это нужно оптимизатору для ранних обрывов),
     // а интерфейсу хватает ~20 обновлений в секунду
@@ -240,7 +242,7 @@ async function run(command, data) {
             onStructuredLog: postLog
         });
 
-    lastRun = { resumeState: result.resumeState, baseParams, taskId, paramOverrides };
+    lastRun = { resumeState: result.resumeState, baseParams, taskId, paramOverrides, runCache };
     const { resumeState: _omit, ...cleanResult } = result;
     const metrics = cleanResult.metrics || {};
     const bestTm = metrics.technicalMetrics || {};
