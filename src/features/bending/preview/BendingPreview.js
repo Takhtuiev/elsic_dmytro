@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Box, Button, ButtonBase, Checkbox, IconButton, LinearProgress, ListItemText, Menu, MenuItem, Typography, useTheme } from "@mui/material";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
@@ -695,7 +695,9 @@ SolutionSection.displayName = "SolutionSection";
 const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBend, simulation, rotationPreview, onSummaryChange }) => {
     const theme = useTheme();
     const containerRef = useRef(null);
-    const [containerSize, setContainerSize] = useState({ width: 800, height: 420 });
+    // null — блок чертежа ещё не измерен. Под другой размер чертёж не строится: масштаб и подписи зависят от
+    // размера, и он мелькнул бы сначала одним, потом другим
+    const [containerSize, setContainerSize] = useState(null);
 
     const hasWidthField = simulation?.oneDimensional !== true;
     // Какие графики показывать — личная настройка пользователя (хранятся скрытые)
@@ -712,23 +714,22 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
     const profileWidth = Number(profile?.width);
     const profileThickness = Number(profile?.thickness);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         const node = containerRef.current;
         if (!node) return undefined;
+        const resize = ({ width, height }) => {
+            if (!width || !height) return;
+            setContainerSize((prev) => (
+                prev && Math.abs(prev.width - width) < 1 && Math.abs(prev.height - height) < 1 ? prev : { width, height }
+            ));
+        };
+        resize(node.getBoundingClientRect()); // сразу, до первого показа на экране
         let frame = 0;
         const observer = new ResizeObserver((entries) => {
             const rect = entries?.[0]?.contentRect;
             if (!rect) return;
             cancelAnimationFrame(frame);
-            frame = requestAnimationFrame(() => {
-                if (rect.width && rect.height) {
-                    setContainerSize((prev) => (
-                        Math.abs(prev.width - rect.width) < 1 && Math.abs(prev.height - rect.height) < 1
-                            ? prev
-                            : { width: rect.width, height: rect.height }
-                    ));
-                }
-            });
+            frame = requestAnimationFrame(() => resize(rect));
         });
         observer.observe(node);
         return () => {
@@ -795,7 +796,7 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
     }), [themeColors]);
 
     const svgData = useMemo(() => {
-        if (!profile || validationError) return null;
+        if (!profile || validationError || !containerSize) return null;
         return prepareSvgLayers(profile, view, containerSize, geometry);
     }, [profile, validationError, view, containerSize, geometry]);
 
