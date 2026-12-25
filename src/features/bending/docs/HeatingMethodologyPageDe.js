@@ -470,26 +470,29 @@ const sections = [
                     über dem angezeigten: Im ungünstigsten Fall erreichte er das 0,97-Fache davon.
                 </P>
                 <P>
-                    Der Genauigkeitsmodus ist eine einzige Zahl: der größte Temperaturfehler auf der Achse und an der
-                    Biegezonengrenze. Sie gilt für alle Heizziele gleich: <b>Fast</b> — 0,5 K, <b>Optimal</b> — 0,15 K,{" "}
-                    <b>Accurate</b> — 0,075 K. Sonst unterscheiden sich die Modi nicht.
+                    Der Genauigkeitsmodus besteht aus zwei Zahlen, die für alle Heizziele gleich sind: dem größten
+                    Temperaturfehler auf der Achse und an der Biegezonengrenze und dem größten Fehler der Heizzeit.{" "}
+                    <b>Fast</b> — 0,5 K und 1 s, <b>Optimal</b> — 0,15 K und 0,5 s, <b>Accurate</b> — 0,075 K und 0,25 s.
+                    Sonst unterscheiden sich die Modi nicht. Die Zeit wird an der Maschine in Schritten von 1 s
+                    eingestellt — genauer als ein halber Schritt muss meist nicht gerechnet werden. Ist die Zeit
+                    vorgegeben (Ziel <b>Time</b>), wird nur die Temperatur begrenzt.
                 </P>
                 <Formula
-                    title="Derselbe Fehler in Sekunden und Millimetern"
+                    title="Fehler der Heizzeit und der Zonengrenze"
                     tex={String.raw`\Delta t = \frac{|e|}{\dot T},\qquad \Delta b = \frac{|e|}{\left|\partial T/\partial y\right|}`}
                     source={<>Umrechnung — {OWN}.</>}
                 >
-                    Ein Temperaturfehler <M>e</M> verschiebt die Heizzeit um <M>{String.raw`\Delta t`}</M>, wobei{" "}
-                    <M>{String.raw`\dot T`}</M> die Anstiegsgeschwindigkeit der Zieltemperatur am Ende der Heizung ist,
-                    und die Biegezonengrenze um <M>{String.raw`\Delta b`}</M> entsprechend der Temperatursteigung über
-                    die Breite. Diese Werte werden zur Orientierung angezeigt und vom Modus nicht begrenzt. Eine dicke
-                    Platte erwärmt sich am Ende langsam, deshalb ergibt derselbe Temperaturfehler bei ihr einen
-                    größeren Zeitfehler.
+                    Ein Fehler <M>e</M> der Zieltemperatur verschiebt die Heizzeit um <M>{String.raw`\Delta t`}</M>,
+                    wobei <M>{String.raw`\dot T`}</M> ihre Anstiegsgeschwindigkeit am Ende der Heizung ist. Eine dicke
+                    Platte erwärmt sich am Ende langsam, für sie ist die Zeittoleranz strenger; eine dünne erwärmt sich
+                    schnell, für sie ist die Temperaturtoleranz strenger. Die Rechnung hält beide ein. Die
+                    Biegezonengrenze verschiebt sich um <M>{String.raw`\Delta b`}</M> entsprechend der
+                    Temperatursteigung über die Breite; dieser Wert wird zur Orientierung angezeigt.
                 </Formula>
                 <P>
                     Verschiebt 1 K die Heizzeit um mehr als 10 s (Platte nahe am Gleichgewicht mit den Heizkörpern),
-                    warnen die Ergebnisse: Die Heizzeit hängt hier stark von kleinen Abweichungen der Heizkörper-,
-                    Regler- und Hallentemperatur ab.
+                    wird die Zeittoleranz nicht weiter verschärft, und die Ergebnisse warnen: Die Heizzeit hängt hier
+                    stark von kleinen Abweichungen der Heizkörper-, Regler- und Hallentemperatur ab.
                 </P>
                 <P>
                     Das Modell teilt den zulässigen Fehler selbst so auf die drei Anteile auf, dass die Rechnung am
@@ -598,7 +601,7 @@ export default function HeatingMethodologyPageDe() {
                     ["Aufgabe", "Bestimmen, wie lange die Platte in der Maschine erwärmt werden muss, damit die Biegezone über die ganze Dicke Umformtemperatur erreicht, ohne die Oberfläche zu überhitzen."],
                     ["Verfahren", "Physikalisches Wärmeübertragungsmodell: numerische Lösung der Wärmeleitungsgleichung im Plattenquerschnitt mit Strahlung und Konvektion der Heizkästen. Wissenschaftliche Grundlage sind Arbeiten der KU Leuven (Katholieke Universiteit Leuven, Belgien), Buffel et al."],
                     ["Ergebnis", "Heizzeit, Temperatur über Dicke und Breite der Platte im Moment des Biegens, Breite der Biegezone."],
-                    ["Genauigkeit", "Der numerische Fehler wird in jeder Rechnung abgeschätzt. Gitter und Zeitschritt werden auf die Temperaturtoleranz des Modus (0,075–0,5 K) ausgelegt; ob sie eingehalten ist, zeigt das Ergebnis an."],
+                    ["Genauigkeit", "Der numerische Fehler wird in jeder Rechnung abgeschätzt. Gitter und Zeitschritt werden auf die Toleranzen des Modus ausgelegt: für die Temperatur (0,075–0,5 K) und für die Heizzeit (0,25–1 s); ob sie eingehalten sind, zeigt das Ergebnis an."],
                     ["Stand", "Das Modell ist im Programm umgesetzt. Nächster Schritt: Abgleich der Maschinenparameter an Messungen mit einer Testplatte mit Thermoelementen."]
                 ]
             }}

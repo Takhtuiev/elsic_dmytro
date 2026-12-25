@@ -238,37 +238,37 @@ const Chip = ({ tone, children }) => (
     </Box>
 );
 
-// Точность: оценка против цели и из чего она складывается в самой нагруженной точке (сумма частей
-// там равна оценке) — одной серой строкой в скобках
+// Ошибка против допуска: значение и плашка «сколько процентов допуска»
+const ErrorValue = ({ value, unit, digits, tolerance }) => {
+    const within = isNum(tolerance) ? value <= tolerance : null;
+    return (
+        <Box sx={{ display: "flex", alignItems: "baseline", gap: 0.75, flexWrap: "wrap" }}>
+            <Typography sx={{ ...NUMERIC_SX, fontSize: "1.25rem", fontWeight: 700, lineHeight: 1.15 }}>
+                ±{value.toFixed(digits)}
+                <Box component="span" sx={{ fontSize: "0.78rem", fontWeight: 400, color: "text.secondary", ml: 0.5 }}>{unit}</Box>
+            </Typography>
+            {within != null && (
+                <Chip tone={within ? "success" : "warning"}>
+                    {within ? "✓" : "▲"} {Math.round((100 * value) / tolerance)}% of {+tolerance.toFixed(3)} {unit.split(" ")[0]}
+                </Chip>
+            )}
+        </Box>
+    );
+};
+
+// Точность: ошибка температуры и из чего она складывается в самой нагруженной точке (сумма частей там равна
+// оценке) — серой строкой в скобках; ошибка времени нагрева, если оно не задано; граница зоны — для справки
 const AccuracyPanel = ({ accuracy }) => {
     const bound = accuracy?.errorBoundC;
     if (!isNum(bound)) return null;
-    const target = isNum(accuracy.errorTargetK) ? accuracy.errorTargetK : null;
     const b = accuracy.errorBoundBreakdown;
-    const parts = ERROR_PARTS.map((p) => ({ ...p, value: b && isNum(b[p.key]) ? Math.abs(b[p.key]) : null }));
-    const within = target == null ? null : bound <= target;
-    const shown = parts.filter((p) => p.value != null);
-    // та же ошибка в единицах результата — для справки
-    const inResults = [
-        isNum(accuracy.heatingTimeErrorS) && `heating time ±${accuracy.heatingTimeErrorS.toFixed(2)} s`,
-        isNum(accuracy.bendZoneBoundaryPosMm) && isNum(accuracy.bendingZoneBoundaryErrorMm) && `bending zone boundary ±${accuracy.bendingZoneBoundaryErrorMm.toFixed(3)} mm`
-    ].filter(Boolean);
+    const shown = ERROR_PARTS.map((p) => ({ ...p, value: b && isNum(b[p.key]) ? Math.abs(b[p.key]) : null })).filter((p) => p.value != null);
     const perK = accuracy.heatingTimePerKelvinS;
 
     return (
         <Box sx={{ minWidth: 0 }}>
             <PanelTitle>Accuracy</PanelTitle>
-            <Box sx={{ display: "flex", alignItems: "baseline", gap: 0.75, flexWrap: "wrap" }}>
-                <Typography sx={{ ...NUMERIC_SX, fontSize: "1.25rem", fontWeight: 700, lineHeight: 1.15 }}>
-                    ±{bound.toFixed(3)}
-                    <Box component="span" sx={{ fontSize: "0.78rem", fontWeight: 400, color: "text.secondary", ml: 0.5 }}>K</Box>
-                </Typography>
-                {target != null && (
-                    <Chip tone={within ? "success" : "warning"}>
-                        {within ? "✓" : "▲"} {Math.round((100 * bound) / target)}% of {target} K
-                    </Chip>
-                )}
-            </Box>
+            <ErrorValue value={bound} unit="K" digits={3} tolerance={accuracy.errorTargetK} />
             {shown.length > 0 && (
                 <Typography sx={{ ...NUMERIC_SX, fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.35, mt: 0.25 }}>
                     ({shown.map((p, i) => (
@@ -279,9 +279,14 @@ const AccuracyPanel = ({ accuracy }) => {
                     ))})
                 </Typography>
             )}
-            {inResults.length > 0 && (
-                <Typography sx={{ ...NUMERIC_SX, fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.35 }}>
-                    = {inResults.join(", ")}
+            {isNum(accuracy.heatingTimeErrorS) && (
+                <Box sx={{ mt: 0.5 }}>
+                    <ErrorValue value={accuracy.heatingTimeErrorS} unit="s of heating time" digits={2} tolerance={accuracy.heatingTimeToleranceS} />
+                </Box>
+            )}
+            {isNum(accuracy.bendZoneBoundaryPosMm) && isNum(accuracy.bendingZoneBoundaryErrorMm) && (
+                <Typography sx={{ ...NUMERIC_SX, fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.35, mt: 0.25 }}>
+                    bending zone boundary ±{accuracy.bendingZoneBoundaryErrorMm.toFixed(3)} mm
                 </Typography>
             )}
             {isNum(perK) && perK > HEATING_TIME_SENSITIVITY_WARNING_S_PER_K && (
