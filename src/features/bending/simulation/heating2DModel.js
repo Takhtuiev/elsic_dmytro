@@ -3423,8 +3423,8 @@ export function simulate2DHeating(args) {
         const out = emptyOutputs();
         const Y = gridY.y;
         // точка, где оценка наибольшая, и части ошибки в ней (для показа: из чего складывается итог)
-        const noteWorst = (b, x, y, t, point, depthMm) => {
-            if (b >= out.bound) out.worst = { thicknessC: x, widthC: y, timeC: t, point, depthMm };
+        const noteWorst = (b, [thicknessC, widthC, timeC], point, depthMm) => {
+            if (b >= out.bound) out.worst = { thicknessC, widthC, timeC, point, depthMm };
         };
         const take = (k, depthMm) => {
             const x = partX(eX[k]), y = partY(eY[k]), t = partT(eT[k], eA[k]);
@@ -3435,7 +3435,7 @@ export function simulate2DHeating(args) {
             // максимумы частей обычно в разных местах). Гашение частей не засчитывается: его знак
             // зависит от сценария
             const b = x + y + t;
-            noteWorst(b, x, y, t, "axis", depthMm);
+            noteWorst(b, [x, y, t], "axis", depthMm);
             out.bound = Math.max(out.bound, b);
         };
         // распределения частей по выходным точкам — для деления общей цели (расчёты подбора)
@@ -3502,7 +3502,7 @@ export function simulate2DHeating(args) {
                 out.Y = Math.max(out.Y, py);
                 out.T = Math.max(out.T, pt);
                 const bound = px + py + pt;
-                noteWorst(bound, px, py, pt, "zone", null);
+                noteWorst(bound, [px, py, pt], "zone", null);
                 out.bound = Math.max(out.bound, bound);
                 out.XSurf = Math.max(out.XSurf, px);
                 out.YZone = Math.max(out.YZone, py);
