@@ -1,7 +1,7 @@
 /* eslint-disable no-restricted-globals */
 import { prepareGeometryData } from "./prepareGeometryData";
 import {simulate2DHeating} from "./heating2DModel";
-import { coldPointC, computePhaseRange } from "./phaseRange";
+import { computePhaseRange, targetValueC } from "./phaseRange";
 
 // Диапазон по фазе регулятора считается после основного расчёта, по шагу с паузами: новое сообщение
 // (новые параметры или отмена) его прерывает — worker не пересоздаётся, кэш сеток сохраняется.
@@ -65,8 +65,8 @@ self.onmessage = (event) => {
             warnings: result2D?.warnings,
             reachedTarget: result2D?.reachedTarget,
             heatingPeakTemperature: result2D?.heatingPeakTemperature,
-            // холодная точка по толщине в конце нагрева (профиль температуры в интерфейс не передаётся)
-            coldPointC: coldPointC(result2D),
+            // величина, которой задана цель нагрева (профиль температуры в интерфейс не передаётся)
+            targetValueC: targetValueC(result2D, profile.simulation.target?.type),
             technicalMetrics: result2D?.technicalMetrics // Прокидываем объединенную структуру
         };
 

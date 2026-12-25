@@ -205,12 +205,13 @@ const sections = [
                     eigene Periode gerechnet, die Abweichungen werden addiert, und die besten Phasen werden mit einer
                     genauen Rechnung über die Dicke mit den Schwankungen beider Heizkörper geprüft ({OWN}). Prüfung
                     durch vollständiges Durchrechnen der Phasen in 2D: Abweichung höchstens 0,07 K bei 4–13
-                    Rechnungen der Erwärmung. Die Pause wird dabei nicht gerechnet: Beide Größen hängen nicht von ihr ab. Ergebnis ist der Bereich der Höchsttemperatur der heißen
+                    Rechnungen der Erwärmung. Die Pause wird dabei nur gerechnet, wenn das Ziel die Temperatur beim Biegen ist: Die übrigen Größen hängen nicht von ihr ab. Ergebnis ist der Bereich der Höchsttemperatur der heißen
                     Oberfläche während
                     der gesamten Heizung (nicht nur an ihrem Ende: bei schwankenden Heizkörpern kann die Oberfläche
-                    die verbotene Zone durchlaufen und bis zum Ende wieder abkühlen) sowie der Bereich der Temperatur
-                    des kältesten Punkts über die Dicke am Ende der Heizung — ob die Platte bei jeder Phase das Ziel
-                    erreicht — von der günstigsten bis zur ungünstigsten Phase. Überschreitet die Oberfläche bei
+                    die verbotene Zone durchlaufen und bis zum Ende wieder abkühlen) sowie der Bereich der Größe,
+                    mit der das Heizziel vorgegeben ist: der mittleren Temperatur beim Biegen, des kältesten Punkts über
+                    die Dicke oder der heißen Oberfläche am Ende der Heizung (bei vorgegebener Zeit: des kältesten
+                    Punkts). Er zeigt, wie weit die Platte vom Ziel abweicht — von der günstigsten bis zur ungünstigsten Phase. Überschreitet die Oberfläche bei
                     ungünstiger Phase die Zersetzungstemperatur des Werkstoffs, erscheint eine Warnung. Alle Diagramme
                     lassen sich für die Phase jedes gefundenen Extremfalls neu berechnen.
                 </P>

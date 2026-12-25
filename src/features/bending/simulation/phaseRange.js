@@ -1,10 +1,10 @@
-import { simulate2DHeating } from "./heating2DModel";
+import { FORMING_CENTER_TARGET, bendingProfileC, simulate2DHeating } from "./heating2DModel";
 import { getPidPhaseRangeSeconds, machineHasPid } from "../optimizer/optimizer.config";
 
 // ============================================================================
 // ДИАПАЗОН РЕЗУЛЬТАТА ПО ФАЗЕ РЕГУЛЯТОРА
 // Момент, когда лист попадает в цикл регулятора, в производстве случаен. При заданном времени нагрева
-// от фазы зависят пиковая температура горячей поверхности и температура холодной точки по толщине.
+// от фазы зависят пиковая температура горячей поверхности и величина, которой задана цель нагрева.
 // 1. Фазы экстремумов ищутся по расчётам по толщине (1D) — в десятки раз дешевле 2D, а фазы
 //    экстремумов в середине листа почти те же (2D сдвигает их на 0–1 с). Зависимость от фазы гладкая и
 //    периодическая (лист сглаживает колебания ТЭНов): она восстанавливается тригонометрическим полиномом
@@ -44,10 +44,10 @@ const GOLDEN = (Math.sqrt(5) - 1) / 2;
 
 // Экстремумы при заданном времени нагрева (из основного расчёта при средней температуре ТЭНов — как
 // на станке, где задаётся время): пиковая температура горячей поверхности за нагрев (min, max)
-// и температура холодной точки по толщине в конце нагрева (min, max)
+// и величина, которой задана цель нагрева (targetValueC; min, max)
 const GOALS = [
     { key: "peakSurface", sign: 1 }, { key: "peakSurface", sign: -1 },
-    { key: "coldPoint", sign: 1 }, { key: "coldPoint", sign: -1 }
+    { key: "targetValue", sign: 1 }, { key: "targetValue", sign: -1 }
 ];
 
 // Тригонометрический полином через N равноотстоящих точек периода P (интерполяция)
@@ -76,7 +76,7 @@ function trigInterpolant(values, period) {
 
 // Холодная точка по толщине в середине листа (y = 0) в конце нагрева, °C: минимум по узлам, уточнённый
 // вершиной параболы через узел минимума и его соседей (как при определении цели расчёта)
-export function coldPointC(result) {
+function coldPointC(result) {
     const P = result?.temperatureProfile, H = P?.heating;
     if (!H?.T || !H.xCoordinatesMm || !(H.Nx > 0)) return null;
     const Ny = P.Ny, x = H.xCoordinatesMm, T = (i) => H.T[i * Ny];
@@ -92,6 +92,15 @@ export function coldPointC(result) {
     if (xv < x0 || xv > x2) return y1;
     const c = y1 - a * x1 * x1 - b * x1;
     return Math.min(y1, a * xv * xv + b * xv + c);
+}
+
+// Величина, которой задана цель нагрева, °C: средняя по толщине при гибке (после паузы), горячая из
+// поверхностей или холодная точка в конце нагрева. Если задано время, оно от фазы не зависит — холодная точка
+export function targetValueC(result, targetType) {
+    if (targetType === FORMING_CENTER_TARGET) return bendingProfileC(result)?.mean ?? null;
+    if (targetType !== "surfaceTemperature") return coldPointC(result);
+    const P = result?.temperatureProfile, H = P?.heating;
+    return H?.T && H.Nx > 0 ? Math.max(H.T[0], H.T[(H.Nx - 1) * P.Ny]) : null;
 }
 
 // Станок с ТЭНами на средней температуре регулятора (без колебаний): результат практически совпадает
@@ -133,16 +142,17 @@ export function phaseRangeTotal(machine) {
 // profile — { thickness, material, machine, simulation }; heatingTimeS — время нагрева (с) для всех фаз;
 // onProgress(done, total); shouldStop() — прервать.
 // Возвращает null, если у станка нет регулятора, или { period, heatingTimeS, runs, points,
-// peakSurface: {min, max}, coldPoint: {min, max} } — каждый экстремум с фазой, значением и поверхностью
+// peakSurface: {min, max}, targetValue: {min, max} } — каждый экстремум с фазой, значением и поверхностью
 export async function computePhaseRange(profile, { heatingTimeS, onProgress, shouldStop = () => false } = {}) {
     if (!machineHasPid({ machine: profile.machine })) return null;
     if (!(heatingTimeS > 0)) return null;
-    // Только нагрев: пик поверхности и холодная точка в конце нагрева от паузы не зависят, а она требует
-    // частой сетки у поверхностей и мелких шагов — без неё поиск в 2–3,5 раза быстрее
+    const targetType = profile.simulation?.target?.type;
+    // Пауза считается, только если цель — температура при гибке. Остальные величины от неё не зависят, а она
+    // требует частой сетки у поверхностей и мелких шагов — без неё поиск в 2–3,5 раза быстрее
     const simulation = {
         ...profile.simulation,
         target: { type: "time", value: heatingTimeS },
-        cooling: { ...profile.simulation?.cooling, timeSeconds: 0 }
+        cooling: { ...profile.simulation?.cooling, ...(targetType !== FORMING_CENTER_TARGET && { timeSeconds: 0 }) }
     };
     const period = getPidPhaseRangeSeconds({ machine: profile.machine });
     const plan = phasePlan(profile.machine, period);
@@ -180,7 +190,7 @@ export async function computePhaseRange(profile, { heatingTimeS, onProgress, sho
         report();
         await new Promise((r) => setTimeout(r, 0));
         return ok
-            ? { top: res.heatingPeakTemperature.topC, bottom: res.heatingPeakTemperature.bottomC, cold: coldPointC(res) }
+            ? { top: res.heatingPeakTemperature.topC, bottom: res.heatingPeakTemperature.bottomC, targetValue: targetValueC(res, targetType) }
             : null;
     };
     // exact — фаза без округления до разрешения (равномерные узлы восстановления)
@@ -209,7 +219,7 @@ export async function computePhaseRange(profile, { heatingTimeS, onProgress, sho
             peakTop: ok ? res.heatingPeakTemperature?.topC ?? NaN : NaN,
             peakBottom: ok ? res.heatingPeakTemperature?.bottomC ?? NaN : NaN,
             errorBoundC: res?.technicalMetrics?.accuracy?.errorBoundC,
-            coldPoint: ok ? coldPointC(res) ?? NaN : NaN
+            targetValue: ok ? targetValueC(res, targetType) ?? NaN : NaN
         };
         cache.set(phase, point);
         // уступить очередь сообщений (новые параметры — прервать обход)
@@ -231,7 +241,7 @@ export async function computePhaseRange(profile, { heatingTimeS, onProgress, sho
         return better(better(fc, fd), best);
     };
 
-    const usable = (p) => p && Number.isFinite(p.top) && Number.isFinite(p.cold);
+    const usable = (p) => p && Number.isFinite(p.top) && Number.isFinite(p.targetValue);
     const argExt = (f, sign) => {
         let bestX = 0, bestV = -Infinity;
         for (let x = 0; x < period; x += PHASE_RESOLUTION_S) {
@@ -257,7 +267,7 @@ export async function computePhaseRange(profile, { heatingTimeS, onProgress, sho
         };
         const refine = async (key, sign, f) => {
             let x = argExt(f, sign);
-            const value = (p) => (!usable(p) ? -Infinity : sign * (key === "coldPoint" ? p.cold : Number.isFinite(p.bottom) ? Math.max(p.top, p.bottom) : p.top));
+            const value = (p) => (!usable(p) ? -Infinity : sign * (key === "targetValue" ? p.targetValue : Number.isFinite(p.bottom) ? Math.max(p.top, p.bottom) : p.top));
             const v = value(await at(x));
             if (Math.abs(v - sign * f(x)) <= VALUE_TOLERANCE_K) return wrap(x);
             // лучший из узлов обхода и найденной фазы; вокруг него — сужение шага вдвое
@@ -274,7 +284,7 @@ export async function computePhaseRange(profile, { heatingTimeS, onProgress, sho
             }
             return wrap(x);
         };
-        return { top: through("top"), bottom: through("bottom"), cold: through("cold"), step, refine };
+        return { top: through("top"), bottom: through("bottom"), targetValue: through("targetValue"), step, refine };
     };
     // периоды разные: каждый ТЭН отдельно за свой период, отклонения от среднего складываются. Точные
     // 1D-расчёты (с обоими колебаниями) запоминаются и дальше используются вместо суммы
@@ -290,7 +300,7 @@ export async function computePhaseRange(profile, { heatingTimeS, onProgress, sho
             const own = plan.pids[k].periodSeconds, scan = [];
             for (let i = 0; i < POINTS_PER_PERIOD; i++) scan.push(await evaluate1D((i * own) / POINTS_PER_PERIOD, only(k)));
             if (!scan.every(usable)) return null;
-            parts.push(Object.fromEntries(["top", "bottom", "cold"].map((key) => [key, trigInterpolant(scan.map((p) => p[key] - mean[key]), own)])));
+            parts.push(Object.fromEntries(["top", "bottom", "targetValue"].map((key) => [key, trigInterpolant(scan.map((p) => p[key] - mean[key]), own)])));
         }
         const exact = new Map();
         const curve = (key) => (Number.isFinite(mean[key])
@@ -313,27 +323,27 @@ export async function computePhaseRange(profile, { heatingTimeS, onProgress, sho
                     exact.set(phase, p);
                 }
                 const p = exact.get(phase);
-                const v = sign * (key === "coldPoint" ? p.cold : Number.isFinite(p.bottom) ? Math.max(p.top, p.bottom) : p.top);
+                const v = sign * (key === "targetValue" ? p.targetValue : Number.isFinite(p.bottom) ? Math.max(p.top, p.bottom) : p.top);
                 if (v > bestV) { bestV = v; best = phase; }
             }
             return best;
         };
-        return { top: curve("top"), bottom: curve("bottom"), cold: curve("cold"), step: Math.min(...plan.separate.map((k) => plan.pids[k].periodSeconds)) / POINTS_PER_PERIOD, refine };
+        return { top: curve("top"), bottom: curve("bottom"), targetValue: curve("targetValue"), step: Math.min(...plan.separate.map((k) => plan.pids[k].periodSeconds)) / POINTS_PER_PERIOD, refine };
     };
 
     try {
         const found = {};
-        // 1. Зависимость от фазы — по расчётам по толщине (1D), верх, низ и холодная точка отдельно:
-        // { top, bottom, cold } — функции фазы (bottom — null, если низа нет), step — шаг её узлов
+        // 1. Зависимость от фазы — по расчётам по толщине (1D), верх, низ и величина цели отдельно:
+        // { top, bottom, targetValue } — функции фазы (bottom — null, если низа нет), step — шаг её узлов
         const curves = plan.separate ? await separateCurves() : await commonCurves();
         if (curves) {
-            const { top: fTop, bottom: fBottom, cold: fCold, step: h } = curves;
+            const { top: fTop, bottom: fBottom, targetValue: fTarget, step: h } = curves;
             const peak = (x) => (fBottom ? Math.max(fTop(x), fBottom(x)) : fTop(x));
-            const curve = { peakSurface: peak, coldPoint: fCold };
+            const curve = { peakSurface: peak, targetValue: fTarget };
             const refined = {};
             for (const { key, sign } of GOALS) refined[`${key}:${sign}`] = await curves.refine(key, sign, curve[key]);
             // 2. В 2D: по одному расчёту в найденных фазах. Каждый даёт все величины сразу (пик верха,
-            // пик низа, холодная точка) — по этим точкам проверяется, повторяет ли 2D форму 1D-кривой
+            // пик низа, величина цели) — по этим точкам проверяется, повторяет ли 2D форму 1D-кривой
             // (2D ≈ a + b·1D, отклонение не больше погрешности расчёта). Повторяет — фаза из 1D верна, и
             // расчёт в ней и есть экстремум; нет — проверяются соседние фазы ±GUARD_S и шаги в сторону
             // лучшей. Минимум горячей поверхности на изломе (горячей становится другая сторона): пик
@@ -342,13 +352,13 @@ export async function computePhaseRange(profile, { heatingTimeS, onProgress, sho
                 const x = refined[`${key}:${sign}`];
                 const kink = key === "peakSurface" && sign < 0 && fBottom
                     && Math.sign(fTop(x - PHASE_RESOLUTION_S) - fBottom(x - PHASE_RESOLUTION_S)) !== Math.sign(fTop(x + PHASE_RESOLUTION_S) - fBottom(x + PHASE_RESOLUTION_S));
-                // величина, по которой проверяется форма: холодная точка или пик горячей стороны в этой фазе
-                const quantity = key === "coldPoint" ? "coldPoint" : (!fBottom || fTop(x) >= fBottom(x) ? "peakTop" : "peakBottom");
+                // величина, по которой проверяется форма: величина цели или пик горячей стороны в этой фазе
+                const quantity = key === "targetValue" ? "targetValue" : (!fBottom || fTop(x) >= fBottom(x) ? "peakTop" : "peakBottom");
                 return { key, sign, x, kink, quantity };
             });
             const first = [];
             for (const g of goals) first.push(await evaluate(g.x));
-            const curves1D = { coldPoint: fCold, peakTop: fTop, peakBottom: fBottom };
+            const curves1D = { targetValue: fTarget, peakTop: fTop, peakBottom: fBottom };
             const shapeOk = (quantity) => {
                 const f1 = curves1D[quantity];
                 const pts = [...new Map(first.filter((p) => p.ok && Number.isFinite(p[quantity])).map((p) => [p.phase, p])).values()];
@@ -434,7 +444,7 @@ export async function computePhaseRange(profile, { heatingTimeS, onProgress, sho
             runs1D,
             points: [...cache.values()].sort((p, q) => p.phase - q.phase),
             peakSurface: { min: pick("peakSurface", "min"), max: pick("peakSurface", "max") },
-            coldPoint: { min: pick("coldPoint", "min"), max: pick("coldPoint", "max") }
+            targetValue: { min: pick("targetValue", "min"), max: pick("targetValue", "max") }
         };
     } catch (e) {
         if (e?.message === "stopped") return undefined;

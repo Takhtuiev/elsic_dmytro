@@ -1980,7 +1980,7 @@ function meanAcrossThickness(column, x) {
 // Самая холодная, самая горячая точка и средняя температура по толщине на оси в момент гибки (без паузы — в
 // конце нагрева), °C. Минимум — непрерывного профиля; максимум — на поверхности или внутри (после паузы
 // поверхности остывают)
-function bendingProfileC(result) {
+export function bendingProfileC(result) {
     const P = result?.temperatureProfile;
     if (!P) return null;
     const { xCoordinatesMm: x, Nx, T } = P.pause;
