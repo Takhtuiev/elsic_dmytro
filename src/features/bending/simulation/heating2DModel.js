@@ -20,31 +20,14 @@ import { formatTime } from "../ui/formatters";
 // 1. КОНСТАНТЫ И ПАРАМЕТРЫ КОНФИГУРАЦИИ
 // ===========================================================================
 
-export const ACCURACY_MODES = ["fast", "optimal", "accurate"];
-
-const LIMITS = {
-    // Допустимая ошибка расчёта (К): оценка сверху в выходных точках (ось и граница зоны гибки), сумма
-    // частей — сетка по толщине, по ширине, шаг по времени. Модель сама делит её между частями так,
-    // чтобы нагрузка была наименьшей (planErrorBudget)
-    errorTargetK: [0.5, 0.15, 0.075],
-    // Допуски в единицах результата: время нагрева (с) и положение границы зоны гибки (мм). Время —
-    // не точнее большего из абсолютного допуска (шаг таймера станка — 1 с, точность — половина шага) и
-    // доли времени нагрева: при медленном нагреве секунды не различимы на фоне неопределённости параметров
-    heatingTimeToleranceS: [1, 0.5, 0.25],
-    heatingTimeToleranceFraction: [0.004, 0.002, 0.001],
-    zoneBoundaryToleranceMm: [0.2, 0.1, 0.05]
-};
+// Допустимая ошибка расчёта (К) по режимам точности — единственное, чем они отличаются. Оценка сверху в выходных
+// точках (ось и граница зоны гибки): сумма частей — сетка по толщине, по ширине, шаг по времени. Модель сама
+// делит её между частями так, чтобы нагрузка была наименьшей (planErrorBudget)
+export const ACCURACY_ERROR_TARGETS_K = { fast: 0.5, optimal: 0.15, accurate: 0.075 };
+export const ACCURACY_MODES = Object.keys(ACCURACY_ERROR_TARGETS_K);
 // Предупреждение о чувствительности: время нагрева сдвигается больше чем на столько секунд на 1 K
 // ошибки температуры (нагрев близок к равновесию с ТЭНами — малая скорость нагрева в конце)
 export const HEATING_TIME_SENSITIVITY_WARNING_S_PER_K = 10;
-// Цель по ошибке (К) для каждого режима точности — для интерфейса
-export const ACCURACY_ERROR_TARGETS_K = Object.fromEntries(ACCURACY_MODES.map((m, i) => [m, LIMITS.errorTargetK[i]]));
-// Допуски режимов в единицах результата — для интерфейса
-export const ACCURACY_TOLERANCES = Object.fromEntries(ACCURACY_MODES.map((m, i) => [m, {
-    heatingTimeS: LIMITS.heatingTimeToleranceS[i],
-    heatingTimeFraction: LIMITS.heatingTimeToleranceFraction[i],
-    zoneBoundaryMm: LIMITS.zoneBoundaryToleranceMm[i]
-}]));
 
 // Геометрия и физика процесса
 const SIGMA = 5.670374419e-8;
@@ -129,10 +112,6 @@ const remainderYK = (e, atZone = false) => e * (REMAINDER_SHARE + (atZone ? REMA
 const remainderTimeK = (sumAbs) => (sumAbs > 0 ? REMAINDER_TIME * sumAbs * Math.sqrt(sumAbs) : 0);
 // ошибка сетки по толщине, остаток которой равен remainderK
 const errorXForRemainderK = (remainderK) => (Math.sqrt(REMAINDER_SHARE * REMAINDER_SHARE + 4 * REMAINDER_X_PER_K * remainderK) - REMAINDER_SHARE) / (2 * REMAINDER_X_PER_K);
-// Допуск границы зоны гибки в кельвинах: положение × наклон температуры по ширине (К/мм), но не строже
-// допуска режима по температуре. У едва появившейся зоны температура по ширине почти постоянна: там
-// 0,05 мм отвечают сотым долям К — точнее, чем известна сама температура
-const zoneToleranceK = (tolerances, slopeKpmm) => Math.max(tolerances.zoneMm * slopeKpmm, tolerances.temperatureK);
 // Шаг по времени выбирается по локальной ошибке схемы второго порядка (∝ dt³), поэтому число шагов
 // ∝ допуск^(−1/3) (измерено −0,27…−0,33), а остаток по времени ∝ dt³ — пропорционален допуску
 const stepCountFactor = (toleranceFromK, toleranceToK) => Math.cbrt(toleranceFromK / toleranceToK);
@@ -672,10 +651,7 @@ function autoZoneIntervalsY({ thicknessMm, material, machine, simulation, runCac
 // Для каждых (n, N, Nh) наибольший допуск по времени — по самой нагруженной точке; выбирается
 // наименьшая нагрузка (число шагов — stepCountFactor × проход итерации по модели нагрузки, по фазам).
 // Сетки по толщине строятся прямо по плану с той же расстановкой, что у проб
-// tolerances — допуски в единицах результата { timeS, zoneMm, temperatureK }: вместо общей цели в К
-// ограничиваются ошибка времени нагрева (части в критической точке / скорость нагрева) и положение границы
-// зоны; errorTargetK — тогда только масштаб пробных расчётов
-function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTargetK, tolerances = null) {
+function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTargetK) {
     const is1D = simulation.oneDimensional === true;
     const params = { thicknessMm, material, machine };
     const probe = { ...simulation, exportErrorFields: true, accuracyMode: { gridErrorXK: errorTargetK, gridErrorYK: errorTargetK, timeToleranceK: errorTargetK } };
@@ -761,13 +737,8 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTa
             // (без паузы — одна сетка, вся ошибка от неё)
             const single = ax.errorSnapshots.length === 1;
             const xParts = (X, XP, XC) => (heatingEnd || single || XP == null ? { XH: X, X: 0 } : { XH: XC, X: XP });
-            if (tolerances?.timeS > 0) {
-                // время нагрева: ошибка в критической точке в момент цели ≤ Δt·Ṫ (вся по толщине — от сетки нагрева)
-                if (snap.crit?.rateKps > 0) points.push({ heatingEnd: true, XH: snap.crit.X, X: 0, Y: (ySnap?.crit ? ySnap.crit.Y : 0) * (Y ? Y.margin : 1), Tper: remainderTimeK(snap.crit.A) / tolProbe, target: tolerances.timeS * snap.crit.rateKps });
-            } else snap.axis.x.forEach((x, i) => points.push({ heatingEnd, ...xParts(snap.axis.X[i], snap.axis.XP?.[i], snap.axis.XC?.[i]), Y: yAt(x) * (Y ? Y.margin : 1), Tper: remainderTimeK(snap.axis.A[i]) / tolProbe, target: errorTargetK }));
-            // граница зоны: допуск положения → допуск температуры ΔT = Δy·|∂T/∂y|
-            const zoneTarget = tolerances?.zoneMm > 0 && snap.zone?.slopeKpmm > 0 ? zoneToleranceK(tolerances, snap.zone.slopeKpmm) : errorTargetK;
-            if (hasZone && ySnap?.zone && snap.zone) points.push({ heatingEnd, atZone: true, ...xParts(snap.zone.X, snap.zone.XP, snap.zone.XC), Y: ySnap.zone.Y * Y.margin, Tper: remainderTimeK(snap.zone.A) / tolProbe, target: zoneTarget });
+            snap.axis.x.forEach((x, i) => points.push({ heatingEnd, ...xParts(snap.axis.X[i], snap.axis.XP?.[i], snap.axis.XC?.[i]), Y: yAt(x) * (Y ? Y.margin : 1), Tper: remainderTimeK(snap.axis.A[i]) / tolProbe, target: errorTargetK }));
+            if (hasZone && ySnap?.zone && snap.zone) points.push({ heatingEnd, atZone: true, ...xParts(snap.zone.X, snap.zone.XP, snap.zone.XC), Y: ySnap.zone.Y * Y.margin, Tper: remainderTimeK(snap.zone.A) / tolProbe, target: errorTargetK });
         });
         return points;
     };
@@ -964,7 +935,6 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, errorTa
         return next;
     };
     const plan = {
-        axisTargetK: errorTargetK,
         resolutionK,
         gridErrorXK: endX > 0 ? endX : maxPart("X", best.sx),
         gridErrorYK: Y ? maxPart("Y", best.sy) : maxPart("X", best.sx),
@@ -1635,16 +1605,12 @@ function resolveSimulationConfig(simulation) {
     if (isStringMode && !ACCURACY_MODES.includes(mode)) mode = "optimal";
     const am = isStringMode ? null : rawMode;
     // общая цель (режим или errorTargetK) — части делит модель; иначе части заданы (расчёты подбора)
-    const errorTargetK = mode !== "custom" ? LIMITS.errorTargetK[ACCURACY_MODES.indexOf(mode)] : (am?.errorTargetK ?? null);
+    const errorTargetK = mode !== "custom" ? ACCURACY_ERROR_TARGETS_K[mode] : (am?.errorTargetK ?? null);
     const part = (key) => (errorTargetK != null ? errorTargetK : am[key]);
     const timeToleranceK = part("timeToleranceK");
-    const modeIdx = ACCURACY_MODES.indexOf(mode);
     return {
         mode,
         errorTargetK,
-        heatingTimeToleranceS: modeIdx >= 0 ? LIMITS.heatingTimeToleranceS[modeIdx] : (am?.heatingTimeToleranceS ?? null),
-        heatingTimeToleranceFraction: modeIdx >= 0 ? LIMITS.heatingTimeToleranceFraction[modeIdx] : (am?.heatingTimeToleranceFraction ?? 0),
-        zoneBoundaryToleranceMm: modeIdx >= 0 ? LIMITS.zoneBoundaryToleranceMm[modeIdx] : (am?.zoneBoundaryToleranceMm ?? null),
         gridErrorXK: part("gridErrorXK"),
         gridErrorYK: part("gridErrorYK"),
         timeToleranceK,
@@ -2167,33 +2133,14 @@ export function simulate2DHeating(args) {
     const planned = cfgGiven.errorTargetK != null && !gridCoordinatesX && !gridZoneIntervalsY;
     const corrected = subtractError;
     lastSimulationErrorMessage = null;
-    // Допуск по времени нагрева → допуск температуры на оси: ΔT = Δt·Ṫ (Ṫ — скорость нагрева контролируемой
-    // точки в момент цели, по быстрому 1D-расчёту: на оси 2D-расчёт ведёт себя как 1D)
-    // Скорость — секущая последнего шага: первый расчёт с крупными шагами даёт её грубо, второй — с допуском
-    // по времени на уровне полученной цели. Это только масштаб пробных расчётов; сам план — по 2D
-    // Допуск по времени — больший из абсолютного и доли времени нагрева (время — по тому же 1D-расчёту)
     const cacheKey = planned && usePlanCache ? cacheKeyOf({ thicknessMm, material, machine, simulation }, PHASE_KEYS) : null;
     const cachedPlan = givenPlan || (planned && ((cacheKey && planCache.get(cacheKey)) || planHolder?.plan)) || null;
-    const timeScale = cachedPlan ? cachedPlan.timeScale : planned && cfgGiven.heatingTimeToleranceS > 0 ? (() => {
-        let tolK = Number.MAX_VALUE, out = null;
-        for (let pass = 0; pass < 2; pass++) {
-            const r = simulate2DHeating({ thicknessMm, material, machine, simulation: { ...simulation, oneDimensional: true, accuracyMode: { gridErrorXK: cfgGiven.errorTargetK, gridErrorYK: cfgGiven.errorTargetK, timeToleranceK: tolK } }, gridCoordinatesX: uniformCoordinatesX(thicknessMm, MIN_GRID_NODES_X), subtractError: false });
-            const rate = r?.technicalMetrics?.accuracy?.heatingRateKps;
-            if (!(rate > 0) || !r.reachedTarget) break;
-            const timeS = Math.max(cfgGiven.heatingTimeToleranceS, cfgGiven.heatingTimeToleranceFraction * r.heatingTimeSeconds);
-            out = { timeS, targetK: timeS * rate };
-            tolK = out.targetK;
-        }
-        return out;
-    })() : null;
-    const axisTargetK = timeScale ? timeScale.targetK : null;
-    const tolerances = timeScale ? { timeS: timeScale.timeS, zoneMm: cfgGiven.zoneBoundaryToleranceMm, temperatureK: cfgGiven.errorTargetK } : null;
     // план из кэша — без затрат на подбор (прогресс — только основной расчёт)
     const budget = cachedPlan
         ? { ...cachedPlan.budget, cpuUnits: 0, xGrid: { ...cachedPlan.budget.xGrid, cpuUnits: 0 } }
-        : planned ? planErrorBudget({ thicknessMm, material, machine, simulation }, axisTargetK ?? cfgGiven.errorTargetK, tolerances) : null;
+        : planned ? planErrorBudget({ thicknessMm, material, machine, simulation }, cfgGiven.errorTargetK) : null;
     if (planned && !budget) return makeError(lastSimulationErrorMessage ?? "Error budget planning failed.");
-    const currentPlan = cachedPlan || { timeScale, budget };
+    const currentPlan = cachedPlan || { budget };
     if (cacheKey) rememberPlan(cacheKey, currentPlan);
     if (planned && planHolder) planHolder.plan = currentPlan;
     const partsMode = budget ? { gridErrorXK: budget.gridErrorXK, gridErrorYK: budget.gridErrorYK, timeToleranceK: budget.timeToleranceK } : null;
@@ -2988,7 +2935,7 @@ export function simulate2DHeating(args) {
     };
     // XSurf — ошибка по толщине на поверхности (граница зоны гибки — на поверхности, самый холодный слой),
     // YAxis / YZone — ошибка по ширине на оси и на границе зоны: по ним модель делит общую цель
-    const emptyOutputs = () => ({ X: 0, Y: 0, T: 0, bound: 0, zoneMm: 0, zoneSlopeKpmm: 0, XSurf: 0, YAxis: 0, YZone: 0, zonePosMm: NaN, zoneShiftMm: 0, axisMean: null });
+    const emptyOutputs = () => ({ X: 0, Y: 0, T: 0, bound: 0, zoneMm: 0, XSurf: 0, YAxis: 0, YZone: 0, zonePosMm: NaN, zoneShiftMm: 0, axisMean: null });
     const gridErrorResult = () => {
         const b = gridErr.now || emptyOutputs();
         const a = gridErr.heatingEnd;
@@ -3003,7 +2950,6 @@ export function simulate2DHeating(args) {
         r.heatingTimeParts = ht && ht.rateKps > 0 ? { thicknessS: ht.X / ht.rateKps, widthS: ht.Y / ht.rateKps, timeS: ht.T / ht.rateKps } : null;
         const zoneWorst = a && a.zoneMm > b.zoneMm ? a : b;
         r.zoneParts = zoneWorst.zoneParts || null;
-        r.zoneSlopeKpmm = zoneWorst.zoneSlopeKpmm;
         // худшая точка — из снимка с наибольшей оценкой
         const fromA = a && a.bound > b.bound;
         const w = (fromA ? a : b).worst;
@@ -3013,12 +2959,8 @@ export function simulate2DHeating(args) {
         return r;
     };
     // Ошибка расчёта в долях допуска: во столько раз уплотняется план сеток, если больше 1
-    const errorToToleranceRatio = () => {
-        const snapshots = [gridErr.heatingEnd, gridErr.now].filter(Boolean), ht = gridErr.heatingTime;
-        if (!tolerances) return Math.max(...snapshots.map((o) => o.bound)) / cfgGiven.errorTargetK;
-        return Math.max(ht ? ht.seconds / tolerances.timeS : 0,
-            ...snapshots.map((o) => (o.zoneMm > 0 ? o.zoneMm * o.zoneSlopeKpmm / zoneToleranceK(tolerances, o.zoneSlopeKpmm) : 0)));
-    };
+    const errorToToleranceRatio = () =>
+        Math.max(...[gridErr.heatingEnd, gridErr.now].filter(Boolean).map((o) => o.bound)) / cfgGiven.errorTargetK;
     const formingBoundaryK = (Number.isFinite(material.minFormingTemp) ? material.minFormingTemp : material.glassTransitionTemp) + 273.15;
     const GAUSS2 = [0.5 - 0.5 / Math.sqrt(3), 0.5 + 0.5 / Math.sqrt(3)];
 
@@ -3510,10 +3452,9 @@ export function simulate2DHeating(args) {
                 out.zoneShiftMm = slope !== 0 ? -(x + y + t) / slope : 0; // поправка положения границы
                 // скорость, с которой граница уходит от оси, если греть дольше (мм/с)
                 if (heatingRate && slope !== 0) out.zoneRateMmps = -dTdt / slope;
-                if (simulation.exportErrorFields) out.zone = { X: Math.abs(x), Y: yScale, A: Math.max(0, a), XP: Math.abs(q), XC: Math.abs(x - q), slopeKpmm: dTdyAbs };
+                if (simulation.exportErrorFields) out.zone = { X: Math.abs(x), Y: yScale, A: Math.max(0, a), XP: Math.abs(q), XC: Math.abs(x - q) };
                 if (dTdyAbs > 0 && bound / dTdyAbs >= out.zoneMm) {
                     out.zoneMm = bound / dTdyAbs;
-                    out.zoneSlopeKpmm = dTdyAbs;
                     out.zoneParts = { thicknessMm: px / dTdyAbs, widthMm: py / dTdyAbs, timeMm: pt / dTdyAbs };
                 }
                 break;
@@ -4305,15 +4246,6 @@ export function simulate2DHeating(args) {
     accuracyMetrics.heatingRateKps = heatingRateKps;
     // сдвиг времени нагрева на 1 K ошибки температуры (с/К)
     accuracyMetrics.heatingTimePerKelvinS = heatingRateKps > 0 ? 1 / heatingRateKps : null;
-    if (budget && tolerances) {
-        // допуск границы зоны — с учётом температурного допуска режима (в мм — по наклону у самой границы)
-        const slope = gridErrorResult().zoneSlopeKpmm;
-        Object.assign(accuracyMetrics, {
-            heatingTimeToleranceS: tolerances.timeS,
-            zoneBoundaryToleranceMm: slope > 0 ? zoneToleranceK(tolerances, slope) / slope : tolerances.zoneMm,
-            axisTargetK: budget.axisTargetK
-        });
-    }
     // Время нагрева — с поправкой; история (графики по времени) растягивается на ту же долю процента, чтобы
     // конец нагрева на ней совпадал с временем нагрева
     const eventTimeC = corrected && gridErr.heatingTime ? time + gridErr.heatingTime.signedS : time;
@@ -4342,21 +4274,8 @@ export function simulate2DHeating(args) {
     if (budget) {
         // превышение в пределах разрешения плана (выбор числа узлов на шаг в любую сторону: вилка
         // в два шага) — не предупреждение
-        // допуск в К, выраженный в единицах результата (с/К и мм/К — по скорости нагрева и наклону у границы)
         const resolutionK = Math.max(ERROR_RESOLUTION_K, 2 * budget.resolutionK);
-        if (tolerances) {
-            const perK = accuracyMetrics.heatingTimePerKelvinS;
-            const tE = accuracyMetrics.heatingTimeErrorS;
-            if (Number.isFinite(tE) && perK > 0 && tE - tolerances.timeS > resolutionK * perK) {
-                warnings.push(`Heating time error ±${tE.toFixed(2)} s exceeds the tolerance ${+tolerances.timeS.toFixed(2)} s.`);
-            }
-            const zE = accuracyMetrics.bendingZoneBoundaryErrorMm, zP = accuracyMetrics.bendingZoneBoundaryErrorParts;
-            const mmPerK = zP && zE > 0 ? zE / (accuracyMetrics.errorBoundC || Infinity) : 0;
-            const zTol = accuracyMetrics.zoneBoundaryToleranceMm;
-            if (zTol > 0 && zE - zTol > resolutionK * mmPerK) {
-                warnings.push(`Bending zone error ±${zE.toFixed(2)} mm exceeds the tolerance ${+zTol.toFixed(2)} mm.`);
-            }
-        } else if (accuracyMetrics.errorBoundC - cfgGiven.errorTargetK > resolutionK) {
+        if (accuracyMetrics.errorBoundC - cfgGiven.errorTargetK > resolutionK) {
             warnings.push(`Error ${accuracyMetrics.errorBoundC.toFixed(3)} K exceeds the target ${cfgGiven.errorTargetK} K.`);
         }
         // Измеренная ошибка в долях допуска. План — прогноз по дешёвым пробам (или из кэша, подобранный при
@@ -4364,7 +4283,7 @@ export function simulate2DHeating(args) {
         const ratio = errorToToleranceRatio();
         const finished = reachedTarget && status?.type !== "abort" && status?.type !== "error";
         if (finished && ratio > 1 && refinements < MAX_PLAN_REFINEMENTS) {
-            const plan = { timeScale: currentPlan.timeScale, budget: currentPlan.budget.refine(ratio) };
+            const plan = { budget: currentPlan.budget.refine(ratio) };
             if (cacheKey) rememberPlan(cacheKey, plan);
             if (planHolder) planHolder.plan = plan;
             if (deferRefinement) planRefined = true;
@@ -4402,7 +4321,7 @@ export function simulate2DHeating(args) {
             }
             : null,
         ...(storeHistory && { history: { ...history, heaterCurveC: { top: heaterCurveC(mach.heaters[0], ambT, heatingTimeC), bottom: heaterCurveC(mach.heaters[1], ambT, heatingTimeC) } } }),
-        ...(simulation.exportErrorFields && { errorSnapshots: [gridErr.heatingEnd, gridErr.now].filter(Boolean).map((o) => ({ axis: o.axis, zone: o.zone, crit: o === gridErr.heatingEnd || !gridErr.heatingEnd ? gridErr.heatingTime : null })) }),
+        ...(simulation.exportErrorFields && { errorSnapshots: [gridErr.heatingEnd, gridErr.now].filter(Boolean).map((o) => ({ axis: o.axis, zone: o.zone })) }),
         temperatureProfile: {
             yCoordinatesMm: Array.from(gridY.y),
             Ny,

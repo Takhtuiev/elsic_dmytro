@@ -2,7 +2,7 @@
 // (кроме относящихся к одной детали — см. simulationSettings.js)
 import React, { useCallback, useEffect, useState } from "react";
 import { Box, Button, FormControlLabel, Switch, Typography } from "@mui/material";
-import { ACCURACY_ERROR_TARGETS_K, ACCURACY_MODES, ACCURACY_TOLERANCES, FORMING_CENTER_TARGET } from "../simulation/heating2DModel";
+import { ACCURACY_ERROR_TARGETS_K, ACCURACY_MODES, FORMING_CENTER_TARGET } from "../simulation/heating2DModel";
 import { createSimulation, defaultTargetValue } from "../simulation/simulationSettings";
 import { NumberRow, SegmentedRow, SettingsSection, ToggleRow } from "./settingsKit";
 
@@ -15,15 +15,6 @@ const TARGET_TYPES = [
 ];
 
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-
-// Допуск режима — в тех единицах, в которых его держит модель. Нагрев до температуры минимума или поверхности:
-// время нагрева (не точнее доли времени нагрева) и граница зоны гибки. Время нагрева задано или подбирается
-// под среднюю по толщине: ошибка температуры
-const toleranceHint = (mode, targetType) => {
-    if (targetType === "time" || targetType === FORMING_CENTER_TARGET) return `±${ACCURACY_ERROR_TARGETS_K[mode]} K`;
-    const t = ACCURACY_TOLERANCES[mode];
-    return `±${t.heatingTimeS} s (≥ ${+(100 * t.heatingTimeFraction).toFixed(2)}%) · ±${t.zoneBoundaryMm} mm`;
-};
 
 // Пояснение к своему режиму точности: общая цель или заданные части
 const customHint = (p) => {
@@ -59,7 +50,7 @@ export default function SimulationContent({ value = {}, onChange, material, heat
     const savedCustom = isCustom ? accuracyMode : customAccuracyParams;
     const accuracyValue = isCustom ? "custom" : accuracyMode;
     const accuracyOptions = [
-        ...(ACCURACY_MODES || []).map((m) => ({ value: m, label: capitalize(m), hint: toleranceHint(m, targetType.value) })),
+        ...(ACCURACY_MODES || []).map((m) => ({ value: m, label: capitalize(m), hint: `±${ACCURACY_ERROR_TARGETS_K[m]} K` })),
         ...(savedCustom ? [{ value: "custom", label: "Custom", hint: customHint(savedCustom) }] : [])
     ];
     const setAccuracy = (v) => {
