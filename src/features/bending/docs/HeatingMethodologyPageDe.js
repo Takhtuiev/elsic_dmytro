@@ -351,7 +351,7 @@ const sections = [
                 <P first>Das Heizziel wird in den Berechnungseinstellungen gewählt:</P>
                 <Bullets
                     items={[
-                        <><b>Mean at bending</b> (Standard) — im Moment des Biegens (nach der Pause) liegt das Temperaturprofil über die Dicke so nah wie möglich an der vorgegebenen Temperatur, standardmäßig an der Mitte des Umformbereichs des Werkstoffs: Die mittlere Temperatur über die Dicke auf der Achse ist gleich dieser Temperatur. Die Heizzeit wird gesucht: zuerst mit Rechnungen nur über die Dicke, dann mit vollen Rechnungen. Liegt ein Teil der Dicke außerhalb des Bereichs, erscheint eine Warnung ({OWN});</>,
+                        <><b>Mean at bending</b> (Standard) — im Moment des Biegens (nach der Pause) liegt das Temperaturprofil über die Dicke so nah wie möglich an der vorgegebenen Temperatur, standardmäßig an der Mitte des Umformbereichs des Werkstoffs: Die mittlere Temperatur über die Dicke auf der Achse ist gleich dieser Temperatur. Die Heizzeit wird mit Rechnungen auf groben Gittern gesucht, danach folgt eine vollständige Rechnung. Die verbleibende Abweichung — meist Bruchteile einer Sekunde Heizzeit — wird durch Verschieben des Heizendes beseitigt: Die Temperaturen werden mit der Rate umgerechnet, mit der sie von der Heizzeit abhängen. Ist die Verschiebung dafür zu groß, wird die vollständige Rechnung wiederholt. Liegt ein Teil der Dicke außerhalb des Bereichs, erscheint eine Warnung ({OWN});</>,
                         <><b>Min. temperature</b> — der kälteste Punkt über die Dicke auf der Schlitzachse erreicht das Ziel. Das Minimum wird am stetigen Profil bestimmt — Scheitel der Parabel durch den kältesten Knoten und seine Nachbarn, nicht nur an den Knoten ({OWN});</>,
                         <><b>Surface</b> — die heißere Oberfläche auf der Achse erreicht das Ziel;</>,
                         <><b>Time</b> — die Erwärmung dauert die vorgegebene Zeit.</>
@@ -423,26 +423,51 @@ const sections = [
                     Temperatur, mit dem Abbruchfehler des Schemas als Quelle. Die Aufteilung der Quellen in drei Anteile —
                     Gitter über die Dicke (<M>e_x</M>), Gitter über die Breite (<M>e_y</M>) und Zeitschritt (<M>e_t</M>)
                     — und ihre Berechnung aus einer kubischen Rekonstruktion der Lösung sind {OWN}. Der Fehler wird mit
-                    derselben Schrittmatrix transportiert: Er sammelt sich an und gleicht sich durch Wärmeleitung aus wie
-                    die Temperatur selbst.
+                    derselben Schrittmatrix transportiert — als fehlende oder überschüssige Wärme: Er sammelt sich an und
+                    gleicht sich durch Wärmeleitung aus wie die Temperatur selbst.
                 </P>
                 <P>
                     Der Fehler wird mit Vorzeichen bestimmt und deshalb aus dem Ergebnis herausgerechnet: Zur Temperatur
                     wird <M>{String.raw`e=e_x+e_y+e_t`}</M> addiert, Heizzeit und Biegezonengrenze werden entsprechend
-                    verschoben ({OWN}). Übrig bleibt nur die Ungenauigkeit der Abschätzung von <M>e</M> selbst. Im
-                    Vergleich mit einer unabhängigen Rechnung nach einem anderen Verfahren (54 Rechnungen für zwei
-                    Linien, Platten 2–10 mm) beträgt sie höchstens das 0,6-Fache der Summe der Beträge der Anteile; die
-                    einzige Überschreitung liegt bei 0,003 s.
+                    verschoben ({OWN}). Übrig bleibt nur die Ungenauigkeit der Abschätzung von <M>e</M> selbst. Sie ist
+                    für jeden Anteil eine andere, und der angezeigte Fehler ist ihre Summe:
                 </P>
                 <Formula
                     title="Obere Fehlerschranke"
-                    tex={String.raw`e_{max}=0{,}6\,(|e_x|+|e_y|+|e_t|)+e_{Pic}`}
-                    source={<>Summierung der Anteile und Faktor 0,6 — {OWN}.</>}
+                    tex={String.raw`\begin{aligned}e_{max}&=r_x+r_y+r_t+e_{Pic}\\[4pt] r_x&=|e_x|\,\big(0{,}05+0{,}2\,|e_x|\big)\\ r_y&=|e_y|\,\big(0{,}05+c_y\,|e_y|\big)\\ r_t&=0{,}1\,A_t^{\,3/2}\end{aligned}`}
+                    source={<>Form der Terme — die nächsten Glieder der Fehlerentwicklung eines Verfahrens zweiter Ordnung; die Koeffizienten (für Temperaturen in Kelvin) sind {OWN}: aus dem Vergleich mit Rechnungen auf feinen Gittern und mit feinen Zeitschritten, mit Reserve.</>}
                 >
-                    Die Schranke wird an den Punkten gebildet, an denen das Modell Ergebnisse liefert: auf der Achse und
-                    an der Biegezonengrenze, am Ende der Erwärmung und im Moment des Biegens; angezeigt wird die größte.{" "}
+                    <M>r_x</M>, <M>r_y</M>, <M>r_t</M> — Ungenauigkeit der Abschätzung über die Dicke, über die Breite und
+                    in der Zeit; <M>c_y</M> — 3 auf der Achse und 5 an der Biegezonengrenze; <M>A_t</M> — Summe der Beträge
+                    der Fehler der einzelnen Zeitschritte, bis zu diesem Moment transportiert;{" "}
                     <M>{String.raw`e_{Pic}`}</M> — Rest der Picard-Iterationen.
                 </Formula>
+                <P>
+                    Der Gitterfehler ist dem Quadrat der Schrittweite proportional, die Ungenauigkeit seiner Abschätzung
+                    der vierten Potenz, also <M>e^2</M>; weitere 5 % von <M>e</M> sind eine Reserve für die allgemeine
+                    Ungenauigkeit. Über die Breite ist der Koeffizient größer: Am Schlitzrand ändert sich die Temperatur
+                    auf einer Strecke von der Größenordnung der Schrittweite, und die Biegezonengrenze liegt nahe an
+                    diesem Rand. Der Zeitfehler ist dem Quadrat des Zeitschritts proportional, die Ungenauigkeit seiner
+                    Abschätzung der dritten Potenz, also dem Fehler hoch 3/2.
+                </P>
+                <P>
+                    Stellenweise liegt der Fehler selbst zufällig nahe null, obwohl die Rechnung dort nicht genauer ist
+                    als daneben: Bei Schwankungen der Heizkörpertemperatur heben sich die Fehler der Zeitschritte auf, und
+                    an der Biegezonengrenze wechselt der Fehler über die Breite das Vorzeichen. Deshalb wird für die Zeit
+                    die Summe der Beträge <M>A_t</M> verwendet und für die Zonengrenze der größte Betrag{" "}
+                    <M>|e_y|</M> zwischen Achse und Grenze.
+                </P>
+                <P>
+                    Die Schranke wird an den Punkten gebildet, an denen das Modell Ergebnisse liefert: auf der Achse und
+                    an der Biegezonengrenze, am Ende der Erwärmung und im Moment des Biegens; angezeigt wird die größte.
+                </P>
+                <P>
+                    Die Abschätzung wurde auf zwei Wegen geprüft. 216 Rechnungen wurden mit einer unabhängigen Rechnung
+                    nach einem anderen Verfahren verglichen (explizites Schema auf feinem Gitter), weitere 252 wurden auf
+                    dreifach feineren Gittern und mit feineren Zeitschritten wiederholt: zwei Linien, Platten 2–10 mm, alle
+                    Genauigkeitsmodi, mit und ohne Schwankungen der Heizkörpertemperatur. Der tatsächliche Fehler lag nie
+                    über dem angezeigten: Im ungünstigsten Fall erreichte er das 0,94-Fache davon.
+                </P>
                 <P>
                     Der Genauigkeitsmodus begrenzt diesen Fehler. Für die Ziele <b>Mean at bending</b> und <b>Time</b>{" "}
                     legt er den größten Temperaturfehler auf der Achse und an der Biegezonengrenze fest:{" "}
@@ -457,14 +482,17 @@ const sections = [
                 </P>
                 <Formula
                     title="Toleranzen in Kelvin"
-                    tex={String.raw`|e|_{crit}\le \Delta t\cdot \dot T_{crit},\qquad |e|_{zone}\le \Delta b\cdot\Big|\frac{\partial T}{\partial y}\Big|_{zone}`}
+                    tex={String.raw`|e|_{crit}\le \Delta t\cdot \dot T_{crit},\qquad |e|_{zone}\le \max\!\Big(\Delta b\cdot\Big|\frac{\partial T}{\partial y}\Big|_{zone},\ \Delta T\Big)`}
                     source={<>Umrechnung der Toleranzen — {OWN}.</>}
                 >
                     Die Erwärmung endet, wenn der kälteste Punkt des Querschnitts auf der Achse das Ziel erreicht; ein
                     Fehler <M>e</M> dort verschiebt diesen Moment um <M>{String.raw`e/\dot T`}</M>, wobei{" "}
                     <M>{String.raw`\dot T`}</M> seine Erwärmungsgeschwindigkeit in diesem Moment ist. Die Biegezonengrenze
-                    verschiebt sich um den Fehler geteilt durch die Temperatursteigung über die Breite. Die übrigen
-                    Punkte beeinflussen das Ergebnis nicht und werden nicht begrenzt.
+                    verschiebt sich um den Fehler geteilt durch die Temperatursteigung über die Breite. Bei einer gerade
+                    erst entstandenen Zone ist diese Steigung fast null, und Hundertstel Millimeter entsprechen
+                    Hundertstel Kelvin — genauer, als die Temperatur selbst bekannt ist. Deshalb ist die Toleranz an der
+                    Grenze nie strenger als die Temperaturtoleranz <M>{String.raw`\Delta T`}</M> desselben Modus
+                    (0,5 / 0,15 / 0,075 K). Die übrigen Punkte beeinflussen das Ergebnis nicht und werden nicht begrenzt.
                 </Formula>
                 <P>
                     Bei langsamer Erwärmung (Platte nahe am Gleichgewicht mit den Heizkörpern) ist{" "}
@@ -482,7 +510,14 @@ const sections = [
                     Anteile (time step, thickness, width).
                 </P>
                 <P>
-                    Die Proberechnungen über die Breite beginnen mit dem gröbsten Gitter, und die Intervallzahl wird
+                    Das Gitter über die Breite ist nie gröber, als es eine zutreffende Fehlerabschätzung verlangt. Während
+                    der Heizzeit <M>{String.raw`t_{heat}`}</M> breitet sich die Wärme seitlich über eine Strecke der
+                    Größenordnung <M>{String.raw`\sqrt{\lambda\,t_{heat}/(\rho\,c_p)}`}</M> aus <Cite k="holman" />; die
+                    Schrittweite beträgt höchstens ⅔ dieser Strecke ({OWN}). Eine dünne Platte erwärmt sich schnell, die
+                    Wärme kommt seitlich nicht weit, und das Gitter muss feiner sein.
+                </P>
+                <P>
+                    Die Proberechnungen über die Breite beginnen mit einem halb so feinen Gitter, und die Intervallzahl wird
                     verdoppelt, bis der Fehler gesetzmäßig abnimmt; aus dem letzten Paar ergibt sich, wie schnell er
                     abnimmt, und das nötige Gitter. Liegt das nötige Gitter zwischen zwei geprüften, wird sein Fehler
                     daraus interpoliert; liegt es außerhalb, wird es mit einer weiteren Proberechnung geprüft, bis
