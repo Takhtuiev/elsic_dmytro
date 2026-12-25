@@ -4,7 +4,7 @@ import { ANNOTATION_LINE_WIDTH, FONT_SIZE } from "./svgConstants";
 //   длина полки — выносные линии от концов размерной грани, размерная линия
 //                 параллельно полке, стрелки на концах, текст над размерной линией;
 //                 если полка короткая — стрелки снаружи, текст за концом;
-//   угол гиба   — размерная дуга со стрелками, упирающимися в грани, текст по касательной над дугой.
+//   угол гиба   — размерная дуга со стрелками, упирающимися в грани, текст снаружи дуги, по касательной к ней.
 // Все тексты читаются снизу или справа.
 //
 // Для каждого размера перебираются варианты (отступ размерной линии, положение текста,
@@ -21,6 +21,7 @@ const COST = {
     extCrossesPart: 120,   // выносная линия пересекает контур детали
     dimCrossesDim: 200,    // размерные линии двух размеров пересекаются
     extCrossesDim: 100,    // выносная линия пересекает размерную линию другого размера
+    extCrossesArc: 30,     // выносная линия пересекает дугу угла: на чертежах это обычно
     extCrossesExt: 40,     // выносные линии двух размеров пересекаются
     arrowOnLine: 700,      // стрелка лежит на линии другого размера (сливается с ней)
     ambiguous: 60,         // текст ближе к чужому элементу, чем к своему
@@ -30,8 +31,7 @@ const COST = {
     textShift: 6,          // текст сдвинут от середины размерной линии
     textOutside: 12,       // текст вынесен за стрелку (короткий размер)
     angleTurn: 3,          // текст угла повёрнут от биссектрисы (за 15°)
-    angleRadiusStep: 4,    // каждая ступень увеличения радиуса дуги
-    angleBelowLine: 20,    // текст угла под дугой, а не над ней
+    angleRadiusStep: 4,    // каждая ступень увеличения радиуса дуги (половина NEXT_LINE)
     angleBeyondLeg: 60     // дуга угла выходит за короткую полку: нужно продолжение грани
 };
 
@@ -155,7 +155,6 @@ function shelfCandidates(d) {
     const mid = { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 };
 
     const arrowL = ARROW_LENGTH * fontSize;
-    const freeGap = 0.25 * fontSize;     // зазор между торцом детали и выносной линией
     // у гиба выносная линия выходит из вершины — пересечения продолжений граней (без зазора)
     const beyond = sameDir ? d.beyond : [d.beyond[1], d.beyond[0]]; // вершины соседних полок за гибами
     const extOver = OVERSHOOT * fontSize;    // выход выносной линии за размерную
@@ -189,7 +188,8 @@ function shelfCandidates(d) {
         const textBelowLine = up.x * n.x + up.y * n.y < 0;
         const D = sheet + D0;
         const extensionLine = (vertex, next) => {
-            const from = next ? faceAlong(vertex, next, n) : sheet + freeGap;
+            // выносная линия начинается прямо от контура, без зазора — одинаково у торца и у гиба
+            const from = next ? faceAlong(vertex, next, n) : sheet;
             const to = D + extOver;
             return from < to ? [add(vertex, n, from), add(vertex, n, to)] : null;
         };
@@ -217,7 +217,7 @@ function shelfCandidates(d) {
                 lines: [...extLines, [lineStart, lineEnd]],
                 dimLine: [lineStart, lineEnd],
                 extLines,
-                reach: [add(mid, n, sheet + freeGap), add(mid, n, D)],
+                reach: [add(mid, n, sheet), add(mid, n, D)],
                 arrows: (arrowsInside
                     ? [{ tip: a0, dir: { x: -u.x, y: -u.y } }, { tip: a1, dir: u }]
                     : [{ tip: a0, dir: u }, { tip: a1, dir: { x: -u.x, y: -u.y } }]
@@ -232,7 +232,7 @@ function shelfCandidates(d) {
 
 function angleCandidates(d) {
     const out = [];
-    const { vertex, u1, u2, b, halfOpening, legs, w, h, fontSize } = d;
+    const { vertex, u1, u2, b, halfOpening, legs, h, fontSize } = d;
     const textGap = 0.2 * fontSize;
     const arrowL = ARROW_LENGTH * fontSize;
     const at = (center, ang, r) => ({ x: center.x + Math.cos(ang) * r, y: center.y + Math.sin(ang) * r });
@@ -248,6 +248,8 @@ function angleCandidates(d) {
     const straight = d.tangent + ARROW_WIDTH * fontSize;
     const usualR = Math.max(NEXT_LINE * fontSize, straight);
     const closeR = Math.max(MIN_ARC * fontSize, straight);
+    const radii = [0, 1, 2].map((i) => ({ R: usualR + i * 0.5 * NEXT_LINE * fontSize, radiusCost: i * COST.angleRadiusStep }));
+    if (closeR < usualR) radii.push({ R: closeR, radiusCost: COST.closeToPart });
 
     // Дуга радиуса R: линия, стрелки и продолжения граней, если полка короче радиуса
     const arcAt = (R) => {
@@ -295,28 +297,18 @@ function angleCandidates(d) {
         let angle = Math.atan2(dir.x, -dir.y) * 180 / Math.PI;
         if (angle >= 90 - 1e-6) angle -= 180;
         else if (angle < -90 - 1e-6) angle += 180;
-        const turn = angle * Math.PI / 180;
-        // «Над линией» в системе чтения текста — это снаружи дуги или, если дуга обращена вниз, внутри неё
-        const aboveIsOutside = Math.sin(turn) * dir.x - Math.cos(turn) * dir.y > 0;
-        for (const outside of [aboveIsOutside, !aboveIsOutside]) {
-            // внутри дуги текст должен поместиться между гранями
-            const innerEdge = (w / 2 + PAD_RATIO * fontSize) / Math.tan(Math.min(room, Math.PI / 2));
-            const baseR = outside ? usualR : Math.max(usualR, innerEdge + h + textGap);
-            const radii = [0, 1, 2].map((i) => ({ R: baseR + i * 0.5 * NEXT_LINE * fontSize, radiusCost: i * COST.angleRadiusStep }));
-            if (outside && closeR < usualR) radii.push({ R: closeR, radiusCost: COST.closeToPart });
-            for (const { R, radiusCost } of radii) {
-                const arc = arcAt(R);
-                const r = outside ? R + textGap + h / 2 : R - textGap - h / 2;
-                out.push({
-                    ...arc,
-                    x: vertex.x + dir.x * r,
-                    y: vertex.y + dir.y * r,
-                    angle,
-                    cost: arc.cost + Math.abs(k) * COST.angleTurn + radiusCost
-                        + (outside === aboveIsOutside ? 0 : COST.angleBelowLine),
-                    dimLine: null
-                });
-            }
+        // значение — всегда снаружи дуги; дуга — у самого гиба
+        for (const { R, radiusCost } of radii) {
+            const arc = arcAt(R);
+            const r = R + textGap + h / 2;
+            out.push({
+                ...arc,
+                x: vertex.x + dir.x * r,
+                y: vertex.y + dir.y * r,
+                angle,
+                cost: arc.cost + Math.abs(k) * COST.angleTurn + radiusCost,
+                dimLine: null
+            });
         }
     }
     return out;
@@ -372,8 +364,8 @@ function solveLayers(targets, context, fixed, refine) {
             cost += (under / d.fontSize) * COST.textOnLine;
             for (const [p, q] of partLines) {
                 if (c.dimLine && segmentsCross(c.dimLine[0], c.dimLine[1], p, q)) cost += COST.dimCrossesPart;
-                // свою полку выносные линии размера, вынесенного через толщину, пересекают всегда
-                if (d.opposite && p === d.opposite[0] && q === d.opposite[1]) continue;
+                // от своих граней линии размера начинаются, а вынесенного через толщину — и пересекают их
+                if (d.segment && [d.segment, d.opposite].some(([f0, f1]) => p === f0 && q === f1)) continue;
                 for (const e of c.extLines) if (segmentsCross(e[0], e[1], p, q)) cost += COST.extCrossesPart;
                 // между полкой и её размерной линией — другая часть детали: размер читается как чужой
                 if (c.reach && segmentsCross(c.reach[0], c.reach[1], p, q)) cost += COST.dimCrossesPart;
@@ -409,7 +401,8 @@ function solveLayers(targets, context, fixed, refine) {
             for (const [r, s] of B.lines) {
                 if (!segmentsCross(p, q, r, s)) continue;
                 const ext = A.extPoints.has(p) + B.extPoints.has(r);
-                c += ext === 2 ? COST.extCrossesExt : ext === 1 ? COST.extCrossesDim : COST.dimCrossesDim;
+                const arc = (A.path && !A.extPoints.has(p)) || (B.path && !B.extPoints.has(r));
+                c += ext === 2 ? COST.extCrossesExt : ext === 0 ? COST.dimCrossesDim : arc ? COST.extCrossesArc : COST.extCrossesDim;
             }
         }
         // Стрелка на чужой линии или на чужой стрелке — сливается
@@ -445,9 +438,10 @@ function solveLayers(targets, context, fixed, refine) {
     }
 
     const choice = new Array(items.length).fill(-1);
-    const costOf = (i, k, except = -1) => {
+    // limit — дальше можно не считать: вариант уже дороже найденного
+    const costOf = (i, k, except = -1, limit = Infinity) => {
         let c = items[i].cands[k].cost;
-        for (let j = 0; j < items.length; j++) {
+        for (let j = 0; j < items.length && c < limit; j++) {
             if (j !== i && j !== except && choice[j] >= 0) c += itemsCost(i, k, j, choice[j]);
         }
         return c;
@@ -457,7 +451,7 @@ function solveLayers(targets, context, fixed, refine) {
         let bc = Infinity;
         // варианты — по возрастанию собственной цены: дальше дешевле не будет
         for (let k = 0; k < items[i].cands.length && items[i].cands[k].cost < bc; k++) {
-            const c = costOf(i, k);
+            const c = costOf(i, k, -1, bc);
             if (c < bc - 1e-9) {
                 bc = c;
                 bk = k;
@@ -467,12 +461,20 @@ function solveLayers(targets, context, fixed, refine) {
     };
     // Лучшая пара вариантов двух мешающих друг другу размеров при неподвижных остальных
     const improvePair = (i, j) => {
-        const costs = (a, b) => items[a].cands
-            .map((_, k) => ({ k, c: costOf(a, k, b) }))
-            .sort((p, q) => p.c - q.c);
+        let bc = costOf(i, choice[i], j) + costOf(j, choice[j], i) + itemsCost(i, choice[i], j, choice[j]) - 1e-6;
+        const costs = (a, b) => {
+            const out = [];
+            const { cands } = items[a];
+            const limit = bc - items[b].cands[0].cost;
+            for (let k = 0; k < cands.length && cands[k].cost < limit; k++) {
+                const c = costOf(a, k, b, limit);
+                if (c < limit) out.push({ k, c });
+            }
+            return out.sort((p, q) => p.c - q.c);
+        };
         const ci = costs(i, j);
         const cj = costs(j, i);
-        let bc = costOf(i, choice[i], j) + costOf(j, choice[j], i) + itemsCost(i, choice[i], j, choice[j]) - 1e-6;
+        if (!ci.length || !cj.length) return false;
         let found = null;
         for (const p of ci) {
             if (p.c + cj[0].c >= bc) break;
