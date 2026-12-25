@@ -676,7 +676,7 @@ const HoverLayer = memo(function HoverLayer({ model, hover, palette }) {
             .filter(r => r.v !== null);
     const crossColor = palette.text.primary;
     return (
-        <g pointerEvents="none">
+        <g className="chart-hover" pointerEvents="none">
             <line x1={hover.x} x2={hover.x} y1={plot.t} y2={plot.b} stroke={crossColor} strokeWidth={0.75} opacity={0.45} />
             {(probe || !rows.length) && (
                 <line x1={plot.l} x2={plot.r} y1={hover.y} y2={hover.y} stroke={crossColor} strokeWidth={0.75} opacity={0.45} />
