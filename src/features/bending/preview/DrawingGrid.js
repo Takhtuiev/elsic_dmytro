@@ -1,18 +1,59 @@
 // Масштабная сетка под чертежом: единица чертежа — миллиметр, поэтому шаг сетки — настоящие миллиметры.
-// Начало — левый нижний угол детали. Не печатается
+// Начало — левый нижний угол детали. Одна клетка в свободном углу закрашена, рядом — её размер. Не печатается
 import React, { memo, useMemo } from "react";
-import { Box } from "@mui/material";
-import { NUMERIC_SX } from "../ui/uiKit";
+import { MONO_FONT } from "../ui/uiKit";
+import { clipLength } from "./dimensionPlacement";
 
 const MIN_STEP_PX = 14;      // мелкие линии не чаще
 const MAJOR_EVERY = 5;       // каждая пятая — жирнее
 const MANTISSAS = [1, 2, 5, 10];
+const EDGE_PX = 8;           // подписанная клетка — не ближе к краю чертежа
+const LABEL_PX = 12;         // кегль подписи; ширина знака моноширинного шрифта — 0.6 кегля
+const LABEL_GAP_PX = 6;
+// Углы по порядку предпочтения: [справа, сверху]
+const CORNERS = [[false, false], [true, false], [false, true], [true, true]];
 
 // Наименьший шаг из ряда 1-2-5 (мм), при котором линии не сливаются
 function gridStep(pxPerMm) {
     const min = MIN_STEP_PX / pxPerMm;
     const power = 10 ** Math.floor(Math.log10(min));
     return power * MANTISSAS.find((m) => m * power >= min * (1 - 1e-9));
+}
+
+// Все линии чертежа отрезками: контуры, выносные и размерные линии
+function drawingSegments(layers) {
+    const chain = (points) => points.slice(1).map((p, i) => [points[i], p]);
+    return layers.flatMap((l) => [...chain(l.a), ...chain(l.b), ...(l.dims || []).flatMap((d) => d.lines)]);
+}
+
+// Клетка с подписью — у того угла, где меньше всего линий чертежа под ней
+function labelledCell({ view, origin, step, pxPerMm, layers }) {
+    const px = (v) => v / pxPerMm;
+    const text = `${step} mm`;
+    const textWidth = px(text.length * LABEL_PX * 0.6);
+    const segments = drawingSegments(layers);
+    const candidates = CORNERS.map(([right, top]) => {
+        // крайняя целая клетка: левый верхний угол
+        const x = right
+            ? origin.x + (Math.floor((view.right - px(EDGE_PX) - origin.x) / step) - 1) * step
+            : origin.x + Math.ceil((view.left + px(EDGE_PX) - origin.x) / step) * step;
+        const y = top
+            ? origin.y + Math.ceil((view.top + px(EDGE_PX) - origin.y) / step) * step
+            : origin.y + (Math.floor((view.bottom - px(EDGE_PX) - origin.y) / step) - 1) * step;
+        const width = step + px(LABEL_GAP_PX) + textWidth;
+        const center = { x: right ? x + step - width / 2 : x + width / 2, y: y + step / 2 };
+        const covered = segments.reduce((sum, [p, q]) => (
+            sum + clipLength(p.x - center.x, p.y - center.y, q.x - center.x, q.y - center.y, width / 2, step / 2)
+        ), 0);
+        return {
+            x, y, text, covered,
+            textX: right ? x - px(LABEL_GAP_PX) : x + step + px(LABEL_GAP_PX),
+            textY: y + step / 2,
+            anchor: right ? "end" : "start",
+            fontSize: px(LABEL_PX)
+        };
+    });
+    return candidates.reduce((best, c) => (c.covered < best.covered ? c : best));
 }
 
 // Сетка для видимой части чертежа: viewBox вписан в контейнер по центру (xMidYMid meet), поля вокруг тоже видны
@@ -23,6 +64,7 @@ export function drawingGrid(svgData, containerSize) {
     if (!(pxPerMm > 0) || !Number.isFinite(pxPerMm)) return null;
     const halfW = containerSize.width / pxPerMm / 2, halfH = containerSize.height / pxPerMm / 2;
     const view = { left: x + w / 2 - halfW, right: x + w / 2 + halfW, top: y + h / 2 - halfH, bottom: y + h / 2 + halfH };
+    const layers = [svgData.activeData, svgData.ghostData, svgData.blueData].filter(Boolean);
     const points = [svgData.activeData, svgData.ghostData].filter(Boolean).flatMap((l) => [...l.a, ...l.b]);
     const origin = { x: Math.min(...points.map((p) => p.x)), y: Math.max(...points.map((p) => p.y)) };
     const step = gridStep(pxPerMm);
@@ -32,32 +74,24 @@ export function drawingGrid(svgData, containerSize) {
     };
     lines(view.left, view.right, origin.x, (v) => `M${v} ${view.top}V${view.bottom}`);
     lines(view.top, view.bottom, origin.y, (v) => `M${view.left} ${v}H${view.right}`);
-    return { ...paths, step, stepPx: step * pxPerMm };
+    return { ...paths, step, cell: labelledCell({ view, origin, step, pxPerMm, layers }) };
 }
 
 export const useDrawingGrid = (svgData, containerSize) => useMemo(() => drawingGrid(svgData, containerSize), [svgData, containerSize]);
 
 const MINOR_OPACITY = 0.035;
 const MAJOR_OPACITY = 0.08;
-export const DrawingGrid = memo(({ grid, color }) => grid && (
-    <g className="no-print" fill="none" stroke={color} strokeWidth={1} pointerEvents="none">
-        <path d={grid.minor} strokeOpacity={MINOR_OPACITY} vectorEffect="non-scaling-stroke" />
-        <path d={grid.major} strokeOpacity={MAJOR_OPACITY} vectorEffect="non-scaling-stroke" />
+const CELL_OPACITY = 0.1;
+export const DrawingGrid = memo(({ grid, color, labelColor }) => grid && (
+    <g className="no-print" pointerEvents="none">
+        <g fill="none" stroke={color} strokeWidth={1}>
+            <path d={grid.minor} strokeOpacity={MINOR_OPACITY} vectorEffect="non-scaling-stroke" />
+            <path d={grid.major} strokeOpacity={MAJOR_OPACITY} vectorEffect="non-scaling-stroke" />
+        </g>
+        <rect x={grid.cell.x} y={grid.cell.y} width={grid.step} height={grid.step} fill={color} fillOpacity={CELL_OPACITY} />
+        <text x={grid.cell.textX} y={grid.cell.textY} textAnchor={grid.cell.anchor} dominantBaseline="central" fontSize={grid.cell.fontSize} fontFamily={MONO_FONT} fill={labelColor}>
+            {grid.cell.text}
+        </text>
     </g>
 ));
 DrawingGrid.displayName = "DrawingGrid";
-
-// Подпись в углу чертежа: шаг мелких линий
-export const GridScale = memo(({ grid }) => grid && (
-    <Box
-        className="no-print"
-        sx={{
-            position: "absolute", left: 8, bottom: 6, px: 0.5, borderRadius: 0.5, display: "flex", alignItems: "center", gap: 0.75,
-            ...NUMERIC_SX, fontSize: "0.75rem", lineHeight: 1.4, color: "text.secondary", bgcolor: "background.paper", pointerEvents: "none"
-        }}
-    >
-        <Box sx={{ width: grid.stepPx, height: 5, border: "1px solid", borderTop: 0 }} />
-        grid {grid.step} mm
-    </Box>
-));
-GridScale.displayName = "GridScale";

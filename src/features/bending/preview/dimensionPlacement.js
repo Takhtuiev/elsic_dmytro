@@ -33,7 +33,8 @@ const ARROW_ASPECT = ARROW_WIDTH / ARROW_LENGTH;
 
 // --- геометрия --------------------------------------------------------------
 
-function clipLength(x1, y1, x2, y2, hw, hh) {
+// Длина части отрезка внутри прямоугольника с центром в начале и полуразмерами hw × hh
+export function clipLength(x1, y1, x2, y2, hw, hh) {
     const dx = x2 - x1;
     const dy = y2 - y1;
     let t0 = 0;

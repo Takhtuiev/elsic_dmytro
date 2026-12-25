@@ -7,7 +7,7 @@ import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 
 import BendProfileRender from "./BendProfileRender";
-import { DrawingGrid, GridScale, useDrawingGrid } from "./DrawingGrid";
+import { DrawingGrid, useDrawingGrid } from "./DrawingGrid";
 import { prepareSvgLayers } from "./prepareSvgLayers";
 import SvgLineChart from "../../../shared/charts/SvgLineChart";
 import { validateProfile } from "../geometry/profileValidation";
@@ -955,7 +955,7 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                 ) : (
                     svgData && (
                         <svg className="bend-preview-svg" viewBox={svgData.viewBox} width="100%" height="100%" preserveAspectRatio="xMidYMid meet" style={{ overflow: "visible" }}>
-                            <DrawingGrid grid={grid} color={theme.palette.text.primary} />
+                            <DrawingGrid grid={grid} color={theme.palette.text.primary} labelColor={theme.palette.text.secondary} />
                             <g transform={visualRotation ? `rotate(${visualRotation},${rotationCenter.x},${rotationCenter.y})` : undefined}>
                                 <BendProfileRender data={svgData.activeData} strokeColor={colors.active.line} fillColor={colors.active.fill} annotationColor={colors.active.annotation} haloColor={theme.palette.background.paper} />
                                 <BendProfileRender data={svgData.ghostData} strokeColor={colors.ghost.line} fillColor={colors.ghost.fill} annotationColor={colors.ghost.annotation} haloColor={theme.palette.background.paper} isGhost />
@@ -964,7 +964,6 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                         </svg>
                     )
                 )}
-                {!validationError && <GridScale grid={grid} />}
             </Box>
 
             <Box className="bend-preview-bottom" sx={{ display: "flex", flexDirection: "column", width: "100%", borderTop: "1px solid", borderColor: "divider" }}>
