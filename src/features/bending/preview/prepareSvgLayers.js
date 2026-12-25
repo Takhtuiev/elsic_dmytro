@@ -118,7 +118,7 @@ const roundedSide = (side, opp, start, end, innerRadius, thickness, trim = {}) =
 const shelfTextWidth = (text, fontSize) => String(text).length * fontSize * CHAR_WIDTH;
 
 // Запрос на подпись длины полки: размерная грань (f0 → f1), наружу — от противоположной грани
-function shelfDimension(f0, f1, o0, o1, lengthText, fontSize, thickness, ends) {
+function shelfDimension(f0, f1, o0, o1, lengthText, fontSize, thickness, beyond) {
     const dx = f1.x - f0.x;
     const dy = f1.y - f0.y;
     const len = Math.hypot(dx, dy);
@@ -158,7 +158,7 @@ function shelfDimension(f0, f1, o0, o1, lengthText, fontSize, thickness, ends) {
         thickness,
         segment: [f0, f1],
         opposite: [o0, o1],
-        ends // [начало, конец]: { next — вершина той же стороны за гибом, rounding — точка скругления у вершины }
+        beyond // [до начала, после конца]: следующая вершина той же стороны за гибом; undefined — торец детали
     };
 }
 
@@ -231,20 +231,11 @@ export const buildLayer = ({
         if (d) dimensions.push(d);
     };
 
-    // Конец полки у вершины k; next — вершина соседней полки за гибом, rounding — ближайшая к вершине точка скругления
-    const shelfEnd = (sideArr, oppArr, k, next) => {
-        const arc = innerRadius > 0 && next ? bendArc(sideArr, oppArr, k, innerRadius, thickness) : null;
-        const distance = (p) => Math.hypot(p.x - sideArr[k].x, p.y - sideArr[k].y);
-        return { next, rounding: arc?.reduce((best, p) => (distance(p) < distance(best) ? p : best)) };
-    };
-
     ctxShelves.slice(start, end).forEach((shelf, j) => {
-        const [ctxCurrent, ctxOpposite] = shelf.isTop ? [ctxSideA, ctxSideB] : [ctxSideB, ctxSideA];
-        const ends = [[start + j, start + j - 1], [start + j + 1, start + j + 2]]
-            .map(([k, next]) => shelfEnd(ctxCurrent, ctxOpposite, k, ctxCurrent[next]));
+        const ctxCurrent = shelf.isTop ? ctxSideA : ctxSideB;
         const current = shelf.isTop ? a : b;
         const opposite = shelf.isTop ? b : a;
-        const d = shelfDimension(current[j], current[j + 1], opposite[j], opposite[j + 1], drawingNumber(shelf.length), fontSize, thickness, ends);
+        const d = shelfDimension(current[j], current[j + 1], opposite[j], opposite[j + 1], drawingNumber(shelf.length), fontSize, thickness, [ctxCurrent[start + j - 1], ctxCurrent[start + j + 2]]);
         if (d) dimensions.push(d);
 
         const bend = ctxBends[start + j];

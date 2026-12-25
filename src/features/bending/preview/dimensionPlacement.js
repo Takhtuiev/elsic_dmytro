@@ -45,7 +45,6 @@ const FIRST_LINE = 10 * SHEET_MM; // от детали до первой раз�
 const NEXT_LINE = 7 * SHEET_MM;   // между размерными линиями; ближе к детали размерную линию не ставят
 const MIN_ARC = 5 * SHEET_MM;     // наименьший радиус дуги угла
 const OVERSHOOT = 2 * SHEET_MM;   // выход выносной линии за размерную
-const CONTOUR_GAP = 1.5 * SHEET_MM; // зазор между деталью и выносной линией
 
 // --- геометрия --------------------------------------------------------------
 
@@ -157,9 +156,7 @@ function shelfCandidates(d) {
 
     const arrowL = ARROW_LENGTH * fontSize;
     // у гиба выносная линия выходит из вершины — пересечения продолжений граней (без зазора)
-    // концы полки: вершина соседней полки за гибом и ближайшая к вершине точка скругления (у торца их нет)
-    const ends = sameDir ? d.ends : [d.ends[1], d.ends[0]];
-    const gap = CONTOUR_GAP * fontSize;
+    const beyond = sameDir ? d.beyond : [d.beyond[1], d.beyond[0]]; // вершины соседних полок за гибами
     const extOver = OVERSHOOT * fontSize;    // выход выносной линии за размерную
     const textGap = 0.2 * fontSize;      // зазор между размерной линией и текстом
     const arrowsInside = length >= 2.6 * arrowL;
@@ -190,18 +187,15 @@ function shelfCandidates(d) {
     sides.forEach(({ n, sheet, cost: sideCost }) => offsets.forEach(({ D0, cost: offsetCost }) => {
         const textBelowLine = up.x * n.x + up.y * n.y < 0;
         const D = sheet + D0;
-        const extensionLine = (vertex, { next, rounding }) => {
-            // Зазор — один и тот же, от апекса (пересечения граней) или угла торца. Начало не внутри детали:
-            // размер, вынесенный через толщину, — за листом; у внутренней стороны — за скруглением
-            const along = next ? faceAlong(vertex, next, n) : 0;
-            const ahead = rounding ? (rounding.x - vertex.x) * n.x + (rounding.y - vertex.y) * n.y : 0;
-            const from = Math.max(along, sheet, ahead) + gap;
+        const extensionLine = (vertex, next) => {
+            // Без зазора: у гиба — от апекса (пересечения граней), у торца — от угла детали
+            const from = next ? faceAlong(vertex, next, n) : sheet;
             const to = D + extOver;
             return from < to ? [add(vertex, n, from), add(vertex, n, to)] : null;
         };
         const a0 = add(p0, n, D);
         const a1 = add(p1, n, D);
-        const extLines = [extensionLine(p0, ends[0]), extensionLine(p1, ends[1])].filter(Boolean);
+        const extLines = [extensionLine(p0, beyond[0]), extensionLine(p1, beyond[1])].filter(Boolean);
         for (const sh of shifts) {
             const isOutside = Math.abs(sh.t) > length / 2;
             // Размерная линия; при стрелках снаружи и вынесенном тексте — продлевается под текст
@@ -278,7 +272,7 @@ function angleCandidates(d) {
         const arcLine = Array.from({ length: steps + 1 }, (_, k) => at(vertex, from + (span * k) / steps, R));
         const extLines = [[u1, legs[0]], [u2, legs[1]]]
             .filter(([, leg]) => leg < R)
-            .map(([u, leg]) => [add(vertex, u, Math.min(leg + CONTOUR_GAP * fontSize, R)), add(vertex, u, R + OVERSHOOT * fontSize)]);
+            .map(([u, leg]) => [add(vertex, u, leg), add(vertex, u, R + OVERSHOOT * fontSize)]);
         return {
             arrows: [curved(a1, bodySign), curved(a2, -bodySign)],
             lines: [...arcLine.slice(1).map((q, k) => [arcLine[k], q]), ...extLines],
