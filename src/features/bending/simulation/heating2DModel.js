@@ -51,12 +51,11 @@ const MIN_GEOMETRIC_STEP_MM = 0.000001;
 const MIN_GRID_NODES_X = 5;
 // Сетка по ширине Y строится без заданной ширины области:
 //  - зона нагрева [0, Z] (Z — конец перехода горячего воздуха проёма, из геометрии короба):
-//    число интервалов подбирается под допустимую ошибку (autoZoneIntervalsY), сгущение там, где по ширине меняется облучённость от ТЭНа;
-//  - за зоной — кандидаты внешних столбцов (шаг растёт в GRID_CANDIDATE_GROWTH_Y раз). Каждый
-//    кандидат с начала расчёта считается как 1D-столбец по толщине (без боковой теплопроводности):
-//    это его собственный нагрев от коробов. Когда крайний 2D-столбец заметно отличается от своего
-//    1D-двойника (боковое тепло дошло до края), в 2D добавляется следующий кандидат.
-//    Температура нового столбца — из его 1D-истории.
+//    число интервалов подбирается под допустимую ошибку (autoZoneIntervalsY), над проёмом шаг постоянный;
+//  - дальше края проёма шаг растёт — по влиянию столбца на результат (gridDensityY);
+//  - за зоной — внешние столбцы. Когда крайний 2D-столбец заметно отличается от своего
+//    1D-двойника (того же места листа без боковой теплопроводности — боковое тепло дошло до края),
+//    в 2D добавляются следующие столбцы. Их температура — из их 1D-истории от начала расчёта.
 const MIN_ZONE_INTERVALS_Y = 4;
 // Наименьшее число интервалов зоны у итогового расчёта. При 4–6 интервалах шаг — как сама щель, край проёма
 // сеткой не разрешён, и её оценка ошибки по ширине неверна даже по знаку (2 мм: факт +0,9 с, оценка −0,3 с);
@@ -75,14 +74,6 @@ const RECONSTRUCTION_ERROR_SHARE = 0.25;
 // вдвое дешевле; без допуска (шаги во всю фазу) оценка по ширине рушится (почти нулевая)
 const Y_SEARCH_INTERVALS_X = 3;
 const Y_SEARCH_TIME_TOLERANCE_K = 1;
-// Контраст сгущения: во сколько раз узлы у края проёма гуще, чем вдали. Подвод тепла с поверхности
-// интегрируется по ячейке, поэтому сгущение нужно лишь для границы зоны гибки (она у края проёма):
-// без него ошибка там скачет с числом узлов (7 мм); 2–3 — монотонно, 10 — на 10–40 % больше узлов
-const RADIATION_GRADIENT_WEIGHT_Y = 2;
-const GRID_CANDIDATE_GROWTH_Y = 1.3;   // рост шага между внешними столбцами
-const MAX_DOMAIN_HALF_WIDTH_MM = 150;  // предел области (численный предохранитель)
-const FIRST_OUTER_STEP_FACTOR = 2;            // первый шаг за зоной нагрева — вдвое крупнее последнего шага в ней
-const RESERVOIR_MAX_ITERATIONS = 3;
 
 // Ограничения солвера и времени расчета
 // Прогресс сообщается при росте на этот шаг (%). Раньше был таймер 40 мс — из-за него
@@ -110,9 +101,9 @@ export const ERROR_RESOLUTION_K = 0.001;
 //  - шаг по времени (A — сумма модулей ошибок шагов, дошедших до этого момента, К): схема второго порядка,
 //    A ∝ dt², следующий член ∝ dt³, т.е. ∝ A^(3/2). Сумма модулей, а не сумма со знаком: ошибки шагов разных
 //    знаков почти гасят друг друга, и при колебаниях ТЭНов их сумма бывает случайно близка к нулю.
-// Коэффициенты — по 252 расчётам (обе линии, 2–10 мм, с колебаниями ТЭНов и без, 118–133 °C, все режимы),
-// повторённым на втрое более мелких сетках и с более мелким шагом: фактическая ошибка — не больше 0,97
-// оценки. Итог сверен с независимым эталоном (явная схема)
+// Коэффициенты — по 252 расчётам (обе линии, 2–10 мм, с колебаниями ТЭНов и без, 118–133 °C, пауза 10 с, все
+// режимы), повторённым на втрое более мелких сетках и с более мелким шагом: фактическая ошибка — не больше
+// 0,78 оценки. При нагреве слабыми ТЭНами 18–31 мин занижен остаток по времени (до 2,9 раза). Итог сверен с независимым эталоном (явная схема)
 const REMAINDER_SHARE = 0.05;
 const REMAINDER_X_PER_K = 0.2;
 const REMAINDER_Y_PER_K = 3;
@@ -560,7 +551,8 @@ function autoCoordinatesX(params, targetK) {
 // перестанет окупаться.
 // onRun(нагрузка подбора, { cpuUnits, Ny } расчёта, узлов по ширине у следующего) — для прогресса;
 // mainCpuAt({ cpuUnits, Ny } расчёта, узлов по ширине) — прогноз нагрузки основного расчёта
-function autoZoneIntervalsY({ thicknessMm, material, machine, simulation, runCache = null }, targetK, onRun = null, mainCpuAt = null, searchGoalK = targetK, gridX = null, timeToleranceK = null) {
+// heatingTimeS — ожидаемое время нагрева (из подбора сетки по толщине)
+function autoZoneIntervalsY({ thicknessMm, material, machine, simulation, heatingTimeS, runCache = null }, targetK, onRun = null, mainCpuAt = null, searchGoalK = targetK, gridX = null, timeToleranceK = null) {
     let cpuUnits = 0;
     // не мельче, чем у основного расчёта (в быстром режиме его шаги крупнее)
     const searchTimeToleranceK = timeToleranceK ?? Math.max(Y_SEARCH_TIME_TOLERANCE_K, resolveSimulationConfig(simulation).timeToleranceK);
@@ -573,6 +565,7 @@ function autoZoneIntervalsY({ thicknessMm, material, machine, simulation, runCac
             gridCoordinatesX: gridX ? gridX.heating : uniformCoordinatesX(thicknessMm, intervalsX),
             gridCoordinatesXPause: gridX ? gridX.pause : null,
             gridZoneIntervalsY: intervals,
+            heatingTimeEstimateS: heatingTimeS,
             subtractError: false,
             runCache
         });
@@ -678,7 +671,7 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, probeTa
     // по ширине: nMin — наименьшее число интервалов, при котором оценка ошибки по ширине верна
     let Y = null, ys = null, nMin = 0, nLow = MIN_ZONE_INTERVALS_Y;
     if (!is1D) {
-        nMin = Math.min(MAX_NODES_Y / 2, resolvingZoneIntervals(material, normalizeMachine(machine), simulation.temperatures.initialC, xs.heatingTimeSeconds));
+        nMin = Math.min(MAX_NODES_Y / 2, resolvingZoneIntervals(material, normalizeMachine(machine), simulation.temperatures.initialC, xs.heatingTimeSeconds, simulation.cooling?.timeSeconds || 0));
         nLow = Math.max(MIN_ZONE_INTERVALS_Y, Math.ceil(nMin / 2));
         // Сетка по толщине у пробных расчётов — по кривизне 1D-профиля: на нагреве Y_SEARCH_INTERVALS_X интервалов,
         // на паузе вдвое больше (слой остывания у поверхностей). При равномерной сетке слой остывания
@@ -691,7 +684,7 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, probeTa
         // закономерно (порядок по паре не ниже 1). Подбора под долю цели нет: пробы дают масштаб, а выбор
         // планировщика проверяется дальше: внутри вилки проверенных чисел — интерполяцией по паре, за её
         // пределами — расчётом при выбранном числе
-        ys = autoZoneIntervalsY({ ...params, simulation: probe }, probeTargetK, null, null, null, searchX, probeTargetK);
+        ys = autoZoneIntervalsY({ ...params, simulation: probe, heatingTimeS: xs.heatingTimeSeconds }, probeTargetK, null, null, null, searchX, probeTargetK);
         const SCHEME_ORDER = 2, MIN_ORDER_Y = 1;
         const orderOf = (e1, n1, e2, n2) => (e1 > 0 && e2 > 0 ? Math.log(e1 / e2) / Math.log(n2 / n1) : NaN);
         let nC = nLow, lowRun = ys.probe(nC);
@@ -725,7 +718,7 @@ function planErrorBudget({ thicknessMm, material, machine, simulation }, probeTa
     const halfX = xs.coords.filter((_, i) => i % 2 === 0 || i === xs.coords.length - 1);
     const coarseX = hasPause && halfX.length >= MIN_GRID_NODES_X ? halfX : xs.coords;
     const Nc = coarseX.length - 1;
-    const ax = simulate2DHeating({ ...params, simulation: probe, subtractError: false, gridCoordinatesX: coarseX, ...(hasPause ? { gridCoordinatesXPause: xs.coords } : {}), ...(is1D ? {} : { gridZoneIntervalsY: nLow }) });
+    const ax = simulate2DHeating({ ...params, simulation: probe, subtractError: false, gridCoordinatesX: coarseX, ...(hasPause ? { gridCoordinatesXPause: xs.coords } : {}), ...(is1D ? {} : { gridZoneIntervalsY: nLow, heatingTimeEstimateS: xs.heatingTimeSeconds }) });
     if (!ax?.temperatureProfile) return null;
     cpuUnits += ax.technicalMetrics.cpuWorkloadUnits;
     // шагов по фазам: у нагрева своя сетка по толщине (реже — в конце нагрева тонких слоёв нет)
@@ -987,18 +980,27 @@ function predictMainCpuUnits(searchRun, nodesX, timeToleranceK, NyMain = searchR
     return searchRun.cpuUnits * perStep * stepCountFactor(Math.max(Y_SEARCH_TIME_TOLERANCE_K, timeToleranceK), timeToleranceK);
 }
 
-// Весовая функция сгущения узлов по ширине: гуще там, где по ширине меняется облучённость от ТЭНа
-// (край проёма короба) — там и граница зоны гибки
-function makeGridWeightY(geometry) {
-    const profile = makeViewFactorProfile(geometry);
-    const gradStep = 1e-3;
-    const radiationGradientAt = (posMm) => Math.abs(profile(posMm + gradStep) - profile(Math.max(0, posMm - gradStep))) / (posMm + gradStep - Math.max(0, posMm - gradStep));
-    let maxRadiationGradient = 0;
-    const scanEndMm = geometry.widthMm / 2 + 4 * geometry.distanceMm;
-    for (let p = 0; p <= scanEndMm; p += 0.05) maxRadiationGradient = Math.max(maxRadiationGradient, radiationGradientAt(p));
-    return (posMm) => 1.0 + (maxRadiationGradient > 0
-        ? RADIATION_GRADIENT_WEIGHT_Y * radiationGradientAt(posMm) / maxRadiationGradient
-        : 0);
+// Длина, на которую тепло растекается по листу за время timeS: L = √(a·t), мм
+function lateralLengthMm(material, temperatureC, timeS) {
+    const p = createMaterialModel(material).get(temperatureC, temperatureC);
+    return 1000 * Math.sqrt(p.k / (p.density * p.cp) * timeS);
+}
+
+// Закон густоты узлов по ширине (доля от густоты над проёмом): столько узлов, сколько столбец значит для
+// результата. Температура меняется по ширине из-за края проёма (y = a); на расстоянии d₁ от него изменение
+// к концу расчёта ослаблено как exp(−d₁²/4L²). Ошибка столбца доходит до выходных точек (ось, граница зоны
+// гибки — не дальше конца зоны нагрева Z) ослабленной функцией Грина: exp(−d₂²/4L²), d₂ = y − Z. Ошибка
+// шага ∝ h², при заданной общей ошибке узлов меньше всего при густоте ∝ (вклад)^⅓:
+//   ρ(y) = exp(−(d₁² + d₂²)/12L²)
+// Над проёмом (y ≤ a) — равномерно: путь «край проёма → столбец → ось» там одной длины. L — за всё время до
+// последнего результата (нагрев и пауза)
+function gridDensityY(machine, lengthMm) {
+    const zoneEndMm = getHeatedZoneEndMm(machine);
+    const slotEndMm = Math.max(...machine.heaters.map((h) => getConvectionZone(h).halfWidthMm));
+    return (y) => {
+        const d1 = Math.max(0, y - slotEndMm), d2 = Math.max(0, y - zoneEndMm);
+        return Math.exp(-(d1 * d1 + d2 * d2) / (12 * lengthMm * lengthMm));
+    };
 }
 
 // Сетка по готовым координатам узлов Y (шаги, половинные ячейки, обратные интервалы)
@@ -1035,73 +1037,49 @@ function gridFromCoordinatesY(coords) {
     return { y, dy, dyHat, invDyH, invDyL, invDyR, nodeCount };
 }
 
-// Накопленный вес сгущения на [0, Z] (от числа интервалов не зависит — один на геометрию короба и зоны)
-const zoneWeightCache = new Map();
-const ZONE_WEIGHT_CACHE_LIMIT = 50;
-function zoneWeightY(zoneEndMm, geometry) {
-    const key = `${zoneEndMm}|${geometry.key}`;
-    if (zoneWeightCache.has(key)) return zoneWeightCache.get(key);
-    const weight = makeGridWeightY(geometry);
-    const steps = 4096;
-    const h = zoneEndMm / steps;
+// Накопленная густота узлов на [0, Z]
+function zoneDensityY(zoneEndMm, density) {
+    const steps = 4096, h = zoneEndMm / steps;
     const cumulative = new Float64Array(steps + 1);
-    let prev = weight(0), minWeight = prev;
+    let prev = density(0);
     for (let i = 1; i <= steps; i++) {
-        const cur = weight(i * h);
+        const cur = density(i * h);
         cumulative[i] = cumulative[i - 1] + 0.5 * (prev + cur) * h;
-        minWeight = Math.min(minWeight, cur);
         prev = cur;
     }
-    const result = { steps, h, cumulative, minWeight, endWeight: prev };
-    if (zoneWeightCache.size >= ZONE_WEIGHT_CACHE_LIMIT) zoneWeightCache.delete(zoneWeightCache.keys().next().value);
-    zoneWeightCache.set(key, result);
-    return result;
+    return { steps, h, cumulative };
 }
 
-// Наименьшее число интервалов зоны, при котором шаг по ширине не больше ⅔ длины бокового растекания тепла
-// L = √(a·t) за время нагрева (RECONSTRUCTION_ERROR_SHARE). Шаг обратно пропорционален весу сгущения:
-// наибольший — там, где вес наименьший
-function resolvingZoneIntervals(material, machine, temperatureC, heatingTimeS) {
-    const p = createMaterialModel(material).get(temperatureC, temperatureC);
-    const lengthMm = 1000 * Math.sqrt(p.k / (p.density * p.cp) * heatingTimeS);
-    const maxStepMm = 4 / 3 * Math.sqrt(RECONSTRUCTION_ERROR_SHARE) * lengthMm;
-    const { steps, cumulative, minWeight } = zoneWeightY(getHeatedZoneEndMm(machine), getHeaterGeometry(machine.heaters[0]));
-    return Math.max(MIN_RESULT_ZONE_INTERVALS_Y, Math.ceil(cumulative[steps] / (minWeight * maxStepMm)));
+// Наименьшее число интервалов зоны, при котором шаг над проёмом не больше ⅔ длины бокового растекания тепла
+// L = √(a·t) за время нагрева (RECONSTRUCTION_ERROR_SHARE)
+function resolvingZoneIntervals(material, machine, temperatureC, heatingTimeS, pauseTimeS) {
+    const maxStepMm = 4 / 3 * Math.sqrt(RECONSTRUCTION_ERROR_SHARE) * lateralLengthMm(material, temperatureC, heatingTimeS);
+    const density = gridDensityY(machine, lateralLengthMm(material, temperatureC, heatingTimeS + pauseTimeS));
+    const { steps, cumulative } = zoneDensityY(getHeatedZoneEndMm(machine), density);
+    return Math.max(MIN_RESULT_ZONE_INTERVALS_Y, Math.ceil(cumulative[steps] / maxStepMm));
 }
 
-// Узлы зоны нагрева [0, Z]: на интервал приходится одинаковый «вес» (intervals интервалов)
-function buildZoneCoordinatesY(zoneEndMm, intervals, geometry) {
-    const { steps, h, cumulative, endWeight } = zoneWeightY(zoneEndMm, geometry);
+// Сетка по ширине: узлы зоны нагрева [0, Z] — на интервал приходится одинаковая накопленная густота (intervals
+// интервалов) — и шаг внешних столбцов за ней по тому же закону. Шаг не больше L: реже температура по
+// ширине уже не прослеживается, а область росла бы рывками
+function buildGridPlanY(machine, intervals, lengthMm) {
+    const zoneEndMm = getHeatedZoneEndMm(machine);
+    const density = gridDensityY(machine, lengthMm);
+    const { steps, h, cumulative } = zoneDensityY(zoneEndMm, density);
     const intervalsReal = Math.max(MIN_ZONE_INTERVALS_Y, intervals);
     const perInterval = cumulative[steps] / intervalsReal;
     const fullNodes = Math.max(MIN_ZONE_INTERVALS_Y - 1, Math.floor(intervalsReal - 0.5));
-    const y = [0];
+    const inner = [0];
     let k = 0;
     for (let n = 1; n <= fullNodes; n++) {
         const target = perInterval * n;
         while (k < steps && cumulative[k + 1] < target) k++;
         const c0 = cumulative[k], c1 = cumulative[Math.min(steps, k + 1)];
-        y.push((k + (c1 > c0 ? (target - c0) / (c1 - c0) : 0)) * h);
+        inner.push((k + (c1 > c0 ? (target - c0) / (c1 - c0) : 0)) * h);
     }
-    y.push(zoneEndMm);
-    // Номинальный шаг у конца зоны (по весовой функции) — плавно зависит от плотности,
-    // в отличие от последнего, дробного интервала
-    y.nominalEndStepMm = perInterval / endWeight;
-    return y;
-}
-
-// Узлы зоны нагрева [0, Z] по весовой функции и кандидаты внешних столбцов за ней
-function buildGridPlanY(machine, zoneIntervals) {
-    const zoneEndMm = getHeatedZoneEndMm(machine);
-    const inner = buildZoneCoordinatesY(zoneEndMm, zoneIntervals, getHeaterGeometry(machine.heaters[0]));
-    // Кандидаты: первый шаг вдвое крупнее номинального шага у конца зоны, дальше растёт
-    const candidates = [zoneEndMm];
-    let h = FIRST_OUTER_STEP_FACTOR * inner.nominalEndStepMm / GRID_CANDIDATE_GROWTH_Y;
-    while (candidates[candidates.length - 1] < MAX_DOMAIN_HALF_WIDTH_MM && candidates.length < MAX_NODES_Y) {
-        h *= GRID_CANDIDATE_GROWTH_Y;
-        candidates.push(Math.min(MAX_DOMAIN_HALF_WIDTH_MM, candidates[candidates.length - 1] + h));
-    }
-    return { zoneEndMm, inner, candidates };
+    inner.push(zoneEndMm);
+    const nextOuterMm = (y) => y + Math.min(lengthMm, perInterval / density(y));
+    return { zoneEndMm, inner, nextOuterMm };
 }
 
 // y — положение столбца по ширине (граничные условия в этой точке); по умолчанию ось
@@ -1394,11 +1372,6 @@ function radiationFractions(geometry) {
     radiationFractionsCache.set(geometry.key, memoFn);
     return memoFn;
 }
-// Облучённость точки листа ТЭНом (видимым через щель)
-function makeViewFactorProfile(geometry) {
-    const fr = radiationFractions(geometry);
-    return (y) => fr(y)[0];
-}
 // Доля полусферы, занятая щелью (ТЭН + стенки, видимые через неё)
 function makeBoxViewFactor(geometry) {
     const fr = radiationFractions(geometry);
@@ -1413,7 +1386,8 @@ function makeExchangeFactor(geometry) {
 // Физический предел множителя radiationGain G. Короб не может излучать больше абсолютно чёрного тела с
 // температурой ТЭНа, занимающего всю щель: G·ε_eff·F ≤ ε_s·F_щели в каждой точке листа (F — коэффициент
 // обмена), т.е. G ≤ ε_s/ε_eff · min_y (F_щели/F)
-const GAIN_LIMIT_SCAN_STEP_MM = 0.05;
+// Точки листа — под равными углами от вертикали под серединой щели: так они охватывают лист любой ширины
+const GAIN_LIMIT_SCAN_ANGLES = 3000;
 function radiationGainLimit(heater, epsS) {
     const geometry = getHeaterGeometry(heater);
     const epsH = heater.box.heaterEmissivity;
@@ -1421,7 +1395,8 @@ function radiationGainLimit(heater, epsS) {
     const box = makeBoxViewFactor(geometry), view = makeExchangeFactor(geometry);
     const f0 = view(0);
     let minRatio = Infinity;
-    for (let y = 0; y <= MAX_DOMAIN_HALF_WIDTH_MM; y += GAIN_LIMIT_SCAN_STEP_MM) {
+    for (let k = 0; k < GAIN_LIMIT_SCAN_ANGLES; k++) {
+        const y = geometry.distanceMm * Math.tan(0.5 * Math.PI * k / GAIN_LIMIT_SCAN_ANGLES);
         const f = view(y);
         if (f > 1e-6 * f0) minRatio = Math.min(minRatio, box(y) / f);
     }
@@ -1445,7 +1420,7 @@ function findViewFactorKinks(geometry) {
     const onSheet = (py, px, dy, dx) => {
         if (Math.abs(dx) < 1e-12) return;
         const y = py + (-h - px) * dy / dx;
-        if (y >= 0 && y <= MAX_DOMAIN_HALF_WIDTH_MM) kinks.push(y);
+        if (y >= 0) kinks.push(y);
     };
     for (let i = 0; i < points.length; i++) {
         for (let k = i + 1; k < points.length; k++) {
@@ -1458,7 +1433,7 @@ function findViewFactorKinks(geometry) {
             for (const ang of [th - dh, th + dh]) onSheet(points[i][0], points[i][1], Math.sin(ang), Math.cos(ang));
         }
     }
-    if (r <= MAX_DOMAIN_HALF_WIDTH_MM) kinks.push(r);
+    kinks.push(r);
     const sorted = kinks.sort((p, q) => p - q);
     return sorted.filter((v, i) => i === 0 || v - sorted[i - 1] > 1e-9);
 }
@@ -2127,7 +2102,8 @@ export function simulate2DHeating(args) {
     // runCache — Map готовых расчётов серии, где меняются только допуски (задачи Grid оптимизатора). Число узлов
     // целое, поэтому близкие допуски дают ту же сетку, а с ней и тот же расчёт: он берётся готовым. repeated в
     // ответе — готов весь расчёт вместе с подбором сеток, то есть и нагрузка та же
-    const { thicknessMm, material, machine, simulation, storeHistory = false, onProgress, gridCoordinatesX = null, gridCoordinatesXPause = null, gridZoneIntervalsY = null, usePlanCache = true, planHolder = null, plan: givenPlan = null, deferRefinement = false, refinements = 0, subtractError = true, meanTargetC = null, meanToleranceK = null, runCache = null } = args;
+    const { thicknessMm, material, machine, simulation, storeHistory = false, onProgress, gridCoordinatesX = null, gridCoordinatesXPause = null, gridZoneIntervalsY = null, heatingTimeEstimateS = null, usePlanCache = true, planHolder = null, plan: givenPlan = null, deferRefinement = false, refinements = 0, subtractError = true, meanTargetC = null, meanToleranceK = null, runCache = null } = args;
+    // heatingTimeEstimateS — ожидаемое время нагрева для расчётов с заданной сеткой (у остальных — из подбора)
     const calculationStart = performance.now();
 
     // --- 7.1. Валидация входных данных ---
@@ -2206,7 +2182,7 @@ export function simulate2DHeating(args) {
     // Сетка по толщине на паузу (перестройка в конце нагрева); null — та же, что на нагреве
     const coordinatesXPause = gridCoordinatesX ? gridCoordinatesXPause : (autoX.pauseCoords || null);
     let Nx = coordinatesX.length;
-    // Сетка по ширине: узлы зоны нагрева сразу в 2D, внешние столбцы — кандидаты (растут по ходу расчёта)
+    // Сетка по ширине: узлы зоны нагрева сразу в 2D, внешние столбцы добавляются по ходу расчёта
     // Интервалы зоны нагрева по ширине: заданные (расчёты подбора) или подобранные под допустимую ошибку
     // Прогресс — доля нагрузки: подбор сеток (известна по факту) + основной расчёт (прогноз)
     const searchCpuX = (autoX ? autoX.cpuUnits : 0) + (budget ? budget.cpuUnits : 0);
@@ -2223,16 +2199,21 @@ export function simulate2DHeating(args) {
         onProgress(searchPercent, { calculationTimeMs: performance.now() - calculationStart, cpuWorkloadUnits: done });
     };
     const zoneIntervalsGiven = gridZoneIntervalsY || (budget ? budget.zoneIntervalsY : null);
-    const autoY = cfg.is1D || zoneIntervalsGiven ? null : autoZoneIntervalsY({ thicknessMm, material, machine, simulation: simulationParts, runCache }, cfg.gridErrorYK, reportSearch, mainCpuAt);
+    const autoY = cfg.is1D || zoneIntervalsGiven ? null : autoZoneIntervalsY({ thicknessMm, material, machine, simulation: simulationParts, heatingTimeS: autoX?.heatingTimeSeconds, runCache }, cfg.gridErrorYK, reportSearch, mainCpuAt);
     if (!cfg.is1D && !zoneIntervalsGiven && !autoY) return makeError("Grid Y selection failed.");
     // не реже сетки, при которой оценка ошибки по ширине верна: она вычитается из результата
-    const zoneIntervals = zoneIntervalsGiven || (autoY && Math.max(autoY.intervals, corrected && autoX ? resolvingZoneIntervals(material, mach, simulation.temperatures.initialC, autoX.heatingTimeSeconds) : 0));
+    const zoneIntervals = zoneIntervalsGiven || (autoY && Math.max(autoY.intervals, corrected && autoX ? resolvingZoneIntervals(material, mach, simulation.temperatures.initialC, autoX.heatingTimeSeconds, simulation.cooling?.timeSeconds || 0) : 0));
+    // Ожидаемое время нагрева: заданное, из подбора сетки по толщине или наибольшее допустимое
+    const expectedHeatingS = simulation.target.type === "time" ? simulation.target.value : (autoX?.heatingTimeSeconds ?? heatingTimeEstimateS ?? simulation.maxTimeSeconds);
+    const pauseS = simulation.cooling?.timeSeconds || 0;
     // Подбор сеток — часть работы расчёта
     const searchCpuUnits = searchCpuX + (autoY ? autoY.cpuUnits : 0);
-    // Расчёт определяют исходные данные, сетки и допуск по времени. Допуск по ширине решает ещё, когда область
-    // растёт вбок: у готового расчёта хранится промежуток допусков, при которых все эти решения те же
+    // Допуск, по которому область растёт вбок, — допуск по ширине, округлённый вниз до степени двойки: у близких
+    // допусков область растёт одинаково, и готовый расчёт серии годится им всем
+    const growthToleranceK = 2 ** Math.floor(Math.log2(cfg.gridErrorYK));
+    // Расчёт определяют исходные данные, сетки и допуски по времени и роста области
     const runKey = runCache && !planned ? cacheKeyOf({
-        thicknessMm, material, machine, simulation: { ...simulation, accuracyMode: null }, coordinatesX, coordinatesXPause, zoneIntervals,
+        thicknessMm, material, machine, simulation: { ...simulation, accuracyMode: null }, coordinatesX, coordinatesXPause, zoneIntervals, expectedHeatingS, growthToleranceK,
         timeTolerancesK: [cfg.timeToleranceK, cfg.heatingTimeToleranceK], subtractError, meanTargetC, storeHistory
     }) : null;
     // Предупреждения о сетках — по допускам этого расчёта: готовый мог делаться под другие
@@ -2241,7 +2222,7 @@ export function simulate2DHeating(args) {
         ...(!budget && autoX && overTarget(x, cfg.gridErrorXK) ? [`Grid error X ${x.toFixed(3)} K exceeds the target ${cfg.gridErrorXK} K.`] : []),
         ...(!budget && autoY && overTarget(y, cfg.gridErrorYK) ? [`Grid error Y ${y.toFixed(3)} K exceeds the target ${cfg.gridErrorYK} K.`] : [])
     ];
-    const ready = runKey && runCache.get(runKey)?.find((r) => cfg.gridErrorYK >= r.growthRangeK[0] && cfg.gridErrorYK < r.growthRangeK[1]);
+    const ready = runKey && runCache.get(runKey);
     if (ready) {
         const repeated = ready.searchCpuUnits.has(searchCpuUnits);
         ready.searchCpuUnits.add(searchCpuUnits);
@@ -2252,7 +2233,7 @@ export function simulate2DHeating(args) {
             technicalMetrics: { ...ready.result.technicalMetrics, calculationTimeMs: performance.now() - calculationStart, cpuWorkloadUnits: searchCpuUnits + ready.mainCpuUnits }
         };
     }
-    const planY = cfg.is1D ? null : buildGridPlanY(mach, zoneIntervals);
+    const planY = cfg.is1D ? null : buildGridPlanY(mach, zoneIntervals, lateralLengthMm(material, simulation.temperatures.initialC, expectedHeatingS + pauseS));
     const activeY = cfg.is1D ? [0] : planY.inner.slice();
     let Ny = activeY.length;
 
@@ -2501,7 +2482,9 @@ export function simulate2DHeating(args) {
     let currentStepCpuUnits = 0;
     let heatingProfileC = null;
     let heatingXCoords = null;      // сетка по толщине конца нагрева (после неё сетка перестраивается)
-    let heatingReservoirC = null;
+    // профили 1D-столбцов в конце нагрева: столбцы, вошедшие в 2D на паузе, берут профиль конца нагрева из
+    // своей 1D-истории (записывается, когда столбец проходит по журналу конец нагрева)
+    const heatingReservoirC = [];
     let heatingActiveNy = 0;
     // Цель по средней при гибке: скорость нагрева в узлах в конце нагрева (К/с, наружная нумерация, heatingRateNy
     // столбцов) и наибольшая |T″| на оси (К/с²) — ошибка сдвига конца нагрева
@@ -2572,7 +2555,6 @@ export function simulate2DHeating(args) {
     // Прогресс основного расчёта: время нагрева известно из 1D-расчёта оси при подборе сетки (в 2D
     // нагрев на несколько процентов дольше — прогресс нагрева упирается в свою долю); доля нагрева —
     // по цене фаз в 1D-расчёте (узлы × шаги)
-    const expectedHeatingS = targetType === "time" ? targetValue : (autoX ? autoX.heatingTimeSeconds : maxTimeSeconds);
     const heatingShare = (() => {
         if (!(totalCoolingTime > 0)) return 1;
         if (!autoX) return expectedHeatingS / (expectedHeatingS + totalCoolingTime);
@@ -2610,12 +2592,7 @@ export function simulate2DHeating(args) {
         currentPhase = "cooling";
         gridErr.heatingEnd = gridErr.now;
         const currentBuffer = buffers[step % 3];
-        if (planY) {
-            // профили 1D-столбцов в конце нагрева: столбцы, вошедшие в 2D позже, берут профиль конца
-            // нагрева из своей 1D-истории (записывается, когда столбец проходит по журналу конец нагрева)
-            heatingReservoirC = candY.map(() => null);
-            heatingActiveNy = Ny;
-        }
+        heatingActiveNy = Ny;
         heatingProfileC = exportFieldC(currentBuffer);
         heatingXCoords = Array.from(gridX.x);
         heatingTimeSteps = countTimeSteps;
@@ -2649,28 +2626,36 @@ export function simulate2DHeating(args) {
     let { invDxH, invDxL, invDxR } = gridX;
     let { invDyH, invDyL, invDyR } = gridY;
 
-    // --- 7.4a. Динамическая ширина области: 1D-столбцы-кандидаты и рост 2D-области ---
-    // reservoir[c] — профиль по толщине кандидата c (К), без боковой теплопроводности; нужен только
-    // в момент, когда кандидат входит в 2D. Поэтому столбцы не считаются на каждом шаге: принятые шаги
-    // пишутся в журнал, и столбец проходит по журналу (той же схемой и теми же шагами, что 2D — его
-    // вход в 2D не вносит разницы схем) только когда становится нужен.
-    // activeCandidate[j] — индекс кандидата для 2D-столбца j (−1 — узел зоны нагрева).
-    const candY = planY ? planY.candidates : [];
-    const reservoir = candY.map(() => new Float64Array(Nx).fill(initTK));
-    const reservoirPrev = candY.map(() => new Float64Array(Nx).fill(initTK));
-    const reservoirAt = candY.map(() => 0);         // сколько записей журнала столбец уже прошёл
-    const reservoirGrid = candY.map(() => 0);       // на какой сетке по толщине его профиль
+    // --- 7.4a. Динамическая ширина области: внешние 1D-столбцы и рост 2D-области ---
+    // Внешние столбцы нумеруются от края зоны нагрева (0). reservoir[c] — профиль по толщине столбца c (К) без
+    // боковой теплопроводности. Нужен он только у края 2D-области и в момент входа столбца в 2D, поэтому
+    // столбцы не считаются на каждом шаге: принятые шаги пишутся в журнал, и столбец проходит по журналу (той
+    // же схемой и теми же шагами, что 2D — его вход в 2D не вносит разницы схем) только когда становится нужен.
+    // outerColumn[j] — номер внешнего столбца у 2D-столбца j (−1 — узел зоны нагрева).
+    const outerY = [], outerBc = [], reservoir = [], reservoirPrev = [];
+    const reservoirAt = [];             // сколько записей журнала столбец уже прошёл
+    const reservoirGrid = [];           // на какой сетке по толщине его профиль
     // журнал принятых шагов: шаг матрицы dtR (у BDF2 — dt/a0), добавка истории histF·E(n)−E(n−1),
     // доля шага alpha (шаг точно до цели), время конца шага (граничные условия нагрева), фаза, сетка
     const stepLog = [];
     // сетки по толщине (0 — нагрева, 1 — паузы) и перенос профиля с сетки нагрева на сетку паузы
     const columnGrids = [{ invDxH, invDxL, invDxR, Nx }];
     let remapColumn = null;
-    const activeCandidate = activeY.map(() => -1);
-    if (planY) activeCandidate[activeCandidate.length - 1] = 0; // край зоны нагрева = кандидат 0
-    let edgeCandidate = 0;              // кандидат, совпадающий с краем 2D-области
+    const outerColumn = activeY.map(() => -1);
     let domainLimitReached = false;
-    const bcCand = planY ? createBoundaryContext(mach, material, gridFromCoordinatesY(candY.length > 1 ? candY : [candY[0], candY[0] + 1]), ambient) : null;
+    const addOuterColumn = (y) => {
+        outerY.push(y);
+        outerBc.push(createBoundaryContext(mach, material, gridFromCoordinatesY([y, y + 1]), ambient));
+        reservoir.push(new Float64Array(columnGrids[0].Nx).fill(initTK));
+        reservoirPrev.push(new Float64Array(columnGrids[0].Nx).fill(initTK));
+        reservoirAt.push(0);
+        reservoirGrid.push(0);
+        heatingReservoirC.push(null);
+    };
+    if (planY) {
+        addOuterColumn(planY.zoneEndMm);    // край зоны нагрева
+        outerColumn[outerColumn.length - 1] = 0;
+    }
 
     // Один шаг 1D-столбца c (прогонка по толщине, итерации по нелинейности)
     const advanceColumn = (c, g, e) => {
@@ -2678,14 +2663,14 @@ export function simulate2DHeating(args) {
         const Told = reservoir[c], Tprev = reservoirPrev[c];
         const resA = new Float64Array(n), resB = new Float64Array(n), resC = new Float64Array(n), resR = new Float64Array(n);
         const resHist = new Float64Array(n);
-        const heating = e.phase === "heating";
-        if (heating) updateBoundaryContextForTime(bcCand, e.t);
+        const heating = e.phase === "heating", bcOut = outerBc[c];
+        if (heating) updateBoundaryContextForTime(bcOut, e.t);
         for (let i = 0; i < n; i++) {
             const props = matModel.get(Told[i] - 273.15, Tprev[i] - 273.15);
             resHist[i] = e.histF > 0 ? e.histF * props.density * props.cp * (Told[i] - Tprev[i]) : 0;
         }
         const resT = Float64Array.from(Told);
-        for (let it = 0; it < RESERVOIR_MAX_ITERATIONS; it++) {
+        for (let it = 0; it < MAX_PICARD_ITERATIONS; it++) {
             for (let i = 0; i < n; i++) {
                 const Tk = resT[i];
                 const props = matModel.get(Tk - 273.15, Told[i] - 273.15);
@@ -2704,18 +2689,18 @@ export function simulate2DHeating(args) {
                     const T2 = Tk * Tk, T3 = T2 * Tk, T4 = T2 * T2;
                     let q, dq;
                     if (heating) {
-                        const f = top ? bcCand.viewFactorsTop[c] : bcCand.viewFactorsBot[c];
-                        const hConv = top ? bcCand.precalcConvTopH[c] : bcCand.precalcConvBotH[c];
-                        const air = top ? bcCand.precalcConvTopAir[c] : bcCand.precalcConvBotAir[c];
-                        const radBase = top ? bcCand.radFactorTopBase : bcCand.radFactorBotBase;
-                        const heaterK4 = top ? bcCand.T_top_K_4 : bcCand.T_bot_K_4;
-                        const loss = top ? bcCand.radLossTop[c] : bcCand.radLossBot[c];
-                        const envK4 = top ? bcCand.envTopK4[c] : bcCand.envBotK4[c];
+                        const f = top ? bcOut.viewFactorsTop[0] : bcOut.viewFactorsBot[0];
+                        const hConv = top ? bcOut.precalcConvTopH[0] : bcOut.precalcConvBotH[0];
+                        const air = top ? bcOut.precalcConvTopAir[0] : bcOut.precalcConvBotAir[0];
+                        const radBase = top ? bcOut.radFactorTopBase : bcOut.radFactorBotBase;
+                        const heaterK4 = top ? bcOut.T_top_K_4 : bcOut.T_bot_K_4;
+                        const loss = top ? bcOut.radLossTop[0] : bcOut.radLossBot[0];
+                        const envK4 = top ? bcOut.envTopK4[0] : bcOut.envBotK4[0];
                         q = hConv * (air - Tk) + radBase * f * (heaterK4 - T4) + loss * (envK4 - T4);
                         dq = -hConv - 4 * (radBase * f + loss) * T3;
                     } else {
-                        q = hCooling * (bcCand.ambientTemperatureK - Tk) + bcCand.radFactorAmbient * (bcCand.surroundingsK_4 - T4);
-                        dq = -hCooling - 4 * bcCand.radFactorAmbient * T3;
+                        q = hCooling * (bcOut.ambientTemperatureK - Tk) + bcOut.radFactorAmbient * (bcOut.surroundingsK_4 - T4);
+                        dq = -hCooling - 4 * bcOut.radFactorAmbient * T3;
                     }
                     b -= e.dtR * g.invDxH[i] * dq;
                     r += e.dtR * g.invDxH[i] * (q - dq * Tk);
@@ -2745,7 +2730,7 @@ export function simulate2DHeating(args) {
     // нагрева (для выдачи), при переходе на сетку паузы — перенести на неё
     const catchUpColumn = (c) => {
         const keepHeatingEnd = () => {
-            if (heatingReservoirC && !heatingReservoirC[c]) heatingReservoirC[c] = Array.from(reservoir[c], (v) => v - 273.15);
+            if (!heatingReservoirC[c]) heatingReservoirC[c] = Array.from(reservoir[c], (v) => v - 273.15);
         };
         for (let k = reservoirAt[c]; k < stepLog.length; k++) {
             const e = stepLog[k];
@@ -2769,14 +2754,13 @@ export function simulate2DHeating(args) {
         stepLog.push({ dtR, histF, alpha, t: time, phase: currentPhase, grid: columnGrids.length - 1 });
     };
 
-    // Добавить в 2D столбец кандидата c: перестройка раскладки и перенос полей
+    // Добавить в 2D внешний столбец c: перестройка раскладки и перенос полей
     // newBuf — номер слоя только что принятого шага: ему — текущий профиль 1D-столбца, прошлым — прошлый
     const addColumn = (c, newBuf) => {
         const oldNy = Ny, oSX = strideX, oSY = strideY;
         const oldBuffers = buffers;
-        activeY.push(candY[c]);
-        activeCandidate.push(c);
-        edgeCandidate = c;
+        activeY.push(outerY[c]);
+        outerColumn.push(c);
         Ny = activeY.length;
         size2D = Nx * Ny;
         bandAlongX = Nx < Ny;
@@ -2821,7 +2805,7 @@ export function simulate2DHeating(args) {
 
     // Перестройка сетки по толщине (конец нагрева → пауза). Поля переносятся кубической интерполяцией
     // Лагранжа по 4 ближайшим узлам старой сетки; ошибка самой интерполяции — разность с интерполяцией
-    // по 5 узлам (на порядок точнее) — добавляется к ошибке сетки по толщине. 1D-столбцы-кандидаты
+    // по 5 узлам (на порядок точнее) — добавляется к ошибке сетки по толщине. Внешние 1D-столбцы
     // переносятся так же, когда проходят по журналу конец нагрева; профиль конца нагрева остаётся на
     // своей сетке
     const remeshX = (newCoords) => {
@@ -2901,43 +2885,53 @@ export function simulate2DHeating(args) {
     // 1/(d·√(2πe)); t — не больше времени до последнего результата (конец паузы). Отсюда допустимое
     // отклонение края — допуск, делённый на это ослабление (но не больше 1: дальше края ошибка не
     // растёт). Задан целью, а не текущей оценкой: область растёт одинаково в расчётах подбора и в основном
+    const edgeDiffusivity = () => {
+        const TK = buffers[step % 3][lastY * strideY];
+        const props = matModel.get(TK - 273.15, TK - 273.15);
+        return props.k / (props.density * props.cp);
+    };
     const edgeInfluence = () => {
         const d = (activeY[activeY.length - 1] - planY.zoneEndMm) * 1e-3;
         if (!(d > 0)) return 1;
         const tLeft = (currentPhase === "heating" ? Math.max(0, expectedHeatingS - time) + totalCoolingTime : Math.max(0, totalCoolingTime - coolingTimeElapsed));
         if (!(tLeft > 0)) return 0;
-        const TK = buffers[step % 3][lastY * strideY];
-        const props = matModel.get(TK - 273.15, TK - 273.15);
-        const a = props.k / (props.density * props.cp);
+        const a = edgeDiffusivity();
         const t = Math.min(tLeft, d * d / (2 * a));
         const green = Math.exp(-d * d / (4 * a * t)) / Math.sqrt(4 * Math.PI * a * t);
         return Math.min(1, 2 * gridY.dyHat[lastY] * 1e-3 * green);
     };
-    // допуски по ширине, при которых область растёт так же (runCache)
-    const growthRangeK = [0, Infinity];
 
-    // Боковое тепло дошло до края (2D-край отличается от своего 1D-двойника больше допуска) —
-    // следующий кандидат становится 2D-столбцом. Двойник края идёт по журналу каждый шаг, следующий
-    // кандидат догоняет журнал в момент входа в 2D
-    const growDomainIfNeeded = (T, newBuf) => {
-        catchUpColumn(edgeCandidate);
+    // Боковое тепло дошло до края (2D-край отличается от своего 1D-двойника больше допуска) — в 2D
+    // добавляются следующие столбцы. Сколько: за неявный шаг dt отклонение проходит за край на расстояние s
+    // ослабленным как exp(−s/√(a·dt)), поэтому область продлевается на s = √(a·dt)·ln(отклонение/допуск) — иначе
+    // при крупных шагах (долгий нагрев) тепло обгоняло бы рост области. Двойник края идёт по журналу каждый
+    // шаг, новый столбец догоняет журнал в момент входа в 2D.
+    // Каждый сдвиг края оставляет в поле свою ошибку обрезки, и они складываются. Поэтому допуск — на весь
+    // расчёт, а краю — его доля по времени, что он стоит на месте (как у шага по времени): сумма не больше допуска
+    let edgeSinceS = 0;
+    const growDomainIfNeeded = (T, newBuf, dtStep) => {
+        const edge = outerY.length - 1;
+        catchUpColumn(edge);
         let deviation = 0;
         for (let i = 0; i < Nx; i++) {
-            deviation = Math.max(deviation, Math.abs(T[i * strideX + lastY * strideY] - reservoir[edgeCandidate][i]));
+            deviation = Math.max(deviation, Math.abs(T[i * strideX + lastY * strideY] - reservoir[edge][i]));
         }
-        const edgeErrorK = deviation * edgeInfluence();
-        if (edgeErrorK <= cfg.gridErrorYK) {
-            growthRangeK[0] = Math.max(growthRangeK[0], edgeErrorK);
-            return;
+        const edgeErrorK = deviation * edgeInfluence(), stepLengthMm = 1000 * Math.sqrt(edgeDiffusivity() * dtStep);
+        const now = time + coolingTimeElapsed;
+        const errorAtShareK = edgeErrorK * (expectedHeatingS + totalCoolingTime) / (now - edgeSinceS);
+        let c = edge, beyondK = errorAtShareK;  // beyondK — та часть, что пройдёт дальше столбца c
+        while (beyondK > growthToleranceK) {
+            if (Ny >= MAX_NODES_Y) {
+                domainLimitReached = true;
+                return;
+            }
+            addOuterColumn(planY.nextOuterMm(outerY[c]));
+            edgeSinceS = now;
+            c++;
+            catchUpColumn(c);
+            addColumn(c, newBuf);
+            beyondK = errorAtShareK * Math.exp(-(outerY[c] - outerY[edge]) / stepLengthMm);
         }
-        growthRangeK[1] = Math.min(growthRangeK[1], edgeErrorK);
-        if (edgeCandidate >= candY.length - 1) {
-            domainLimitReached = true;
-            return;
-        }
-        const c = edgeCandidate + 1;
-        catchUpColumn(c);
-        addColumn(c, newBuf);
     };
 
 // --- 7.4b. Ошибка расчёта: уравнение переноса ошибки ---
@@ -2980,7 +2974,7 @@ export function simulate2DHeating(args) {
         m: null,          // смещение ячейки по X и Y (средний запас тепла минус узловой, Дж/м³): [m(n−1), m(n)]
         layers: null,     // T(n−1), T(n−2) — для производных по времени
         rate: null,       // производная поля по времени нагрева: [S(n−1), S(n)] (meanTargetC)
-        timeSourceSkip: 0,
+        newColumns: [],   // столбцы, у которых ещё нет своих слоёв истории: { j, wait — сколько шагов ждать }
         rhs: null, sol: null,
         now: null,        // на текущий момент
         heatingEnd: null, // снимок в конце нагрева
@@ -3132,8 +3126,7 @@ export function simulate2DHeating(args) {
         // пока не накопятся свои слои (2 шага). В остальной области он считается как обычно
         gridErr.layers = gridErr.layers ? gridErr.layers.map(remap) : null;
         if (gridErr.rate) gridErr.rate = gridErr.rate.map(remap);
-        gridErr.newColumnsFrom = oldNy;
-        gridErr.timeSourceSkip = 2;
+        for (let j = oldNy; j < Ny; j++) gridErr.newColumns.push({ j, wait: 2 });
         gridErr.rhs = gridErr.sol = null;
     };
     const allocErrorFields = (Told) => {
@@ -3189,7 +3182,7 @@ export function simulate2DHeating(args) {
         const rate = inPause ? gridErr.rate : null, rateRhs = rate ? new Float64Array(size2D) : null;
         let axisTau = 0;
         const useTime = timeSpec && timeSpec.kind;
-        const noHistoryFrom = gridErr.timeSourceSkip > 0 ? gridErr.newColumnsFrom : Ny;
+        const noHistoryFrom = gridErr.newColumns.length ? gridErr.newColumns[0].j : Ny;
         const h2 = timeSpec ? timeSpec.h2 : 0, h1 = timeSpec ? timeSpec.h1 : 0, h0 = timeSpec ? timeSpec.h0 : 0;
         // производные по времени в узле по слоям t(n+1), t(n), t(n−1), t(n−2) (время от t(n))
         const second = (vA, vB, vC) => timeSecondDerivative(vA, vB, vC, h2, h1);
@@ -3382,7 +3375,7 @@ export function simulate2DHeating(args) {
         for (const k of ["X", "Y"]) { const old = Mf[k][0]; Mf[k] = [Mf[k][1], MN[k]]; MN[k] = old; }
         L2.set(Told);
         gridErr.layers = [L2, L1];
-        if (gridErr.timeSourceSkip > 0) gridErr.timeSourceSkip--;
+        gridErr.newColumns = gridErr.newColumns.filter((c) => --c.wait > 0);
         if (target) {
             gridErr.heatingTime = heatingTimeError(Tout, target);
             rebaseErrorsToTarget(Tout, Told, target);
@@ -4135,7 +4128,8 @@ export function simulate2DHeating(args) {
         // --- Рост области по ширине (только когда 1D-столбцы догнали 2D) ---
         if (planY) {
             logStep(dtStep, stepIsBdf2 ? bdfA2 / bdfA0 : 0, targetStepInfo ? targetStepInfo.alpha : 1);
-            growDomainIfNeeded(buffers[newIdx], newIdx);
+            // между полушагами пробы первого шага — нет: их сумма сравнивается с целым шагом узел в узел
+            if (probeStage !== 1) growDomainIfNeeded(buffers[newIdx], newIdx, dtStep);
         }
         // --- Отчет о прогрессе в UI ---
         if (onProgress) {
@@ -4241,14 +4235,14 @@ export function simulate2DHeating(args) {
     if (!heatingXCoords) heatingXCoords = Array.from(gridX.x);
     const NxHeating = heatingXCoords.length;
     const pauseProfileC = exportFieldC(buffers[finalCurIdx]);
-    if (heatingProfileC.length !== NxHeating * Ny && heatingReservoirC) {
+    if (heatingProfileC.length !== NxHeating * Ny) {
         // Столбцы, вошедшие в 2D во время паузы: профиль конца нагрева — из их 1D-истории
         const full = new Float64Array(NxHeating * Ny);
         for (let i = 0; i < NxHeating; i++) {
             for (let j = 0; j < Ny; j++) {
                 full[i * Ny + j] = j < heatingActiveNy
                     ? heatingProfileC[i * heatingActiveNy + j]
-                    : heatingReservoirC[activeCandidate[j]][i];
+                    : heatingReservoirC[outerColumn[j]][i];
             }
         }
         heatingProfileC = full;
@@ -4345,7 +4339,7 @@ export function simulate2DHeating(args) {
         warnings.push({ code: "nearEquilibrium", params: { seconds: Math.round(accuracyMetrics.heatingTimePerKelvinS) } });
     }
     if (domainLimitReached) {
-        warnings.push({ code: "domainWidth", params: { width: MAX_DOMAIN_HALF_WIDTH_MM } });
+        warnings.push({ code: "domainWidth", params: { width: Math.round(activeY[lastY]) } });
     }
     // Сетки подобраны дешёвыми расчётами (1D по толщине, грубый 2D по ширине): полный расчёт может
     // выйти за цель. Если не помогло и уплотнение плана — сообщаем, когда превышение различимо
@@ -4433,7 +4427,7 @@ export function simulate2DHeating(args) {
     };
     // прерванный расчёт не полный — в серию не идёт
     if (runKey && status?.type !== "abort") {
-        runCache.set(runKey, [...(runCache.get(runKey) || []), { growthRangeK, searchCpuUnits: new Set([searchCpuUnits]), mainCpuUnits: totalCpuUnits - searchCpuUnits, warnings, result }]);
+        runCache.set(runKey, { searchCpuUnits: new Set([searchCpuUnits]), mainCpuUnits: totalCpuUnits - searchCpuUnits, warnings, result });
     }
     return result;
 }

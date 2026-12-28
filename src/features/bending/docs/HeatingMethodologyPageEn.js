@@ -100,10 +100,11 @@ const sections = [
                 <P>
                     The width of the region is not fixed in advance but grows during the calculation ({OWN}). The heating
                     zone extends from the axis to the end of the hot-air transition at the slot (see section 6). Beyond it
-                    lie columns of the sheet that are calculated from the start in one dimension, through the thickness
-                    only: their own heating by the boxes without lateral heat. When the outermost column of the 2D region
-                    differs noticeably from its 1D twin (lateral heat has reached the edge), the next column is added with
-                    the temperature from its 1D history. The region is limited to 150 mm from the axis.
+                    the columns of the sheet are calculated in one dimension, through the thickness only: their own heating
+                    by the boxes without lateral heat. When the outermost column of the 2D region differs noticeably from
+                    its 1D twin (lateral heat has reached the edge), the region is extended by further columns with the
+                    temperature from their 1D history — by the distance that heat travels in one time step. There is no
+                    preset width limit: the region grows as long as lateral heat noticeably affects the result.
                 </P>
                 <P>
                     There is also a one-dimensional mode: only the thickness on the slot axis, without lateral heat flow.
@@ -403,7 +404,7 @@ const sections = [
             <>
                 <Bullets
                     items={[
-                        <><b>Discretisation in space</b> — a conservative control-volume scheme on non-uniform meshes through the thickness and across the width <Cite k="patankar" />. The distribution of the nodes is {OWN}: through the thickness they are denser where the temperature profile is more curved (at the surfaces), and heating and pause have their own meshes; across the width they are denser at the edge of the slot.</>,
+                        <><b>Discretisation in space</b> — a conservative control-volume scheme on non-uniform meshes through the thickness and across the width <Cite k="patankar" />. The distribution of the nodes is {OWN}: through the thickness they are denser where the temperature profile is more curved (at the surfaces), and heating and pause have their own meshes; across the width the step is constant over the slot and grows beyond it: the farther a column is from the edge of the slot (distance <M>d_1</M>) and from the end of the heating zone (<M>d_2</M>), the less it affects the result. The node density is <M>{String.raw`\rho=\exp\!\left(-\frac{d_1^2+d_2^2}{12\,a\,t}\right)`}</M>, where <M>a</M> is the thermal diffusivity and <M>t</M> the duration of heating and pause.</>,
                         <><b>Time scheme</b> — the implicit BDF2 method (backward differentiation formula of second order) with a variable step, formulated for the enthalpy <Cite k="hairer" />. The first step of a phase and the steps after jumps in the boundary conditions use the implicit Euler method. BDF2 is applied when the ratio of neighbouring steps is <M>{String.raw`\omega<1+\sqrt2`}</M> — the limit of zero-stability of BDF2 on a variable grid <Cite k="grigorieff" />.</>,
                         <><b>Nonlinearity</b> (radiation <M>T^4</M>, heat capacity in the glass transition) — Picard iterations (fixed-point iteration: the coefficients are recalculated with the latest approximation) in every step <Cite k="patankar" />. The iterations continue while their remaining error (estimated from the speed of convergence) is greater than 1% of the tolerance of the time step: it is then small compared with the error of the step itself. The rule follows <Cite k="hairer" />, where 1–10% is recommended for this share.</>,
                         <><b>System of linear equations</b> in each step — a band matrix, LU decomposition (into a lower L and an upper U triangular matrix) <Cite k="press" />. The decomposition is reused for the error estimate.</>,
@@ -467,9 +468,11 @@ const sections = [
                 <P>
                     The estimate was checked in two ways. 216 calculations were compared with an independent calculation by a
                     different method (an explicit scheme on a fine mesh); a further 252 were repeated on meshes three times
-                    finer and with finer time steps: two lines, sheets of 2–10 mm, all accuracy modes, with and without
-                    oscillation of the heater temperature. The actual error was never greater than the one shown: in the least
-                    favourable case it reached 0.97 of it.
+                    finer and with finer time steps: two lines, sheets of 2–10 mm, a pause of 10 s, all accuracy modes, with
+                    and without oscillation of the heater temperature. The actual error was never greater than the one shown:
+                    in the least favourable case it reached 0.78 of it. Outside these conditions the estimate can be too low:
+                    with 18–31 minutes of heating by weak heaters the temperature error reached 0.7 K with 0.5 K shown, and
+                    when bending without a pause the error of the zone limit reached 0.2 mm with 0.08 mm shown.
                 </P>
                 <P>
                     An accuracy mode consists of two numbers that are the same for all heating targets: the largest temperature

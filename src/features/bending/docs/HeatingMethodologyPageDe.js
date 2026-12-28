@@ -101,11 +101,12 @@ const sections = [
                 <P>
                     Die Breite des Gebiets wird nicht vorgegeben, sondern wächst während der Rechnung ({OWN}). Die
                     Heizzone reicht von der Achse bis zum Ende des Heißluftübergangs am Schlitz (siehe Abschnitt 6).
-                    Dahinter liegen Plattenspalten, die von Anfang an eindimensional, nur über die Dicke, gerechnet
-                    werden: ihre eigene Erwärmung durch die Kästen ohne seitliche Wärme. Weicht die äußerste Spalte des
-                    2D-Gebiets merklich von ihrem 1D-Zwilling ab (die seitliche Wärme hat den Rand erreicht), wird die
-                    nächste Spalte mit der Temperatur aus ihrer 1D-Historie hinzugefügt. Grenze des Gebiets: 150 mm ab
-                    der Achse.
+                    Dahinter werden die Plattenspalten eindimensional, nur über die Dicke, gerechnet: ihre eigene
+                    Erwärmung durch die Kästen ohne seitliche Wärme. Weicht die äußerste Spalte des 2D-Gebiets merklich
+                    von ihrem 1D-Zwilling ab (die seitliche Wärme hat den Rand erreicht), wird das Gebiet um weitere
+                    Spalten mit der Temperatur aus ihrer 1D-Historie verlängert, und zwar um die Strecke, die die Wärme
+                    in einem Zeitschritt zurücklegt. Eine fest vorgegebene Breitengrenze gibt es nicht: Das Gebiet
+                    wächst, solange die seitliche Wärme das Ergebnis merklich beeinflusst.
                 </P>
                 <P>
                     Es gibt auch einen eindimensionalen Modus: nur die Dicke auf der Schlitzachse, ohne seitlichen
@@ -402,7 +403,7 @@ const sections = [
             <>
                 <Bullets
                     items={[
-                        <><b>Ortsdiskretisierung</b> — konservatives Kontrollvolumen-Schema auf ungleichmäßigen Gittern über Dicke und Breite <Cite k="patankar" />. Die Knotenverteilung ist {OWN}: Über die Dicke verdichten sich die Knoten dort, wo das Temperaturprofil stärker gekrümmt ist (an den Oberflächen), Erwärmung und Pause haben eigene Gitter; über die Breite liegen die Knoten am Schlitzrand dichter.</>,
+                        <><b>Ortsdiskretisierung</b> — konservatives Kontrollvolumen-Schema auf ungleichmäßigen Gittern über Dicke und Breite <Cite k="patankar" />. Die Knotenverteilung ist {OWN}: Über die Dicke verdichten sich die Knoten dort, wo das Temperaturprofil stärker gekrümmt ist (an den Oberflächen), Erwärmung und Pause haben eigene Gitter; über die Breite ist die Schrittweite über dem Schlitz konstant und nimmt dahinter zu: Je weiter eine Spalte vom Schlitzrand (Abstand <M>d_1</M>) und vom Ende der Heizzone (<M>d_2</M>) entfernt ist, desto weniger beeinflusst sie das Ergebnis. Die Knotendichte ist <M>{String.raw`\rho=\exp\!\left(-\frac{d_1^2+d_2^2}{12\,a\,t}\right)`}</M> mit der Temperaturleitfähigkeit <M>a</M> und der Dauer <M>t</M> von Erwärmung und Pause.</>,
                         <><b>Zeitschema</b> — implizites BDF2-Verfahren (Backward Differentiation Formula, Rückwärtsdifferenzenformel zweiter Ordnung) mit variabler Schrittweite, formuliert für die Enthalpie <Cite k="hairer" />. Erster Schritt einer Phase und Schritte nach Sprüngen der Randbedingungen — implizites Euler-Verfahren. BDF2 wird bei einem Verhältnis benachbarter Schritte <M>{String.raw`\omega<1+\sqrt2`}</M> angewandt — der Grenze der Nullstabilität von BDF2 auf variablem Gitter <Cite k="grigorieff" />.</>,
                         <><b>Nichtlinearität</b> (Strahlung <M>T^4</M>, Wärmekapazität im Glasübergang) — Picard-Iterationen (Fixpunktiteration: Koeffizienten werden mit der letzten Näherung neu berechnet) in jedem Schritt <Cite k="patankar" />. Die Iterationen laufen, solange ihr Restfehler (abgeschätzt aus der Konvergenzgeschwindigkeit) größer als 1 % der Toleranz des Zeitschritts ist: Dann ist er klein gegenüber dem Fehler des Schritts selbst. Die Regel folgt <Cite k="hairer" />, wo für diesen Anteil 1–10 % empfohlen werden.</>,
                         <><b>Lineares Gleichungssystem</b> je Schritt — Bandmatrix, LU-Zerlegung (in eine untere L- und eine obere U-Dreiecksmatrix) <Cite k="press" />. Die Zerlegung wird für die Fehlerabschätzung wiederverwendet.</>,
@@ -466,9 +467,12 @@ const sections = [
                 <P>
                     Die Abschätzung wurde auf zwei Wegen geprüft. 216 Rechnungen wurden mit einer unabhängigen Rechnung
                     nach einem anderen Verfahren verglichen (explizites Schema auf feinem Gitter), weitere 252 wurden auf
-                    dreifach feineren Gittern und mit feineren Zeitschritten wiederholt: zwei Linien, Platten 2–10 mm, alle
-                    Genauigkeitsmodi, mit und ohne Schwankungen der Heizkörpertemperatur. Der tatsächliche Fehler lag nie
-                    über dem angezeigten: Im ungünstigsten Fall erreichte er das 0,97-Fache davon.
+                    dreifach feineren Gittern und mit feineren Zeitschritten wiederholt: zwei Linien, Platten 2–10 mm,
+                    Pause 10 s, alle Genauigkeitsmodi, mit und ohne Schwankungen der Heizkörpertemperatur. Der tatsächliche
+                    Fehler lag nie über dem angezeigten: Im ungünstigsten Fall erreichte er das 0,78-Fache davon. Außerhalb
+                    dieser Bedingungen kann die Abschätzung zu niedrig ausfallen: Bei 18–31 Minuten Erwärmung mit schwachen
+                    Heizkörpern betrug der Temperaturfehler bis zu 0,7 K bei angezeigten 0,5 K, beim Biegen ohne Pause der
+                    Fehler der Biegezonengrenze bis zu 0,2 mm bei angezeigten 0,08 mm.
                 </P>
                 <P>
                     Der Genauigkeitsmodus besteht aus zwei Zahlen, die für alle Heizziele gleich sind: dem größten
