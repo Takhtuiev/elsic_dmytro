@@ -1,5 +1,5 @@
-// Общая вёрстка страниц методики (RU / DE): страница задаётся данными — разделы, итог, литература.
-// Тексты — в HeatingMethodologyPage.js и HeatingMethodologyPageDe.js
+// Общая вёрстка страниц методики: страница задаётся данными — разделы, итог, литература. Тексты — в
+// HeatingMethodologyPage{De,En,Uk,Ru}.js, формулы — в formulas.js
 import React from "react";
 import { Box, Chip, Container, List, ListItem, Paper, Stack, Typography } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
@@ -354,7 +354,7 @@ export function MethodologyPage({ chip, overline, title, subtitle, abstract, sec
     );
 }
 
-// Литература — одна на обе страницы; порядок = номера [n] (по первому упоминанию в тексте).
+// Литература — одна на все языки; порядок = номера [n] (по первому упоминанию в тексте).
 // Все DOI сверены с Crossref
 export const REFERENCES = [
     {

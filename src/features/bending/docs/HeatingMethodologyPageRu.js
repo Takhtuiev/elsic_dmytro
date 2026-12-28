@@ -1,10 +1,11 @@
 // Методика теплового расчёта (RU). Описывает модель из simulation/heating2DModel.js —
-// при изменении модели обновлять вместе с немецкой версией (HeatingMethodologyPageDe.js).
+// при изменении модели обновлять все страницы вместе (De, En, Uk, Ru); формулы — в formulas.js.
 // Правило текста: у каждого заимствованного метода и формулы — ссылка [n] на литературу;
 // собственные решения помечены как разработанные для данной задачи; аббревиатура расшифровывается
 // при первом упоминании
 import React from "react";
 import { Bullets, Cite, CrossSectionFigure, Formula, Legend, M, MethodologyPage, Note, P, REFERENCES, Steps } from "./MethodologyLayout";
+import { FORMULAS, errorBound } from "./formulas";
 
 const OWN = "разработано для данной задачи";
 
@@ -116,7 +117,7 @@ const sections = [
             <>
                 <Formula
                     title="Нестационарная теплопроводность в сечении"
-                    tex={String.raw`\rho\,c_p(T)\,\frac{\partial T}{\partial t}=\frac{\partial}{\partial x}\!\left(\lambda\,\frac{\partial T}{\partial x}\right)+\frac{\partial}{\partial y}\!\left(\lambda\,\frac{\partial T}{\partial y}\right)`}
+                    tex={FORMULAS.conduction}
                     source={<>Источник: уравнение теплопроводности (закон Фурье) для двумерного случая без внутренних источников тепла <Cite k="holman" />.</>}
                 >
                     Плотность <M>\rho</M> и теплопроводность <M>\lambda</M> — постоянные из библиотеки материалов;
@@ -131,7 +132,7 @@ const sections = [
                 </P>
                 <Formula
                     title="Теплоёмкость в зоне стеклования"
-                    tex={String.raw`H_{ex}(T)=\begin{cases}0, & T\le T_1\\[2pt] \dfrac{\Delta c_p}{2w}\,(T-T_1)^2, & T_1<T<T_2\\[6pt] \Delta c_p\,(T-T_g), & T\ge T_2\end{cases}\qquad \bar c_p=c_{p0}+\frac{H_{ex}(T^{\,n+1})-H_{ex}(T^{\,n})}{T^{\,n+1}-T^{\,n}}`}
+                    tex={FORMULAS.heatCapacity}
                     source={<>Источник: скачок теплоёмкости при стекловании — <Cite k="wunderlich" />; теплоёмкость шага как разностное отношение энтальпии (метод кажущейся теплоёмкости) — <Cite k="voller" />. Форма перехода — {OWN}.</>}
                 >
                     <M>{String.raw`T_{1,2}=T_g\mp w/2`}</M>, <M>{String.raw`\Delta c_p=c_{p0}\,(k_g-1)`}</M>. На шаге
@@ -164,7 +165,7 @@ const sections = [
                 </P>
                 <Formula
                     title="Температура ТЭНа во времени"
-                    tex={String.raw`T_h(t)=T_a+k_h\,(T_{reg}-T_a)+A\,\frac{\arcsin\!\big(s\,\sin(2\pi\,(t+\varphi)/P)\big)}{\arcsin s}`}
+                    tex={FORMULAS.heaterTemperature}
                     source={<>Модель — {OWN}.</>}
                 >
                     <M>T_a</M> — температура воздуха цеха, <M>{String.raw`T_{reg}`}</M> — уставка регулятора,{" "}
@@ -218,7 +219,7 @@ const sections = [
                 </P>
                 <Formula
                     title="Тепловой поток в поверхность"
-                    tex={String.raw`q(y)=G\,\varepsilon_{eff}\,\sigma\,\big(F_h+c\,F_w\big)\big(T_h^4-T^4\big)+\varepsilon_{p,eff}\,\sigma\,F_p\big(T_p^4-T^4\big)+\varepsilon_s\,\sigma\,\big(1-F_h-F_w-F_p\big)\big(T_{sur}^4-T^4\big)+H(y)\,\big(T_{air}(y)-T\big)`}
+                    tex={FORMULAS.surfaceFlux}
                     source={<>Источник: лучистый обмен серых тел по закону Стефана–Больцмана с коэффициентами облучённости и конвективный теплообмен по закону Ньютона–Рихмана <Cite k="holman" />. Множитель <M>G</M>, яркость стенок <M>c</M> и разделение полусферы на ТЭН, стенки, профиль и окружение — {OWN}.</>}
                 />
                 <Legend
@@ -235,7 +236,7 @@ const sections = [
                 />
                 <Formula
                     title="Геометрия короба и доли излучения"
-                    tex={String.raw`F_j(y)=\tfrac12\sum_{k:\;j_k=j}\big(\sin\varphi_{k+1}-\sin\varphi_k\big),\qquad j\in\{h,\,w,\,p\},\qquad \varepsilon_{eff}=\Big(\tfrac1{\varepsilon_h}+\tfrac1{\varepsilon_s}-1\Big)^{-1},\quad \varepsilon_{p,eff}=\Big(\tfrac1{\varepsilon_p}+\tfrac1{\varepsilon_s}-1\Big)^{-1}`}
+                    tex={FORMULAS.viewFactors}
                     source={<>Источник: метод натянутых нитей Хоттеля для двумерной геометрии с затеняющими поверхностями — доля полусферы, видимая из бесконечно узкой полоски, равна <M>{String.raw`\tfrac12\Delta\sin\varphi`}</M> по угловому интервалу <Cite k="modest" />; <M>{String.raw`\varepsilon_{eff}`}</M> — обмен между двумя серыми поверхностями <Cite k="holman" />. Перебор интервалов по событиям — {OWN}.</>}
                 >
                     Короб задаётся в справочнике профилей коробов (Box profiles) своим сечением. Стенка — ломаная
@@ -253,7 +254,7 @@ const sections = [
                 </Formula>
                 <Formula
                     title="Температура наружных граней профиля"
-                    tex={String.raw`T_p=T_{air}+\beta\,\big(\bar T_h-T_{air}\big)`}
+                    tex={FORMULAS.profileTemperature}
                     source={<>{OWN}: линейная связь нагрева профиля с нагревом ТЭНа в установившемся режиме; коэффициент <M>{String.raw`\beta`}</M> определяется одним замером.</>}
                 >
                     Профиль массивный и прогревается за десятки минут, поэтому колебания регулятора он сглаживает:{" "}
@@ -266,7 +267,7 @@ const sections = [
                 </Formula>
                 <Formula
                     title="Предел множителя G"
-                    tex={String.raw`G\ \le\ \frac{\varepsilon_s}{\varepsilon_{eff}}\,\min_y\frac{F_h(y)+F_w(y)}{F_h(y)+c\,F_w(y)}`}
+                    tex={FORMULAS.gainLimit}
                     source={<>Следует из закона Стефана–Больцмана: щель не может излучать больше абсолютно чёрного тела с температурой ТЭНа, занимающего всю щель <Cite k="holman" />. Проверка в расчёте — {OWN}.</>}
                 >
                     <M>G</M> может быть немного больше 1, но не больше этого предела. Без яркости стенок (<M>c=0</M>) для
@@ -277,7 +278,7 @@ const sections = [
                 </Formula>
                 <Formula
                     title="Конвекция: горячий воздух над проёмом"
-                    tex={String.raw`w(y)=\begin{cases}1, & y\le a\\[2pt] \tfrac12\big(1+\cos\frac{\pi\,(y-a)}{c\,h}\big), & a<y<a+c\,h\\[4pt] 0, & y\ge a+c\,h\end{cases}\qquad \begin{aligned}H&=w\,h_b+(1-w)\,h_a\\ T_{air}&=w\,T_h+(1-w)\,T_a\end{aligned}`}
+                    tex={FORMULAS.hotAir}
                     source={<>Модель зоны горячего воздуха — {OWN}; параметры <M>h_b</M>, <M>h_a</M>, <M>c</M> — эффективные, определяются по измерениям.</>}
                 >
                     Под проёмом — горячий воздух короба с коэффициентом <M>h_b</M>, вдали — воздух цеха с{" "}
@@ -311,15 +312,15 @@ const sections = [
                 </P>
                 <Formula
                     title="Тепловой поток на паузе"
-                    tex={String.raw`q=h_p\,\big(T_a-T\big)+\varepsilon_s\,\sigma\,\big(T_{sur}^4-T^4\big)`}
+                    tex={FORMULAS.pauseFlux}
                     source={<>Источник: конвекция по закону Ньютона–Рихмана и излучение серой поверхности в окружение <Cite k="holman" />.</>}
                 >
                     <M>h_p</M> — коэффициент теплоотдачи при переносе (настройки расчёта: Pause before bending → Air
                     convection).
                 </Formula>
                 <P>
-                    На паузе поверхность остывает, а температура по толщине выравнивается: тепло идёт из горячей
-                    середины к поверхностям. Поэтому зона гибки определяется по полю в момент гибки, а не в конце
+                    На паузе поверхность остывает, а температура по толщине выравнивается: тепло идёт из ещё
+                    горячих слоёв в более холодные. Поэтому зона гибки определяется по полю в момент гибки, а не в конце
                     нагрева, и длительность паузы прямо влияет на результат.
                 </P>
             </>
@@ -341,7 +342,7 @@ const sections = [
                 />
                 <Formula
                     title="Критерий по минимальной температуре"
-                    tex={String.raw`\min_{x}\,T\big(x,\,0,\,t_{heat}\big)=T_{target},\qquad T_{target}^{\,default}=\tfrac12\big(T_{f,min}+T_{f,max}\big)`}
+                    tex={FORMULAS.minCriterion}
                     source={<>Критерий и цель по умолчанию (середина диапазона формования) — {OWN}.</>}
                 />
                 <P>
@@ -365,7 +366,7 @@ const sections = [
                 </P>
                 <Formula
                     title="Полуширина зоны гибки"
-                    tex={String.raw`b=\max\Big\{\,y:\ \min_{x}\,T\big(x,\,y,\,t_{bend}\big)\ \ge\ T_{f,min}\Big\}`}
+                    tex={FORMULAS.bendZone}
                     source={<>Критерий — {OWN}; <M>{String.raw`T_{f,min}`}</M> — по данным производителя материала.</>}
                 >
                     Ширина зоны — <M>2b</M>. Если минимальная температура формования не задана, граница берётся по{" "}
@@ -414,7 +415,7 @@ const sections = [
                 </P>
                 <Formula
                     title="Оценка ошибки сверху"
-                    tex={String.raw`\begin{aligned}e_{max}&=r_x+r_y+r_t+e_{Pic}\\[4pt] r_x&=|e_x|\,\big(0{,}05+0{,}2\,|e_x|\big)\\ r_y&=|e_y|\,\big(0{,}05+c_y\,|e_y|\big)\\ r_t&=0{,}1\,A_t^{\,3/2}\end{aligned}`}
+                    tex={errorBound(true)}
                     source={<>Вид слагаемых — следующие члены разложения ошибки схемы второго порядка; коэффициенты (для температур в кельвинах) — {OWN}: по сравнению с расчётами на мелких сетках и с мелким шагом, с запасом.</>}
                 >
                     <M>r_x</M>, <M>r_y</M>, <M>r_t</M> — неточность оценки по толщине, по ширине и по времени;{" "}
@@ -453,7 +454,7 @@ const sections = [
                 </P>
                 <Formula
                     title="Ошибка времени нагрева и границы зоны"
-                    tex={String.raw`\Delta t = \frac{|e|}{\dot T},\qquad \Delta b = \frac{|e|}{\left|\partial T/\partial y\right|}`}
+                    tex={FORMULAS.timeError}
                     source={<>Пересчёт — {OWN}.</>}
                 >
                     Ошибка <M>e</M> температуры, которой задана цель, сдвигает время нагрева на{" "}

@@ -1,9 +1,10 @@
-// Methodik der Wärmeberechnung (DE). Übersetzung von HeatingMethodologyPage.js — beide Seiten
-// beschreiben das Modell aus simulation/heating2DModel.js und werden gemeinsam aktualisiert.
+// Methodik der Wärmeberechnung (DE). Die Seiten De, En, Uk und Ru beschreiben das Modell aus
+// simulation/heating2DModel.js und werden gemeinsam aktualisiert; die Formeln stehen in formulas.js.
 // Regel: jede übernommene Methode und Formel mit Literaturverweis [n]; eigene Lösungen als für diese
 // Aufgabe entwickelt gekennzeichnet; Abkürzungen bei der ersten Verwendung ausgeschrieben
 import React from "react";
 import { Bullets, Cite, CrossSectionFigure, Formula, Legend, M, MethodologyPage, Note, P, REFERENCES, Steps } from "./MethodologyLayout";
+import { FORMULAS, errorBound } from "./formulas";
 
 const OWN = "für diese Aufgabe entwickelt";
 
@@ -61,7 +62,7 @@ const sections = [
                 <P>
                     In diesen Arbeiten bestrahlen die Strahler die Platte flächig gleichmäßig, ein eindimensionales (1D)
                     Modell über die Dicke genügt. In der Biegemaschine ist es anders: Der Schlitz des Kastens ist schmal
-                    (in der Maschinenbibliothek 10 mm) und nah an der Platte, Einstrahlung und Heißluft ändern sich über
+                    (im Maschinenkatalog 10 mm) und nah an der Platte, Einstrahlung und Heißluft ändern sich über
                     die Breite stark, und die Wärme fließt aus dem erwärmten Streifen seitlich ab. Deshalb ist das Modell
                     zweidimensional (2D). Von Buffel et al. <Cite k={["buffel2015", "buffel2017"]} /> übernommen ist der
                     physikalische Ansatz: Randbedingung an der Oberfläche, Wärmeleitung im Inneren, Prüfung durch
@@ -121,22 +122,22 @@ const sections = [
             <>
                 <Formula
                     title="Instationäre Wärmeleitung im Querschnitt"
-                    tex={String.raw`\rho\,c_p(T)\,\frac{\partial T}{\partial t}=\frac{\partial}{\partial x}\!\left(\lambda\,\frac{\partial T}{\partial x}\right)+\frac{\partial}{\partial y}\!\left(\lambda\,\frac{\partial T}{\partial y}\right)`}
+                    tex={FORMULAS.conduction}
                     source={<>Quelle: Wärmeleitungsgleichung (Fourier-Gesetz) im zweidimensionalen Fall ohne innere Wärmequellen <Cite k="holman" />.</>}
                 >
-                    Dichte <M>\rho</M> und Wärmeleitfähigkeit <M>\lambda</M> sind Konstanten aus der
-                    Werkstoffbibliothek; die spezifische Wärmekapazität hängt von der Temperatur ab.
+                    Dichte <M>\rho</M> und Wärmeleitfähigkeit <M>\lambda</M> sind Konstanten aus dem
+                    Werkstoffkatalog; die spezifische Wärmekapazität hängt von der Temperatur ab.
                 </Formula>
                 <P>
                     Beim Glasübergang steigt die Wärmekapazität eines amorphen Polymers, auch von PVC, sprunghaft{" "}
-                    <Cite k="wunderlich" />. Der Sprung wird durch den Faktor <M>k_g</M> (tgSpecificHeatJumpFactor) und
+                    <Cite k="wunderlich" />. Der Sprung wird durch den Faktor <M>k_g</M> (Werkstoff: Sprung der Wärmekapazität bei Tg) und
                     die Übergangsbreite <M>w</M> um die Glasübergangstemperatur <M>T_g</M> beschrieben: unterhalb{" "}
                     <M>{String.raw`c_p=c_{p0}`}</M>, oberhalb <M>{String.raw`k_g\,c_{p0}`}</M>, dazwischen linear
                     (linearer Übergang — {OWN}). Zweckmäßig über die Überschussenthalpie:
                 </P>
                 <Formula
                     title="Wärmekapazität im Glasübergang"
-                    tex={String.raw`H_{ex}(T)=\begin{cases}0, & T\le T_1\\[2pt] \dfrac{\Delta c_p}{2w}\,(T-T_1)^2, & T_1<T<T_2\\[6pt] \Delta c_p\,(T-T_g), & T\ge T_2\end{cases}\qquad \bar c_p=c_{p0}+\frac{H_{ex}(T^{\,n+1})-H_{ex}(T^{\,n})}{T^{\,n+1}-T^{\,n}}`}
+                    tex={FORMULAS.heatCapacity}
                     source={<>Quelle: Sprung der Wärmekapazität beim Glasübergang — <Cite k="wunderlich" />; Wärmekapazität des Schritts als Differenzenquotient der Enthalpie (Methode der scheinbaren Wärmekapazität) — <Cite k="voller" />. Form des Übergangs — {OWN}.</>}
                 >
                     <M>{String.raw`T_{1,2}=T_g\mp w/2`}</M>, <M>{String.raw`\Delta c_p=c_{p0}\,(k_g-1)`}</M>. Im
@@ -163,7 +164,7 @@ const sections = [
             <>
                 <P first>
                     Der Regler hält die Solltemperatur an seinem Fühler, der Heizkörper selbst ist heißer. Der
-                    Zusammenhang wird durch den Faktor <M>k_h</M> (heaterTemperatureFactor) beschrieben. Ein
+                    Zusammenhang wird durch den Faktor <M>k_h</M> (Maschine: Temperaturfaktor des Heizkörpers) beschrieben. Ein
                     Zweipunktregler oder PID-Regler (Proportional-Integral-Differential-Regler) erzeugt periodische
                     Schwankungen der Heizkörpertemperatur. Deren Modell ist {OWN}: Die Schwankungen werden durch
                     Amplitude, Periode, Phase und Form beschrieben, die aus einer Temperaturaufzeichnung an der Maschine
@@ -171,7 +172,7 @@ const sections = [
                 </P>
                 <Formula
                     title="Heizkörpertemperatur über der Zeit"
-                    tex={String.raw`T_h(t)=T_a+k_h\,(T_{reg}-T_a)+A\,\frac{\arcsin\!\big(s\,\sin(2\pi\,(t+\varphi)/P)\big)}{\arcsin s}`}
+                    tex={FORMULAS.heaterTemperature}
                     source={<>Modell — {OWN}.</>}
                 >
                     <M>T_a</M> — Lufttemperatur der Halle, <M>{String.raw`T_{reg}`}</M> — Sollwert des Reglers,{" "}
@@ -231,32 +232,32 @@ const sections = [
                 </P>
                 <Formula
                     title="Wärmestrom in die Oberfläche"
-                    tex={String.raw`q(y)=G\,\varepsilon_{eff}\,\sigma\,\big(F_h+c\,F_w\big)\big(T_h^4-T^4\big)+\varepsilon_{p,eff}\,\sigma\,F_p\big(T_p^4-T^4\big)+\varepsilon_s\,\sigma\,\big(1-F_h-F_w-F_p\big)\big(T_{sur}^4-T^4\big)+H(y)\,\big(T_{air}(y)-T\big)`}
+                    tex={FORMULAS.surfaceFlux}
                     source={<>Quelle: Strahlungsaustausch grauer Körper nach dem Stefan-Boltzmann-Gesetz mit Einstrahlzahlen und konvektiver Wärmeübergang nach dem Newtonschen Abkühlungsgesetz <Cite k="holman" />. Faktor <M>G</M>, Wandhelligkeit <M>c</M> und Aufteilung der Halbkugel in Heizkörper, Wände, Profil und Umgebung — {OWN}.</>}
                 />
                 <Legend
                     items={[
                         [String.raw`\sigma`, "Stefan-Boltzmann-Konstante;"],
                         [String.raw`F_h,\,F_w,\,F_p`, "Anteile der Halbkugel eines Plattenpunkts (abhängig von y), die der Heizkörper, die durch den Schlitz sichtbaren Kastenwände und die Außenflächen des Profils einnehmen; der Rest ist Umgebung;"],
-                        [String.raw`c`, "Helligkeit der Wände im Schlitz relativ zum Heizkörper, 0 bis 1 (Wall brightness);"],
+                        [String.raw`c`, "Helligkeit der Wände im Schlitz relativ zum Heizkörper, 0 bis 1 (Kastenprofil: Wandhelligkeit c);"],
                         [String.raw`T_p`, "Temperatur der Außenflächen des Profils;"],
                         [String.raw`\varepsilon_{eff},\,\varepsilon_{p,eff}`, "effektive Emissionsgrade der Paare „Heizkörper — Platte“ und „Profil — Platte“ (graue Flächen);"],
-                        [String.raw`G`, "Strahlungsfaktor (radiationGain): Korrektur für Ungenauigkeit von Temperatur und Emissionsgrad des Heizkörpers und Verluste; effektiver Parameter, aus Messungen bestimmt;"],
-                        [String.raw`T_{sur}`, "Temperatur der umgebenden Flächen — Wände, Maschinengestell (Ambient radiation);"],
+                        [String.raw`G`, "Strahlungsfaktor (Maschine: Strahlungsfaktor): Korrektur für Ungenauigkeit von Temperatur und Emissionsgrad des Heizkörpers und Verluste; effektiver Parameter, aus Messungen bestimmt;"],
+                        [String.raw`T_{sur}`, "Temperatur der umgebenden Flächen — Wände, Maschinengestell (Berechnungsparameter: Umgebungsstrahlung);"],
                         [String.raw`H(y),\,T_{air}(y)`, "Wärmeübergangskoeffizient und Lufttemperatur an der Oberfläche."]
                     ]}
                 />
                 <Formula
                     title="Geometrie des Heizkastens und Strahlungsanteile"
-                    tex={String.raw`F_j(y)=\tfrac12\sum_{k:\;j_k=j}\big(\sin\varphi_{k+1}-\sin\varphi_k\big),\qquad j\in\{h,\,w,\,p\},\qquad \varepsilon_{eff}=\Big(\tfrac1{\varepsilon_h}+\tfrac1{\varepsilon_s}-1\Big)^{-1},\quad \varepsilon_{p,eff}=\Big(\tfrac1{\varepsilon_p}+\tfrac1{\varepsilon_s}-1\Big)^{-1}`}
+                    tex={FORMULAS.viewFactors}
                     source={<>Quelle: Methode der gekreuzten Fäden nach Hottel für zweidimensionale Geometrie mit abschattenden Flächen — der von einem unendlich schmalen Streifen sichtbare Anteil der Halbkugel ist <M>{String.raw`\tfrac12\Delta\sin\varphi`}</M> über das Winkelintervall <Cite k="modest" />; <M>{String.raw`\varepsilon_{eff}`}</M> — Austausch zwischen zwei grauen Flächen <Cite k="holman" />. Durchlauf der Intervalle nach Ereignissen — {OWN}.</>}
                 >
-                    Der Heizkasten wird in der Bibliothek der Kastenprofile (Box profiles) durch seinen Querschnitt
-                    beschrieben. Die Wand ist ein Polygonzug des halben Querschnitts (Wall contour, Punkte{" "}
+                    Der Heizkasten wird im Katalog der Kastenprofile durch seinen Querschnitt
+                    beschrieben. Die Wand ist ein Polygonzug des halben Querschnitts (Wandkontur, Punkte{" "}
                     <M>(y,\,x)</M>: <M>y</M> — quer von der Schlitzachse, <M>x</M> — von den Lippenenden nach oben in den
                     Kasten), die zweite Hälfte ist gespiegelt. Der Heizkörper ist ein Oval auf der Schlitzachse: Breite und
-                    Höhe, Unterkante in der Höhe Offset über den Lippenenden; die Enden sind Halbkreise. Die Platte liegt
-                    im Abstand <M>h</M> von den Lippenenden (Distance to sheet, Maschinenparameter).
+                    Höhe, Unterkante im Versatz über den Lippenenden; die Enden sind Halbkreise. Die Platte liegt
+                    im Abstand <M>h</M> von den Lippenenden (Maschine: Abstand zur Platte).
                     Vom Plattenpunkt aus werden die Richtungen <M>{String.raw`\varphi`}</M> zur Normalen durch
                     „Ereignisse“ in Intervalle geteilt: Richtungen zu den Ecken der Kontur und Tangenten an den
                     Heizkörper. Innerhalb eines Intervalls trifft der Strahl zuerst immer dasselbe Hindernis{" "}
@@ -268,13 +269,13 @@ const sections = [
                 </Formula>
                 <Formula
                     title="Temperatur der Außenflächen des Profils"
-                    tex={String.raw`T_p=T_{air}+\beta\,\big(\bar T_h-T_{air}\big)`}
+                    tex={FORMULAS.profileTemperature}
                     source={<>{OWN}: lineare Kopplung der Profilerwärmung an die Erwärmung des Heizkörpers im eingeschwungenen Zustand; der Koeffizient <M>{String.raw`\beta`}</M> wird mit einer Messung bestimmt.</>}
                 >
                     Das Profil ist massiv und erwärmt sich über Dutzende Minuten, daher glättet es die Schwankungen des
                     Reglers: <M>{String.raw`\bar T_h`}</M> ist die mittlere Heizkörpertemperatur über den Zyklus. Die
                     Erwärmung des Profils über die Luft ist proportional zur Erwärmung des Heizkörpers; der Anteil{" "}
-                    <M>{String.raw`\beta`}</M> (Profile heating) hängt von der Bauart des Kastens ab, nicht vom Betrieb,
+                    <M>{String.raw`\beta`}</M> (Kastenprofil: Profilerwärmung β) hängt von der Bauart des Kastens ab, nicht vom Betrieb,
                     und wird mit einem Thermoelement an der Außenfläche der warmgelaufenen Maschine bestimmt. Ohne Angabe
                     hat das Profil Lufttemperatur: Es wirkt trotzdem auf die Platte, indem es deren Strahlung reflektiert
                     (<M>{String.raw`\varepsilon_p`}</M> von Aluminium ist klein). Bei den ersten Teilen nach dem Einschalten
@@ -282,7 +283,7 @@ const sections = [
                 </Formula>
                 <Formula
                     title="Obergrenze des Faktors G"
-                    tex={String.raw`G\ \le\ \frac{\varepsilon_s}{\varepsilon_{eff}}\,\min_y\frac{F_h(y)+F_w(y)}{F_h(y)+c\,F_w(y)}`}
+                    tex={FORMULAS.gainLimit}
                     source={<>Folgt aus dem Stefan-Boltzmann-Gesetz: Der Schlitz kann nicht mehr abstrahlen als ein schwarzer Körper mit der Heizkörpertemperatur, der den ganzen Schlitz ausfüllt <Cite k="holman" />. Prüfung in der Rechnung — {OWN}.</>}
                 >
                     <M>G</M> kann etwas größer als 1 sein, aber nicht größer als diese Grenze. Ohne Wandhelligkeit{" "}
@@ -294,12 +295,12 @@ const sections = [
                 </Formula>
                 <Formula
                     title="Konvektion: Heißluft über dem Schlitz"
-                    tex={String.raw`w(y)=\begin{cases}1, & y\le a\\[2pt] \tfrac12\big(1+\cos\frac{\pi\,(y-a)}{c\,h}\big), & a<y<a+c\,h\\[4pt] 0, & y\ge a+c\,h\end{cases}\qquad \begin{aligned}H&=w\,h_b+(1-w)\,h_a\\ T_{air}&=w\,T_h+(1-w)\,T_a\end{aligned}`}
+                    tex={FORMULAS.hotAir}
                     source={<>Modell der Heißluftzone — {OWN}; die Parameter <M>h_b</M>, <M>h_a</M>, <M>c</M> sind effektiv und werden aus Messungen bestimmt.</>}
                 >
                     Unter dem Schlitz — Heißluft des Kastens mit dem Koeffizienten <M>h_b</M>, entfernt — Hallenluft mit{" "}
                     <M>h_a</M>; der Übergang ist stetig, seine Breite proportional zum Abstand{" "}
-                    (<M>c</M> — convectionTransitionFactor). Das Übergangsende <M>a+c\,h</M> ist die Grenze der Heizzone
+                    (<M>c</M> — Maschine: Ausbreitung der Heißluft). Das Übergangsende <M>a+c\,h</M> ist die Grenze der Heizzone
                     über die Breite.
                 </Formula>
                 <P>
@@ -330,15 +331,15 @@ const sections = [
                 </P>
                 <Formula
                     title="Wärmestrom in der Pause"
-                    tex={String.raw`q=h_p\,\big(T_a-T\big)+\varepsilon_s\,\sigma\,\big(T_{sur}^4-T^4\big)`}
+                    tex={FORMULAS.pauseFlux}
                     source={<>Quelle: Konvektion nach dem Newtonschen Abkühlungsgesetz und Abstrahlung einer grauen Oberfläche an die Umgebung <Cite k="holman" />.</>}
                 >
-                    <M>h_p</M> — Wärmeübergangskoeffizient beim Transport (Berechnungseinstellungen: Pause before
-                    bending → Air convection).
+                    <M>h_p</M> — Wärmeübergangskoeffizient beim Transport (Berechnungsparameter: Pause vor dem
+                    Biegen → Konvektion an Luft).
                 </Formula>
                 <P>
                     In der Pause kühlt die Oberfläche ab, während sich die Temperatur über die Dicke ausgleicht: Wärme
-                    fließt aus der heißen Mitte zu den Oberflächen. Deshalb wird die Biegezone aus dem Feld im Moment des
+                    fließt aus den noch heißen Schichten in die kälteren. Deshalb wird die Biegezone aus dem Feld im Moment des
                     Biegens bestimmt, nicht am Ende der Erwärmung, und die Pausendauer beeinflusst das Ergebnis direkt.
                 </P>
             </>
@@ -349,23 +350,23 @@ const sections = [
         title: "Ende der Erwärmung und Schutz vor Zersetzung",
         content: (
             <>
-                <P first>Das Heizziel wird in den Berechnungseinstellungen gewählt:</P>
+                <P first>Das Heizziel wird in den Berechnungsparametern gewählt:</P>
                 <Bullets
                     items={[
-                        <><b>Mean at bending</b> (Standard) — im Moment des Biegens (nach der Pause) liegt das Temperaturprofil über die Dicke so nah wie möglich an der vorgegebenen Temperatur, standardmäßig an der Mitte des Umformbereichs des Werkstoffs: Die mittlere Temperatur über die Dicke auf der Achse ist gleich dieser Temperatur. Die Heizzeit wird mit Rechnungen auf groben Gittern gesucht, danach folgt eine vollständige Rechnung. Die verbleibende Abweichung — meist Bruchteile einer Sekunde Heizzeit — wird durch Verschieben des Heizendes beseitigt: Die Temperaturen werden mit der Rate umgerechnet, mit der sie von der Heizzeit abhängen. Ist die Verschiebung dafür zu groß, wird die vollständige Rechnung wiederholt. Liegt ein Teil der Dicke außerhalb des Bereichs, erscheint eine Warnung ({OWN});</>,
-                        <><b>Min. temperature</b> — der kälteste Punkt über die Dicke auf der Schlitzachse erreicht das Ziel. Das Minimum wird am stetigen Profil bestimmt — Scheitel der Parabel durch den kältesten Knoten und seine Nachbarn, nicht nur an den Knoten ({OWN});</>,
-                        <><b>Surface</b> — die heißere Oberfläche auf der Achse erreicht das Ziel;</>,
-                        <><b>Time</b> — die Erwärmung dauert die vorgegebene Zeit.</>
+                        <><b>Mittel beim Biegen</b> (Standard) — im Moment des Biegens (nach der Pause) liegt das Temperaturprofil über die Dicke so nah wie möglich an der vorgegebenen Temperatur, standardmäßig an der Mitte des Umformbereichs des Werkstoffs: Die mittlere Temperatur über die Dicke auf der Achse ist gleich dieser Temperatur. Die Heizzeit wird mit Rechnungen auf groben Gittern gesucht, danach folgt eine vollständige Rechnung. Die verbleibende Abweichung — meist Bruchteile einer Sekunde Heizzeit — wird durch Verschieben des Heizendes beseitigt: Die Temperaturen werden mit der Rate umgerechnet, mit der sie von der Heizzeit abhängen. Ist die Verschiebung dafür zu groß, wird die vollständige Rechnung wiederholt. Liegt ein Teil der Dicke außerhalb des Bereichs, erscheint eine Warnung ({OWN});</>,
+                        <><b>Mindesttemperatur</b> — der kälteste Punkt über die Dicke auf der Schlitzachse erreicht das Ziel. Das Minimum wird am stetigen Profil bestimmt — Scheitel der Parabel durch den kältesten Knoten und seine Nachbarn, nicht nur an den Knoten ({OWN});</>,
+                        <><b>Oberfläche</b> — die heißere Oberfläche auf der Achse erreicht das Ziel;</>,
+                        <><b>Zeit</b> — die Erwärmung dauert die vorgegebene Zeit.</>
                     ]}
                 />
                 <Formula
                     title="Kriterium der minimalen Temperatur"
-                    tex={String.raw`\min_{x}\,T\big(x,\,0,\,t_{heat}\big)=T_{target},\qquad T_{target}^{\,default}=\tfrac12\big(T_{f,min}+T_{f,max}\big)`}
+                    tex={FORMULAS.minCriterion}
                     source={<>Kriterium und Standardziel (Mitte des Umformbereichs) — {OWN}.</>}
                 />
                 <P>
                     Überschreitet die Temperatur an irgendeinem Punkt die Zersetzungstemperatur des Werkstoffs, wird das
-                    Ergebnis mit einer Warnung versehen. Mit der Option Stop at maximum temperature endet die Rechnung im
+                    Ergebnis mit einer Warnung versehen. Mit der Option „Bei Höchsttemperatur stoppen“ endet die Rechnung im
                     Moment des Erreichens der Grenze (der Schritt wird genau darauf angepasst). Die Zersetzungstemperatur
                     ist eine Schutzgrenze, kein Heizziel.
                 </P>
@@ -385,7 +386,7 @@ const sections = [
                 </P>
                 <Formula
                     title="Halbe Breite der Biegezone"
-                    tex={String.raw`b=\max\Big\{\,y:\ \min_{x}\,T\big(x,\,y,\,t_{bend}\big)\ \ge\ T_{f,min}\Big\}`}
+                    tex={FORMULAS.bendZone}
                     source={<>Kriterium — {OWN}; <M>{String.raw`T_{f,min}`}</M> — nach Angaben des Werkstoffherstellers.</>}
                 >
                     Breite der Zone — <M>2b</M>. Ist keine minimale Umformtemperatur angegeben, gilt die Grenze{" "}
@@ -435,7 +436,7 @@ const sections = [
                 </P>
                 <Formula
                     title="Obere Fehlerschranke"
-                    tex={String.raw`\begin{aligned}e_{max}&=r_x+r_y+r_t+e_{Pic}\\[4pt] r_x&=|e_x|\,\big(0{,}05+0{,}2\,|e_x|\big)\\ r_y&=|e_y|\,\big(0{,}05+c_y\,|e_y|\big)\\ r_t&=0{,}1\,A_t^{\,3/2}\end{aligned}`}
+                    tex={errorBound(true)}
                     source={<>Form der Terme — die nächsten Glieder der Fehlerentwicklung eines Verfahrens zweiter Ordnung; die Koeffizienten (für Temperaturen in Kelvin) sind {OWN}: aus dem Vergleich mit Rechnungen auf feinen Gittern und mit feinen Zeitschritten, mit Reserve.</>}
                 >
                     <M>r_x</M>, <M>r_y</M>, <M>r_t</M> — Ungenauigkeit der Abschätzung über die Dicke, über die Breite und
@@ -472,14 +473,14 @@ const sections = [
                 <P>
                     Der Genauigkeitsmodus besteht aus zwei Zahlen, die für alle Heizziele gleich sind: dem größten
                     Temperaturfehler auf der Achse und an der Biegezonengrenze und dem größten Fehler der Heizzeit.{" "}
-                    <b>Fast</b> — 0,5 K und 1 s, <b>Optimal</b> — 0,15 K und 0,5 s, <b>Accurate</b> — 0,075 K und 0,25 s.
+                    <b>Schnell</b> — 0,5 K und 1 s, <b>Optimal</b> — 0,15 K und 0,5 s, <b>Genau</b> — 0,075 K und 0,25 s.
                     Sonst unterscheiden sich die Modi nicht. Die Zeit wird an der Maschine in Schritten von 1 s
                     eingestellt — genauer als ein halber Schritt muss meist nicht gerechnet werden. Ist die Zeit
-                    vorgegeben (Ziel <b>Time</b>), wird nur die Temperatur begrenzt.
+                    vorgegeben (Ziel <b>Zeit</b>), wird nur die Temperatur begrenzt.
                 </P>
                 <Formula
                     title="Fehler der Heizzeit und der Zonengrenze"
-                    tex={String.raw`\Delta t = \frac{|e|}{\dot T},\qquad \Delta b = \frac{|e|}{\left|\partial T/\partial y\right|}`}
+                    tex={FORMULAS.timeError}
                     source={<>Umrechnung — {OWN}.</>}
                 >
                     Ein Fehler <M>e</M> der Zieltemperatur verschiebt die Heizzeit um <M>{String.raw`\Delta t`}</M>,
@@ -497,8 +498,8 @@ const sections = [
                 <P>
                     Das Modell teilt den zulässigen Fehler selbst so auf die drei Anteile auf, dass die Rechnung am
                     wenigsten aufwendig ist, und wählt dafür die Gitter über Dicke und Breite (durch grobe
-                    Proberechnungen) und die Toleranz des Zeitschritts ({OWN}). Der Block Accuracy in den Ergebnissen
-                    zeigt den Fehler, seinen Anteil an der Toleranz und die Beiträge der Anteile (time, thickness, width).
+                    Proberechnungen) und die Toleranz des Zeitschritts ({OWN}). Der Block Genauigkeit in den Ergebnissen
+                    zeigt den Fehler, seinen Anteil an der Toleranz und die Beiträge der Anteile (Zeit, Dicke, Breite).
                 </P>
                 <P>
                     Das Gitter über die Breite ist nie gröber, als es eine zutreffende Fehlerabschätzung verlangt. Während

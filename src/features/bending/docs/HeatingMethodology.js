@@ -5,6 +5,8 @@ import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 
 const PAGES = {
+    en: lazy(() => import("./HeatingMethodologyPageEn")),
+    uk: lazy(() => import("./HeatingMethodologyPageUk")),
     de: lazy(() => import("./HeatingMethodologyPageDe")),
     ru: lazy(() => import("./HeatingMethodologyPageRu"))
 };
@@ -19,6 +21,6 @@ export default function HeatingMethodology() {
         setParams({}, { replace: true });
     }, [i18n.language, setParams]);
 
-    const Page = PAGES[params.get("lang")] ?? PAGES[i18n.language] ?? PAGES.de;
+    const Page = PAGES[params.get("lang")] ?? PAGES[i18n.language] ?? PAGES.en;
     return <Suspense fallback={null}><Page /></Suspense>;
 }

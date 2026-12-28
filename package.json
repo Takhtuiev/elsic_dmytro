@@ -52,6 +52,7 @@
           "*.test.js",
           "src/features/bending/docs/**",
           "src/features/bending/optimizer/**",
+          "src/pages/Datenschutz.js",
           "src/pages/privacy/**"
         ],
         "rules": {
