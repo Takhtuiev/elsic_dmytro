@@ -2,33 +2,9 @@
 // (кроме относящихся к одной детали — см. simulationSettings.js)
 import React, { useCallback, useEffect, useState } from "react";
 import { Box, Button, FormControlLabel, Switch, Typography } from "@mui/material";
-import { ACCURACY_MODES, ACCURACY_TOLERANCES, FORMING_CENTER_TARGET } from "../simulation/heating2DModel";
 import { createSimulation, defaultTargetValue } from "../simulation/simulationSettings";
+import { TARGET_TYPES, accuracyChoice, targetTypeOf } from "./simulationOptions";
 import { NumberRow, SegmentedRow, SettingsSection, ToggleRow } from "./settingsKit";
-
-// note — что значит цель, видно под полем значения
-const TARGET_TYPES = [
-    { value: FORMING_CENTER_TARGET, label: "Mean at bending", unit: "°C", note: "Heats until the sheet, after the pause, is as close as possible to this temperature through its whole thickness. By default it is the middle of the material's forming range." },
-    { value: "minTemperature", label: "Min. temperature", unit: "°C", note: "Heats until the coldest point of the thickness reaches this temperature. The cooling during the pause is not taken into account. By default it is the middle of the material's forming range." },
-    { value: "surfaceTemperature", label: "Surface", unit: "°C", note: "Heats until the hotter of the two surfaces reaches this temperature. The inside of the sheet stays colder. By default it is the middle of the material's forming range." },
-    { value: "time", label: "Time", unit: "s", note: "Heats for exactly this time, whatever temperature the sheet reaches. By default it is the last calculated heating time of this part." }
-];
-
-const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-
-// Допуски режима: ошибка температуры и времени нагрева (если время не задано)
-const toleranceHint = (mode, targetType) => {
-    const { temperatureK, heatingTimeS } = ACCURACY_TOLERANCES[mode];
-    return targetType === "time" ? `±${temperatureK} K` : `±${temperatureK} K · ±${heatingTimeS} s`;
-};
-
-// Пояснение к своему режиму точности: общая цель или заданные части
-const customHint = (p) => {
-    if (!p) return null;
-    if (Number.isFinite(p.errorTargetK)) return `±${p.errorTargetK} K`;
-    const parts = [p.gridErrorXK, p.gridErrorYK, p.timeToleranceK].filter(Number.isFinite);
-    return parts.length ? "per part" : null;
-};
 
 // material и heatingTimeS (последний расчёт этой детали) — для значения цели при её выборе
 export default function SimulationContent({ value = {}, onChange, material, heatingTimeS }) {
@@ -38,9 +14,7 @@ export default function SimulationContent({ value = {}, onChange, material, heat
         target,
         stopAtMaxTemperature,
         maxTimeSeconds,
-        oneDimensional = false,
-        accuracyMode = "optimal",
-        customAccuracyParams = null
+        oneDimensional = false
     } = value;
 
     const [linkTemps, setLinkTemps] = useState(true);
@@ -50,23 +24,8 @@ export default function SimulationContent({ value = {}, onChange, material, heat
 
     const update = useCallback((patch) => onChange?.({ ...value, ...(typeof patch === "function" ? patch(value) : patch) }), [value, onChange]);
 
-    // Точность: режим из списка или свой (объект параметров, обычно из оптимизатора)
-    const isCustom = typeof accuracyMode === "object" && accuracyMode !== null;
-    const targetType = TARGET_TYPES.find((t) => t.value === target?.type) || TARGET_TYPES[0];
-    const savedCustom = isCustom ? accuracyMode : customAccuracyParams;
-    const accuracyValue = isCustom ? "custom" : accuracyMode;
-    const accuracyOptions = [
-        ...(ACCURACY_MODES || []).map((m) => ({ value: m, label: capitalize(m), hint: toleranceHint(m, targetType.value) })),
-        ...(savedCustom ? [{ value: "custom", label: "Custom", hint: customHint(savedCustom) }] : [])
-    ];
-    const setAccuracy = (v) => {
-        if (v === "custom") {
-            if (savedCustom) update({ accuracyMode: savedCustom });
-            return;
-        }
-        update({ accuracyMode: v, ...(savedCustom ? { customAccuracyParams: savedCustom } : {}) });
-    };
-
+    const targetType = targetTypeOf(target);
+    const accuracy = accuracyChoice(value);
 
     const setTemp = (key) => (v) => update((prev) => ({
         temperatures: linkTemps && key === "ambientC"
@@ -110,7 +69,7 @@ export default function SimulationContent({ value = {}, onChange, material, heat
                 </SettingsSection>
 
                 <SettingsSection title="Solver">
-                    <SegmentedRow label="Accuracy (max. calculation error)" value={accuracyValue} options={accuracyOptions} onChange={setAccuracy} />
+                    <SegmentedRow label="Accuracy (max. calculation error)" value={accuracy.value} options={accuracy.options} onChange={(v) => update(accuracy.choose(v))} />
                     <NumberRow
                         label="Max. simulation time"
                         hint="stops if the target is not reached"

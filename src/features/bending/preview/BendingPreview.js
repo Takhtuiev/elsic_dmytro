@@ -678,7 +678,7 @@ function pressedField(drawing, { clientX, clientY, nativeEvent }) {
     return field;
 }
 
-const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulation, rotationPreview, onHeatingTimeChange, activeField, onEditField, onEditMaterial, drawingRef, isDrawingSticky, blankBar, editor, tools }) => {
+const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulation, rotationPreview, onHeatingTimeChange, activeField, onEditField, onEditMaterial, drawingRef, isDrawingSticky, blankBar, editor, simulationBar, simulationSettingsButton, tools }) => {
     const theme = useTheme();
     const containerRef = useRef(null);
     // null — блок чертежа ещё не измерен. Под другой размер чертёж не строится: масштаб и подписи зависят от
@@ -882,7 +882,6 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
     const status = result2D?.status;
     const heatingDeltaT = rawData?.heatingDeltaT;
     const pauseDeltaT = rawData?.pauseDeltaT;
-    const coolingSeconds = Number(result2D?.coolingTimeSeconds);
     const shownTimeS = isNum(meanResult?.timeS) ? meanResult.timeS
         : (result2D?.viewPhase === null && isNum(result2D?.heatingTimeSeconds) ? result2D.heatingTimeSeconds : null);
     useEffect(() => { onHeatingTimeChange(shownTimeS); }, [onHeatingTimeChange, shownTimeS]);
@@ -957,8 +956,8 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
             </Box>
 
             <Box className="bend-preview-bottom" sx={{ display: "flex", flexDirection: "column", width: "100%", borderTop: "1px solid", borderColor: "divider" }}>
-                {/* Порядок: гибы и настройка станка → нагрев (главный результат и
-                    предупреждения) → графики → детали решения →
+                {/* Порядок: гибы и настройка станка → нагрев (от чего зависит,
+                    главный результат, предупреждения) → графики → детали решения →
                     оптимизатор и методика */}
                 {bendSetups?.length > 0 && !validationError && (
                     <>
@@ -971,10 +970,11 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                 )}
 
                 <Box className="print-block">
-                    <SectionHeader title="Heating" />
+                    <SectionHeader title="Heating" action={simulationSettingsButton} />
                     {/* Зона: «need» — нужная ширина по самому требовательному гибу (при нескольких — его номер)
                         и запас; полностью — в подсказке */}
                     <StatPanel>
+                        {simulationBar}
                         <Stat
                             label="Heating time"
                             value={isNum(shownTimeS) ? formatTime(shownTimeS) : null}
@@ -982,12 +982,7 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                             tone={status?.type === "error" ? "error" : undefined}
                             hero
                         />
-                        <Stat
-                            label="Pause"
-                            value={isNum(coolingSeconds) ? (Number.isInteger(coolingSeconds) ? formatTime(coolingSeconds) : `${coolingSeconds}s`) : null}
-                            sub={isNum(pauseDeltaT) ? <>ΔT = <SubNum>{pauseDeltaT.toFixed(1)} °C</SubNum></> : undefined}
-                            hero
-                        />
+                        <Stat label="ΔT after pause" value={fixed(pauseDeltaT, 1)} unit="°C" emphasis />
                         <Stat
                             label="Bending zone"
                             value={rawData && hasWidthField ? (Number.isFinite(plasticZoneWidth) ? fixed(plasticZoneWidth, 1) : "0.0") : null}
