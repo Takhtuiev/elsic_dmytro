@@ -16,5 +16,5 @@ export const FORMULAS = {
 };
 
 // Верхняя граница ошибки: числа с десятичной запятой или точкой
-const ERROR_BOUND = String.raw`\begin{aligned}e_{max}&=r_x+r_y+r_t+e_{Pic}\\[4pt] r_x&=|e_x|\,\big(0.05+0.2\,|e_x|\big)\\ r_y&=|e_y|\,\big(0.05+c_y\,|e_y|\big)\\ r_t&=0.1\,A_t^{\,3/2}\end{aligned}`;
+const ERROR_BOUND = String.raw`\begin{aligned}e_{max}&=r_x+r_y+r_t+e_{Pic}\\[4pt] r_x&=|e_x|\,\big(0.05+0.2\,|e_x|\big)\\ r_y&=|e_y|\,\big(0.05+c_y\,|e_y|\big)\\ r_t&=\widehat{|e_{t2}|}\end{aligned}`;
 export const errorBound = (hasComma) => (hasComma ? ERROR_BOUND.replace(/(\d)\.(?=\d)/g, "$1{,}") : ERROR_BOUND);

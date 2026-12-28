@@ -438,11 +438,12 @@ const sections = [
                 <Formula
                     title="Obere Fehlerschranke"
                     tex={errorBound(true)}
-                    source={<>Form der Terme — die nächsten Glieder der Fehlerentwicklung eines Verfahrens zweiter Ordnung; die Koeffizienten (für Temperaturen in Kelvin) sind {OWN}: aus dem Vergleich mit Rechnungen auf feinen Gittern und mit feinen Zeitschritten, mit Reserve.</>}
+                    source={<>Form der Terme — die nächsten Glieder der Fehlerentwicklung eines Verfahrens zweiter Ordnung; die Koeffizienten der Gitteranteile (für Temperaturen in Kelvin) sind {OWN}: aus dem Vergleich mit Rechnungen auf feinen Gittern, mit Reserve.</>}
                 >
                     <M>r_x</M>, <M>r_y</M>, <M>r_t</M> — Ungenauigkeit der Abschätzung über die Dicke, über die Breite und
-                    in der Zeit; <M>c_y</M> — 3 auf der Achse und 5 an der Biegezonengrenze; <M>A_t</M> — Summe der Beträge
-                    der Fehler der einzelnen Zeitschritte, bis zu diesem Moment transportiert;{" "}
+                    in der Zeit; <M>c_y</M> — 3 auf der Achse und 5 an der Biegezonengrenze; <M>{String.raw`e_{t2}`}</M> — zweites
+                    Glied des Zeitfehlers, <M>{String.raw`\widehat{|e_{t2}|}`}</M> — sein größter in der Rechnung erreichter Wert unter
+                    Berücksichtigung des Abklingens;{" "}
                     <M>{String.raw`e_{Pic}`}</M> — Rest der Picard-Iterationen.
                 </Formula>
                 <P>
@@ -450,14 +451,19 @@ const sections = [
                     der vierten Potenz, also <M>e^2</M>; weitere 5 % von <M>e</M> sind eine Reserve für die allgemeine
                     Ungenauigkeit. Über die Breite ist der Koeffizient größer: Am Schlitzrand ändert sich die Temperatur
                     auf einer Strecke von der Größenordnung der Schrittweite, und die Biegezonengrenze liegt nahe an
-                    diesem Rand. Der Zeitfehler ist dem Quadrat des Zeitschritts proportional, die Ungenauigkeit seiner
-                    Abschätzung der dritten Potenz, also dem Fehler hoch 3/2.
+                    diesem Rand.
+                </P>
+                <P>
+                    Für den Zeitschritt gibt es keine angepassten Koeffizienten ({OWN}). Der Fehler wird in zwei Glieder
+                    zerlegt: Das erste folgt aus der dritten zeitlichen Ableitung des Wärmeinhalts, das zweite, eine
+                    Größenordnung kleinere, aus der Änderung dieser Ableitung während eines Schritts. Beide werden
+                    abgezogen, und das zweite zeigt, wie ungenau das Ergebnis noch ist.
                 </P>
                 <P>
                     Stellenweise liegt der Fehler selbst zufällig nahe null, obwohl die Rechnung dort nicht genauer ist
-                    als daneben: Bei Schwankungen der Heizkörpertemperatur heben sich die Fehler der Zeitschritte auf, und
+                    als daneben: Bei Schwankungen der Heizkörpertemperatur wechselt der Zeitfehler das Vorzeichen, und
                     an der Biegezonengrenze wechselt der Fehler über die Breite das Vorzeichen. Deshalb wird für die Zeit
-                    die Summe der Beträge <M>A_t</M> verwendet und für die Zonengrenze der größte Betrag{" "}
+                    der größte erreichte Wert mit seinem Abklingen verwendet und für die Zonengrenze der größte Betrag{" "}
                     <M>|e_y|</M> zwischen Achse und Grenze.
                 </P>
                 <P>
@@ -469,9 +475,9 @@ const sections = [
                     nach einem anderen Verfahren verglichen (explizites Schema auf feinem Gitter), weitere 252 wurden auf
                     dreifach feineren Gittern und mit feineren Zeitschritten wiederholt: zwei Linien, Platten 2–10 mm,
                     Pause 10 s, alle Genauigkeitsmodi, mit und ohne Schwankungen der Heizkörpertemperatur. Der tatsächliche
-                    Fehler lag nie über dem angezeigten: Im ungünstigsten Fall erreichte er das 0,78-Fache davon. Außerhalb
+                    Fehler lag nie über dem angezeigten: Im ungünstigsten Fall erreichte er das 0,91-Fache davon. Außerhalb
                     dieser Bedingungen kann die Abschätzung zu niedrig ausfallen: Bei 18–31 Minuten Erwärmung mit schwachen
-                    Heizkörpern betrug der Temperaturfehler bis zu 0,7 K bei angezeigten 0,5 K, beim Biegen ohne Pause der
+                    Heizkörpern betrug der Temperaturfehler bis zu 0,14 K bei angezeigten 0,07 K, beim Biegen ohne Pause der
                     Fehler der Biegezonengrenze bis zu 0,2 mm bei angezeigten 0,08 mm.
                 </P>
                 <P>

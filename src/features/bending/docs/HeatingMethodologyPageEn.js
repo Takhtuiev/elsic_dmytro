@@ -439,26 +439,30 @@ const sections = [
                 <Formula
                     title="Upper bound of the error"
                     tex={errorBound(false)}
-                    source={<>Form of the terms — the next terms in the error expansion of a second-order method; the coefficients (for temperatures in kelvin) are {OWN}: from a comparison with calculations on fine meshes and with fine time steps, with a margin.</>}
+                    source={<>Form of the terms — the next terms in the error expansion of a second-order method; the coefficients of the mesh terms (for temperatures in kelvin) are {OWN}: from a comparison with calculations on fine meshes, with a margin.</>}
                 >
                     <M>r_x</M>, <M>r_y</M>, <M>r_t</M> — inaccuracy of the estimate through the thickness, across the width and
-                    in time; <M>c_y</M> — 3 on the axis and 5 at the limit of the bending zone; <M>A_t</M> — sum of the absolute
-                    errors of the individual time steps, transported to this moment; <M>{String.raw`e_{Pic}`}</M> — remainder of
+                    in time; <M>c_y</M> — 3 on the axis and 5 at the limit of the bending zone; <M>{String.raw`e_{t2}`}</M> — second
+                    term of the time error, <M>{String.raw`\widehat{|e_{t2}|}`}</M> — the largest value it reached during the
+                    calculation, allowing for its decay; <M>{String.raw`e_{Pic}`}</M> — remainder of
                     the Picard iterations.
                 </Formula>
                 <P>
                     The mesh error is proportional to the square of the mesh size, and the inaccuracy of its estimate to the
                     fourth power, that is, to <M>e^2</M>; a further 5% of <M>e</M> is a margin for general inaccuracy. Across the
                     width the coefficient is greater: at the edge of the slot the temperature changes over a distance of the
-                    order of the mesh size, and the limit of the bending zone lies close to this edge. The time error is
-                    proportional to the square of the time step, and the inaccuracy of its estimate to the third power, that
-                    is, to the error to the power 3/2.
+                    order of the mesh size, and the limit of the bending zone lies close to this edge.
+                </P>
+                <P>
+                    The time step has no fitted coefficients ({OWN}). Its error is split into two terms: the first follows from
+                    the third time derivative of the heat content, the second, an order of magnitude smaller, from the change of
+                    this derivative over one step. Both are subtracted, and the second shows how inaccurate the result still is.
                 </P>
                 <P>
                     In places the error itself happens to be close to zero although the calculation is no more accurate there
-                    than nearby: when the heater temperature oscillates, the errors of the time steps cancel out, and at the
-                    limit of the bending zone the error across the width changes its sign. For time the sum of the absolute
-                    values <M>A_t</M> is therefore used, and for the limit of the zone the largest absolute value{" "}
+                    than nearby: when the heater temperature oscillates, the time error changes its sign, and at the
+                    limit of the bending zone the error across the width changes its sign. For time the largest value
+                    reached, allowing for its decay, is therefore used, and for the limit of the zone the largest absolute value{" "}
                     <M>|e_y|</M> between the axis and the limit.
                 </P>
                 <P>
@@ -470,8 +474,8 @@ const sections = [
                     different method (an explicit scheme on a fine mesh); a further 252 were repeated on meshes three times
                     finer and with finer time steps: two lines, sheets of 2–10 mm, a pause of 10 s, all accuracy modes, with
                     and without oscillation of the heater temperature. The actual error was never greater than the one shown:
-                    in the least favourable case it reached 0.78 of it. Outside these conditions the estimate can be too low:
-                    with 18–31 minutes of heating by weak heaters the temperature error reached 0.7 K with 0.5 K shown, and
+                    in the least favourable case it reached 0.91 of it. Outside these conditions the estimate can be too low:
+                    with 18–31 minutes of heating by weak heaters the temperature error reached 0.14 K with 0.07 K shown, and
                     when bending without a pause the error of the zone limit reached 0.2 mm with 0.08 mm shown.
                 </P>
                 <P>
