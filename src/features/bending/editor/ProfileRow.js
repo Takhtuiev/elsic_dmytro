@@ -181,7 +181,7 @@ const toolButtonSx = (active = false, tone = "primary") => (theme) => ({
 });
 
 // Компактное числовое поле без плавающей подписи (подпись — метка строки и шапка таблицы)
-const NumberField = ({ ariaLabel, value, onChange, unit, error, helperText }) => (
+const NumberField = ({ field, ariaLabel, value, onChange, unit, error, helperText }) => (
     <TextField
         type="text"
         value={value ?? ""}
@@ -192,7 +192,7 @@ const NumberField = ({ ariaLabel, value, onChange, unit, error, helperText }) =>
         onKeyDown={handleNumberKeyDown}
         onChange={(e) => onChange(sanitizeNumber(e.target.value))}
         slotProps={{
-            htmlInput: { inputMode: "decimal", "aria-label": ariaLabel, style: { ...NUMERIC_SX, padding: "5px 8px", textAlign: "right" } },
+            htmlInput: { inputMode: "decimal", "data-field": field, "aria-label": ariaLabel, style: { ...NUMERIC_SX, padding: "5px 8px", textAlign: "right" } },
             input: {
                 endAdornment: unit && <InputAdornment position="end">{unit}</InputAdornment>
             }
@@ -267,6 +267,7 @@ const ProfileRow = memo(({
                         : isVertical ? `Leg ${index + 1} is vertical — click to flip` : `Make leg ${index + 1} vertical`}
                 />
                 <NumberField
+                    field={`shelves.${index}`}
                     ariaLabel={`Leg ${index + 1} length`}
                     value={shelf.length}
                     onChange={(value) => updateShelf("length", value)}
@@ -303,6 +304,7 @@ const ProfileRow = memo(({
                             : `Show bend ${index + 1} with machine setup`}
                     />
                     <NumberField
+                        field={`bends.${index}`}
                         ariaLabel={`Bend ${index + 1} angle`}
                         value={bend.angle}
                         onChange={(value) => updateBend("angle", value)}

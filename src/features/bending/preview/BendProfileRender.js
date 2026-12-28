@@ -39,6 +39,8 @@ const BendProfileRender = ({
     fillColor = "#f0f0f0",
     annotationColor = strokeColor,
     haloColor = null,
+    activeField = null, // размер, который сейчас правят
+    activeColor = strokeColor,
     isGhost = false
 }) => {
     if (!data) return null;
@@ -47,6 +49,12 @@ const BendProfileRender = ({
     const halo = haloColor
         ? { stroke: haloColor, strokeWidth: 3, strokeLinejoin: "round", paintOrder: "stroke", vectorEffect: "non-scaling-stroke" }
         : null;
+    const labelProps = (label) => ({
+        "data-field": label.field || undefined,
+        fill: label.field && label.field === activeField ? activeColor : annotationColor,
+        fontWeight: label.field && label.field === activeField ? 700 : ANNOTATION_FONT_WEIGHT,
+        style: { cursor: label.field ? "pointer" : undefined, userSelect: "none" }
+    });
     const thin = {
         fill: "none",
         stroke: annotationColor,
@@ -122,8 +130,7 @@ const BendProfileRender = ({
                         textAnchor="middle"
                         dominantBaseline="central"
                         fontSize={ang.fontSize || 11}
-                        fill={annotationColor}
-                        fontWeight={ANNOTATION_FONT_WEIGHT}
+                        {...labelProps(ang)}
                         transform={`rotate(${ang.angle},${ang.x},${ang.y})`}
                         {...halo}
                     >
@@ -140,8 +147,7 @@ const BendProfileRender = ({
                     textAnchor="middle"
                     dominantBaseline="central"
                     fontSize={lbl.fontSize || 11}
-                    fontWeight={ANNOTATION_FONT_WEIGHT}
-                    fill={annotationColor}
+                    {...labelProps(lbl)}
                     transform={`rotate(${lbl.angle},${lbl.x},${lbl.y})`}
                     {...halo}
                 >

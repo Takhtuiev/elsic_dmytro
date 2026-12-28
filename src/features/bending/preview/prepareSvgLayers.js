@@ -228,7 +228,7 @@ export const buildLayer = ({
     const addAngle = (sideArr, oppArr, i, bend) => {
         if (!sideArr[i - 1] || !sideArr[i] || !sideArr[i + 1] || !oppArr[i]) return;
         const d = angleDimension(sideArr[i], sideArr[i - 1], sideArr[i + 1], oppArr[i], `${drawingNumber(bend.angle)}°`, fontSize, innerRadius);
-        if (d) dimensions.push(d);
+        if (d) dimensions.push({ ...d, field: bend.field });
     };
 
     ctxShelves.slice(start, end).forEach((shelf, j) => {
@@ -236,7 +236,7 @@ export const buildLayer = ({
         const current = shelf.isTop ? a : b;
         const opposite = shelf.isTop ? b : a;
         const d = shelfDimension(current[j], current[j + 1], opposite[j], opposite[j + 1], drawingNumber(shelf.length), fontSize, thickness, [ctxCurrent[start + j - 1], ctxCurrent[start + j + 2]]);
-        if (d) dimensions.push(d);
+        if (d) dimensions.push({ ...d, field: shelf.field });
 
         const bend = ctxBends[start + j];
         if (!bend || j + 1 >= a.length - 1) return;
@@ -278,10 +278,10 @@ function finalizeLayer(layer) {
         const p = d.placed;
         if (!p) continue;
         if (d.kind === "shelf") {
-            layer.labels.push({ text: d.text, x: p.x, y: p.y, angle: p.angle, fontSize: d.fontSize });
+            layer.labels.push({ field: d.field, text: d.text, x: p.x, y: p.y, angle: p.angle, fontSize: d.fontSize });
             layer.dims.push({ lines: p.lines, arrows: p.arrows, fontSize: d.fontSize });
         } else {
-            layer.angles.push({ text: d.text, x: p.x, y: p.y, angle: p.angle, path: p.path, arrows: p.arrows, fontSize: d.fontSize });
+            layer.angles.push({ field: d.field, text: d.text, x: p.x, y: p.y, angle: p.angle, path: p.path, arrows: p.arrows, fontSize: d.fontSize });
         }
     }
     delete layer.dimensions;
@@ -300,7 +300,11 @@ function removeDuplicateDimensions(ghost, others) {
         return parallel && Math.hypot(g.mid.x - o.mid.x, g.mid.y - o.mid.y) < tolerance(g);
     };
     const pool = others.filter(Boolean).flatMap((l) => l.dimensions);
-    ghost.dimensions = ghost.dimensions.filter((g) => !pool.some((o) => same(g, o)));
+    ghost.dimensions = ghost.dimensions.filter((g) => {
+        const shown = pool.find((o) => same(g, o));
+        if (shown) shown.field ??= g.field;
+        return !shown;
+    });
 }
 
 // Габарит повёрнутого прямоугольника подписи
@@ -378,8 +382,9 @@ const calculateBlueRawData = (profile, bendIndex, bendSide, blueLength, sideA, s
 export const prepareSvgLayers = (profile, view, containerSize, geometry) => {
     if (!geometry?.sideA?.length) return null;
 
-    const shelves = geometry.shelvesData;
-    const bends = profile.bends || [];
+    // field — поле ввода, которое задаёт размер: по нажатию на размер оно открывается
+    const shelves = geometry.shelvesData.map((shelf, i) => ({ ...shelf, field: `shelves.${i}` }));
+    const bends = (profile.bends || []).map((bend, i) => ({ ...bend, field: `bends.${i}` }));
     const totalShelves = shelves.length;
     const thickness = Number(profile.thickness) || 0;
     // Внутренний радиус гиба — радиус инструмента машины
@@ -436,7 +441,7 @@ export const prepareSvgLayers = (profile, view, containerSize, geometry) => {
             const adjacentA = sideA[isToEnd ? i - 1 : i + 1];
             const adjacentB = sideB[isToEnd ? i - 1 : i + 1];
             if (bendA && bendB && adjacentA && adjacentB) {
-                const blueShelf = { ...shelves[bendIndex + 1], length: blueLength, isTop: blueRaw.lengthSide === "A" };
+                const blueShelf = { ...shelves[bendIndex + 1], length: blueLength, field: null, isTop: blueRaw.lengthSide === "A" };
                 blueData = buildLayer({
                     start: isToEnd ? 1 : 0,
                     end: isToEnd ? 2 : 1,

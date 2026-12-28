@@ -127,9 +127,10 @@ const HeaderItem = ({ label, value }) => (
     </Typography>
 );
 
-const PartHeader = React.memo(({ partName, materialName, thickness, width, bendRadius, isCalculating, progress, status }) => (
+const PartHeader = React.memo(({ partName, materialName, thickness, width, bendRadius, isCalculating, progress, status, onEdit }) => (
     <Box
         className="bend-preview-header"
+        onClick={onEdit && ((e) => onEdit(e.target.closest("[data-part-name]") ? "part" : "setup"))}
         sx={{
             px: 1.5,
             py: 0.75,
@@ -140,10 +141,11 @@ const PartHeader = React.memo(({ partName, materialName, thickness, width, bendR
             alignItems: "center",
             borderBottom: "1px solid",
             borderColor: "divider",
-            flexShrink: 0
+            flexShrink: 0,
+            cursor: onEdit && "pointer"
         }}
     >
-        <Typography noWrap sx={{ fontSize: "0.95rem", fontWeight: 700, mr: 0.5 }}>{partName || "Untitled part"}</Typography>
+        <Typography data-part-name="" noWrap sx={{ fontSize: "0.95rem", fontWeight: 700, mr: 0.5 }}>{partName || "Untitled part"}</Typography>
         <HeaderItem label="Material" value={materialName || "—"} />
         <HeaderItem label="t =" value={isNum(thickness) && thickness > 0 ? `${thickness} mm` : "—"} />
         {isNum(bendRadius) && <HeaderItem label="R =" value={`${bendRadius} mm`} />}
@@ -654,7 +656,28 @@ SolutionSection.displayName = "SolutionSection";
 
 // --- Чертёж -------------------------------------------------------------------
 
-const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBend, simulation, rotationPreview, onSummaryChange }) => {
+// Узкий экран — нижний предел, компьютер — верхний
+export const DRAWING_HEIGHT = "clamp(220px, 42vw, 440px)";
+
+// Поле ввода размера, на который нажали: ближайший текст не дальше половины обычной кнопки; мышью — сам текст
+function pressedField(drawing, { clientX, clientY, nativeEvent }) {
+    let nearest = nativeEvent.pointerType === "mouse" ? 1 : TOUCH_SIZE / 2;
+    let field = null;
+    for (const text of drawing.querySelectorAll("text[data-field]")) {
+        const box = text.getBoundingClientRect();
+        const distance = Math.hypot(
+            Math.max(box.left - clientX, 0, clientX - box.right),
+            Math.max(box.top - clientY, 0, clientY - box.bottom)
+        );
+        if (distance < nearest) {
+            nearest = distance;
+            field = text.dataset.field;
+        }
+    }
+    return field;
+}
+
+const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBend, simulation, rotationPreview, onSummaryChange, activeField, onEditField, onEditPane }) => {
     const theme = useTheme();
     const containerRef = useRef(null);
     // null — блок чертежа ещё не измерен. Под другой размер чертёж не строится: масштаб и подписи зависят от
@@ -866,7 +889,7 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
     const coolingSeconds = Number(result2D?.coolingTimeSeconds);
     const shownTimeS = isNum(meanResult?.timeS) ? meanResult.timeS
         : (result2D?.viewPhase === null && isNum(result2D?.heatingTimeSeconds) ? result2D.heatingTimeSeconds : null);
-    // Краткий итог для строки вкладок (телефон)
+    // Краткий итог для нижней строки (телефон)
     useEffect(() => {
         onSummaryChange?.({ timeS: shownTimeS, isCalculating, progress, statusType: status?.type ?? null });
     }, [onSummaryChange, shownTimeS, isCalculating, progress, status?.type]);
@@ -894,14 +917,19 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                 isCalculating={isCalculating}
                 progress={progress}
                 status={status}
+                onEdit={onEditPane}
             />
 
             {/* Чертёж на фоне масштабной сетки */}
             <Box
                 ref={containerRef}
                 className="bend-preview-drawing"
+                onClick={(e) => {
+                    const field = pressedField(e.currentTarget, e);
+                    if (field) onEditField(field);
+                }}
                 sx={{
-                    height: "clamp(220px, 42vw, 440px)",
+                    height: DRAWING_HEIGHT,
                     width: "100%",
                     minWidth: 0,
                     display: "flex",
@@ -920,9 +948,9 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                         <svg className="bend-preview-svg" viewBox={svgData.viewBox} width="100%" height="100%" preserveAspectRatio="xMidYMid meet" style={{ overflow: "visible" }}>
                             <DrawingGrid grid={grid} color={theme.palette.text.primary} labelColor={theme.palette.text.secondary} haloColor={theme.palette.background.paper} />
                             <g transform={visualRotation ? `rotate(${visualRotation},${rotationCenter.x},${rotationCenter.y})` : undefined}>
-                                <BendProfileRender data={svgData.activeData} strokeColor={colors.active.line} fillColor={colors.active.fill} annotationColor={colors.active.annotation} haloColor={theme.palette.background.paper} />
-                                <BendProfileRender data={svgData.ghostData} strokeColor={colors.ghost.line} fillColor={colors.ghost.fill} annotationColor={colors.ghost.annotation} haloColor={theme.palette.background.paper} isGhost />
-                                <BendProfileRender data={svgData.blueData} strokeColor={colors.blue.line} fillColor={colors.blue.fill} annotationColor={colors.blue.annotation} haloColor={theme.palette.background.paper} />
+                                <BendProfileRender data={svgData.activeData} strokeColor={colors.active.line} fillColor={colors.active.fill} annotationColor={colors.active.annotation} haloColor={theme.palette.background.paper} activeField={activeField} activeColor={theme.palette.primary.main} />
+                                <BendProfileRender data={svgData.ghostData} strokeColor={colors.ghost.line} fillColor={colors.ghost.fill} annotationColor={colors.ghost.annotation} haloColor={theme.palette.background.paper} activeField={activeField} activeColor={theme.palette.primary.main} isGhost />
+                                <BendProfileRender data={svgData.blueData} strokeColor={colors.blue.line} fillColor={colors.blue.fill} annotationColor={colors.blue.annotation} haloColor={theme.palette.background.paper} activeField={activeField} />
                             </g>
                         </svg>
                     )

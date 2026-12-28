@@ -13,7 +13,7 @@ const FIT_RESERVE = 0.02;
 // компьютере — графики в два ряда по два, и часть ширины листа пустует. Перед печатью панель временно
 // раскладывается в ширину, при которой графики стоят по три в ряд, а панель близка по пропорциям к A4
 const PRINT_LAYOUT_WIDTH_PX = 1100;
-// наименьшая высота чертежа профиля при печати — как на компьютере (верхний предел clamp(220px, 42vw, 440px) в BendingPreview)
+// наименьшая высота чертежа профиля при печати — как на компьютере (верхний предел DRAWING_HEIGHT в BendingPreview)
 const PRINT_DRAWING_HEIGHT_PX = 440;
 // Время на перерисовку под новый размер (ResizeObserver → кадр анимации → рендер React)
 const RELAYOUT_WAIT_MS = 300;
@@ -28,14 +28,10 @@ const pageHeightPx = () => (PAGE_HEIGHT_MM - 2 * PAGE_MARGIN_MM) * MM_TO_PX;
 // Ширина и высота панели без того, что не печатается (детали решения, служебные кнопки)
 function measurePrinted(preview) {
     const hidden = Array.from(preview.querySelectorAll(".no-print"));
-    // результаты на телефоне скрыты, пока открыта вкладка ввода, но печатаются всегда
-    const results = Array.from(preview.querySelectorAll(".bend-preview-bottom"));
-    const all = [...hidden, ...results];
-    const saved = all.map((el) => el.style.display);
+    const saved = hidden.map((el) => el.style.display);
     hidden.forEach((el) => { el.style.display = "none"; });
-    results.forEach((el) => { el.style.display = "flex"; });
     const size = { width: preview.offsetWidth, height: preview.scrollHeight };
-    all.forEach((el, i) => { el.style.display = saved[i]; });
+    hidden.forEach((el, i) => { el.style.display = saved[i]; });
     return size;
 }
 
@@ -72,12 +68,6 @@ export async function printOnePage() {
         restores.push(() => Object.assign(el.style, saved));
     };
     if (preview) {
-        // вкладка ввода на телефоне: результаты показать до печати, чтобы графики успели нарисоваться
-        const results = preview.querySelector(".bend-preview-bottom");
-        if (results && getComputedStyle(results).display === "none") {
-            setStyle(results, { display: "flex" });
-            await settle();
-        }
         if (preview.offsetWidth > 0 && preview.offsetWidth !== PRINT_LAYOUT_WIDTH_PX) {
             setStyle(preview, { width: `${PRINT_LAYOUT_WIDTH_PX}px`, maxWidth: "none" });
             const drawing = preview.querySelector(".bend-preview-drawing");

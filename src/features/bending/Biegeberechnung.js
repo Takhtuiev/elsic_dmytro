@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
     Box,
     Button,
     ButtonBase,
     CircularProgress,
-    GlobalStyles,
     IconButton,
     InputAdornment,
     Link,
@@ -14,10 +14,12 @@ import {
     Tab,
     Tabs,
     TextField,
-    Typography
+    Typography,
+    useMediaQuery
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import EditIcon from "@mui/icons-material/EditOutlined";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import TuneIcon from "@mui/icons-material/Tune";
 import InsightsIcon from "@mui/icons-material/Insights";
@@ -27,7 +29,7 @@ import { useNavigate } from "react-router-dom";
 
 import ProfileRow from "./editor/ProfileRow";
 import PreviewToolbar from "./preview/PreviewToolbar";
-import BendingPreview from "./preview/BendingPreview";
+import BendingPreview, { DRAWING_HEIGHT } from "./preview/BendingPreview";
 import { SectionHeader, NUMERIC_SX, TOUCH } from "./ui/uiKit";
 import { formatTime } from "./ui/formatters";
 import {
@@ -46,18 +48,20 @@ import { BayesianLogDialog } from "./optimizer/BayesianLogDialog";
 import { ACCURACY_MODES, FORMING_CENTER_TARGET } from "./simulation/heating2DModel";
 import { changedConditions, createSimulation, retargetSimulation, savedSimulation } from "./simulation/simulationSettings";
 import { useAuth } from "../../shared/auth/AuthProvider";
-import useSlidingTabs, { SLIDING_SX } from "./ui/useSlidingTabs";
+import useBottomSheet from "./ui/useBottomSheet";
 
 const EDITOR_WIDTH = "23rem";
-// Узкий экран: одна колонка — чертёж, под ним ввод или результаты (вкладки)
+// Узкий экран: одна колонка — чертёж и результаты, ввод — в панели снизу (useBottomSheet)
 const NARROW_QUERY = "(max-width: 52rem)";
 const NARROW = `@media ${NARROW_QUERY}`;
-// Вкладки листаются пальцем вбок; на такой же жест Chrome уходит «назад», и расчёт закрывается
-const NO_SWIPE_BACK = <GlobalStyles styles={{ [NARROW]: { html: { overscrollBehaviorX: "none" } } }} />;
+// Панель не закрывает чертёж, пока для неё самой остаётся хотя бы половина видимого экрана,
+// а в низком окне (телефон боком с клавиатурой) — пока видны её верхняя строка и одно поле
+const VISIBLE = "var(--visible-height, 100dvh)";
+const SHEET_MAX_HEIGHT = `max(calc(${VISIBLE} / 2), calc(${VISIBLE} - ${DRAWING_HEIGHT}), min(${VISIBLE}, 8rem))`;
 const PAGE_GAP = 1.5;
 const THICKNESS_PRESETS = [2, 3, 4, 5, 6, 8, 10];
 
-// Цвет времени нагрева в строке вкладок — по состоянию расчёта
+// Цвет времени нагрева в нижней строке — по состоянию расчёта
 const SUMMARY_COLOR = { error: "error.main", warn: "warning.main" };
 
 // Новый расчёт: первый материал и первый станок справочника (порядок задаётся в базе)
@@ -251,6 +255,24 @@ const describeSimulation = (simulation) => {
 const LAST_PART_KEY = "bending.lastPartId";
 const rememberLastPart = (id) => { try { if (id) window.localStorage.setItem(LAST_PART_KEY, id); } catch { /* недоступно */ } };
 const lastPartId = () => { try { return window.localStorage.getItem(LAST_PART_KEY); } catch { return null; } };
+
+// Главные цифры узкого экрана: видны и на странице внизу, и в панели ввода
+const Summary = ({ summary, blankLength, sx }) => {
+    const items = [
+        { label: "Heating", value: Number.isFinite(summary?.timeS) ? formatTime(summary.timeS) : summary?.isCalculating ? `${summary.progress}%` : "—", color: SUMMARY_COLOR[summary?.statusType] },
+        { label: "Blank", value: Number.isFinite(blankLength) ? `${blankLength.toFixed(1)} mm` : "—" }
+    ];
+    return (
+        <Box sx={{ display: "flex", minWidth: 0, ...sx }}>
+            {items.map(({ label, value, color }) => (
+                <Box key={label} sx={{ minWidth: 0 }}>
+                    <Typography noWrap sx={{ fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.2 }}>{label}</Typography>
+                    <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.95rem", fontWeight: 700, lineHeight: 1.25, color: color ?? "text.primary" }}>{value}</Typography>
+                </Box>
+            ))}
+        </Box>
+    );
+};
 
 // Состояние расчёта из сохранённой детали: геометрия, материал (если он ещё есть в справочнике), вид
 const stateFromPart = (part, materials, machine, settings) => {
@@ -581,9 +603,32 @@ function BendingWorkspace({ initialState }) {
         [bends, shelves, geometryProfile, bendIndex, bendSide, thickness, machine]
     );
 
-    // Узкий экран: открытая вкладка и краткий итог нагрева (виден на обеих)
-    const { tab, openTab, pageRef, tabsRef } = useSlidingTabs(NARROW_QUERY);
+    // Узкий экран: панель ввода, открытая в ней часть и краткий итог нагрева
+    const isNarrow = useMediaQuery(NARROW_QUERY, { noSsr: true });
+    const { sheetRef, isOpen: isSheetOpen, open: openSheet, close: closeSheet, handleProps } = useBottomSheet();
+    const [pane, setPane] = useState("profile");
     const [summary, setSummary] = useState(null);
+
+    const openPane = useCallback((next) => {
+        setPane(next);
+        openSheet();
+    }, [openSheet]);
+
+    // Поле, в котором курсор, — его размер выделен на чертеже
+    const [activeField, setActiveField] = useState(null);
+
+    // Нажали размер на чертеже: курсор сразу в его поле, старое число выделено
+    const editField = useCallback((field) => {
+        // клавиатура на телефоне появляется, только если курсор поставлен сразу, в этом же нажатии
+        if (isNarrow) flushSync(() => openPane("profile"));
+        const input = sheetRef.current.querySelector(`[data-field="${field}"]`);
+        if (!input) return;
+        input.focus({ preventScroll: true });
+        input.select();
+        input.scrollIntoView({ block: "nearest" });
+        // чертёж — в самый верх: под ним остаётся место для панели и клавиатуры
+        if (isNarrow) document.querySelector(".bend-preview-drawing").scrollIntoView({ block: "start", behavior: "smooth" });
+    }, [isNarrow, openPane, sheetRef]);
 
     const blankLength = useMemo(() => calculateBlankLength(geometryProfile), [geometryProfile]);
 
@@ -635,7 +680,6 @@ function BendingWorkspace({ initialState }) {
 
     return (
         <Box
-            ref={pageRef}
             className="biege-main-page"
             sx={{
                 display: "grid",
@@ -644,37 +688,9 @@ function BendingWorkspace({ initialState }) {
                 alignItems: "start",
                 gap: PAGE_GAP,
                 m: PAGE_GAP,
-                [NARROW]: {
-                    gridTemplateColumns: "minmax(0, 1fr)",
-                    gridTemplateAreas: `"tabs" "preview" "editor"`,
-                    m: 0.5,
-                    gap: 1,
-                    ...(tab === "input"
-                        ? { "& .bend-preview-bottom": { display: "none" }, "& .bend-preview": { pb: 0 } }
-                        : { "& .bending-editor-paper": { display: "none" } }),
-                    "&[data-sliding]": SLIDING_SX
-                }
+                [NARROW]: { display: "flex", flexDirection: "column", alignItems: "stretch", m: 0.5, gap: 1 }
             }}
         >
-            {NO_SWIPE_BACK}
-            <Paper
-                ref={tabsRef}
-                variant="outlined"
-                className="no-print"
-                sx={{ display: "none", [NARROW]: { gridArea: "tabs", display: "flex", alignItems: "center", gap: 1, pr: 1.5, position: "sticky", top: 0, zIndex: 5 } }}
-            >
-                <Tabs value={tab} onChange={(_, value) => openTab(value)} sx={{ minHeight: 44, "& .MuiTab-root": { textTransform: "none", fontWeight: 600, minHeight: 44, minWidth: 80 } }}>
-                    <Tab value="input" label="Input" />
-                    <Tab value="result" label="Result" />
-                </Tabs>
-                <Box sx={{ ml: "auto", textAlign: "right", minWidth: 0 }}>
-                    <Typography noWrap sx={{ fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.2 }}>Heating time</Typography>
-                    <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "1rem", fontWeight: 700, lineHeight: 1.25, color: SUMMARY_COLOR[summary?.statusType] ?? "text.primary" }}>
-                        {Number.isFinite(summary?.timeS) ? formatTime(summary.timeS) : summary?.isCalculating ? `${summary.progress}%` : "—"}
-                    </Typography>
-                </Box>
-            </Paper>
-
             <Paper
                 variant="outlined"
                 className="bending-preview-paper"
@@ -699,13 +715,19 @@ function BendingWorkspace({ initialState }) {
                         onSummaryChange={setSummary}
                         simulation={simulation}
                         rotationPreview={rotationPreview}
+                        activeField={activeField}
+                        onEditField={editField}
+                        onEditPane={isNarrow ? openPane : undefined}
                     />
                 </Box>
             </Paper>
 
             <Paper
+                ref={sheetRef}
                 variant="outlined"
                 className="bending-editor-paper"
+                onFocus={(e) => setActiveField(e.target.dataset.field ?? null)}
+                onBlur={() => setActiveField(null)}
                 sx={{
                     gridArea: "editor",
                     minWidth: 0,
@@ -715,11 +737,44 @@ function BendingWorkspace({ initialState }) {
                     top: (theme) => theme.spacing(PAGE_GAP),
                     maxHeight: (theme) => `calc(100vh - ${theme.spacing(2 * PAGE_GAP)})`,
                     overflowY: "auto",
-                    [NARROW]: { position: "static", maxHeight: "none", overflowY: "visible" }
+                    [NARROW]: {
+                        display: isSheetOpen ? "flex" : "none",
+                        flexDirection: "column",
+                        top: "auto",
+                        bottom: "var(--covered, 0px)",
+                        zIndex: 6,
+                        mx: -0.5,
+                        mb: -0.5,
+                        pb: 0,
+                        maxHeight: SHEET_MAX_HEIGHT,
+                        overflow: "hidden",
+                        borderBottom: 0,
+                        borderRadius: "12px 12px 0 0",
+                        boxShadow: 8,
+                        [`& [data-pane]:not([data-pane="${pane}"])`]: { display: "none" }
+                    }
                 }}
             >
+                {isNarrow && (
+                    <Box {...handleProps} sx={{ flexShrink: 0, touchAction: "none", borderBottom: "1px solid", borderColor: "divider" }}>
+                        <Box sx={{ width: 36, height: 4, borderRadius: 2, bgcolor: "action.disabled", mx: "auto", mt: 0.75 }} />
+                        <Box sx={{ display: "flex", alignItems: "center", gap: 1, pr: 0.5 }}>
+                            <Tabs value={pane} onChange={(_, value) => setPane(value)} sx={{ minHeight: 44, flexShrink: 0, "& .MuiTab-root": { textTransform: "none", fontWeight: 600, minHeight: 44, minWidth: 0, px: 1.25 } }}>
+                                <Tab value="profile" label="Profile" />
+                                <Tab value="setup" label="Setup" />
+                                <Tab value="part" label="Part" />
+                            </Tabs>
+                            <Summary summary={summary} blankLength={blankLength} sx={{ ml: "auto", gap: 1.25, "& > :last-of-type": { "@media (max-width: 24rem)": { display: "none" } } }} />
+                            <IconButton aria-label="Close editing" onClick={() => closeSheet()} sx={{ flexShrink: 0 }}>
+                                <KeyboardArrowDownIcon />
+                            </IconButton>
+                        </Box>
+                    </Box>
+                )}
+
+                <Box sx={{ [NARROW]: { minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", pb: 1.5 } }}>
                 {/* Деталь: имя, открыть сохранённую, сохранить в базу */}
-                <Box sx={{ px: 1.5, pt: 1.5 }}>
+                <Box data-pane="part" sx={{ px: 1.5, pt: 1.5 }}>
                     <PartBar
                         state={state}
                         orientation={partOrientation}
@@ -733,8 +788,9 @@ function BendingWorkspace({ initialState }) {
                 </Box>
 
                 {/* Станок, материал, лист — от них зависит всё остальное */}
-                <SectionHeader title="Setup" />
-                <Box sx={{ px: 1.5, display: "flex", flexDirection: "column", gap: 0.75 }}>
+                <Box data-pane="setup">
+                <SectionHeader title="Setup" sx={{ [NARROW]: { display: "none" } }} />
+                <Box sx={{ px: 1.5, display: "flex", flexDirection: "column", gap: 0.75, [NARROW]: { pt: 1.5 } }}>
                     <SetupRow label="Machine">
                         <PickerButton
                             value={machine?.name}
@@ -787,8 +843,10 @@ function BendingWorkspace({ initialState }) {
                         )}
                     </SetupRow>
                 </Box>
+                </Box>
 
                 {/* Профиль: полки и гибы таблицей */}
+                <Box data-pane="profile">
                 <SectionHeader
                     title="Profile"
                     action={(
@@ -816,7 +874,9 @@ function BendingWorkspace({ initialState }) {
                         />
                     ))}
                 </Box>
+                </Box>
 
+                <Box data-pane="part">
                 <SectionHeader title="Tools" />
                 <Box sx={{ px: 1.5, display: "flex", flexDirection: "column", gap: 1 }}>
                     <Button variant="outlined" fullWidth startIcon={<InsightsIcon />} sx={{ textTransform: "none" }} onClick={() => setIsLogOpen(true)}>
@@ -833,6 +893,8 @@ function BendingWorkspace({ initialState }) {
                         Heating methodology
                     </Link>
                 </Box>
+                </Box>
+                </Box>
 
                 <BayesianLogDialog
                     open={isLogOpen}
@@ -843,6 +905,20 @@ function BendingWorkspace({ initialState }) {
                 />
 
             </Paper>
+
+            {/* Узкий экран: главные цифры и вход в правку — всегда под рукой, с любого места страницы */}
+            {isNarrow && !isSheetOpen && (
+                <Paper
+                    variant="outlined"
+                    className="no-print"
+                    sx={{ position: "sticky", bottom: 0, zIndex: 5, mx: -0.5, mb: -0.5, px: 1.5, py: 0.75, display: "flex", alignItems: "center", gap: 2, borderWidth: "1px 0 0", borderRadius: 0 }}
+                >
+                    <Summary summary={summary} blankLength={blankLength} sx={{ gap: 2.5, flex: 1 }} />
+                    <Button variant="contained" disableElevation startIcon={<EditIcon />} onClick={() => openPane(pane)} sx={{ textTransform: "none", minHeight: 44, px: 2.5, flexShrink: 0 }}>
+                        Edit
+                    </Button>
+                </Paper>
+            )}
         </Box>
     );
 }
