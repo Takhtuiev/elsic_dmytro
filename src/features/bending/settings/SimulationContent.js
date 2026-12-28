@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Box, Button, FormControlLabel, Switch, Typography } from "@mui/material";
 import { createSimulation, defaultTargetValue } from "../simulation/simulationSettings";
-import { TARGET_TYPES, accuracyChoice, targetTypeOf } from "./simulationOptions";
+import { TARGET_TYPES, accuracyChoice, areTemperaturesLinked, targetTypeOf, withAmbient } from "./simulationOptions";
 import { NumberRow, SegmentedRow, SettingsSection, ToggleRow } from "./settingsKit";
 
 // material и heatingTimeS (последний расчёт этой детали) — для значения цели при её выборе
@@ -18,9 +18,8 @@ export default function SimulationContent({ value = {}, onChange, material, heat
     } = value;
 
     const [linkTemps, setLinkTemps] = useState(true);
-    useEffect(() => {
-        setLinkTemps(temperatures?.ambientC === temperatures?.ambientRadiationC && temperatures?.ambientC === temperatures?.initialC);
-    }, [temperatures?.ambientC, temperatures?.ambientRadiationC, temperatures?.initialC]);
+    const areLinked = areTemperaturesLinked(temperatures);
+    useEffect(() => { setLinkTemps(areLinked); }, [areLinked]);
 
     const update = useCallback((patch) => onChange?.({ ...value, ...(typeof patch === "function" ? patch(value) : patch) }), [value, onChange]);
 
@@ -28,16 +27,12 @@ export default function SimulationContent({ value = {}, onChange, material, heat
     const accuracy = accuracyChoice(value);
 
     const setTemp = (key) => (v) => update((prev) => ({
-        temperatures: linkTemps && key === "ambientC"
-            ? { ambientC: v, ambientRadiationC: v, initialC: v }
-            : { ...(prev.temperatures ?? {}), [key]: v }
+        temperatures: key === "ambientC" ? withAmbient(prev.temperatures, v, linkTemps) : { ...prev.temperatures, [key]: v }
     }));
     const toggleLink = (checked) => {
         setLinkTemps(checked);
         if (checked) {
-            update((prev) => ({
-                temperatures: { ambientC: prev.temperatures?.ambientC, ambientRadiationC: prev.temperatures?.ambientC, initialC: prev.temperatures?.ambientC }
-            }));
+            update((prev) => ({ temperatures: withAmbient(prev.temperatures, prev.temperatures?.ambientC, true) }));
         }
     };
 

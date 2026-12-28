@@ -1,4 +1,4 @@
-// Варианты цели нагрева и точности: одни и те же в окне настроек и в строке настроек у результатов нагрева
+// Варианты цели нагрева и точности и правило для температур: одни и те же в окне настроек и в строке настроек у результатов нагрева
 import { ACCURACY_MODES, ACCURACY_TOLERANCES, FORMING_CENTER_TARGET } from "../simulation/heating2DModel";
 
 // short — в строке настроек; note — что значит цель, видно под полем значения
@@ -41,3 +41,9 @@ export function accuracyChoice(simulation) {
         choose: (v) => (v === "custom" ? { accuracyMode: custom } : { accuracyMode: v, ...(custom ? { customAccuracyParams: custom } : {}) })
     };
 }
+
+// Воздух, окружение (излучение) и лист до нагрева обычно одной температуры — тогда меняются вместе с воздухом
+export const areTemperaturesLinked = (t) => t?.ambientC === t?.ambientRadiationC && t?.ambientC === t?.initialC;
+export const withAmbient = (temperatures, ambientC, linked) => (
+    linked ? { ambientC, ambientRadiationC: ambientC, initialC: ambientC } : { ...temperatures, ambientC }
+);

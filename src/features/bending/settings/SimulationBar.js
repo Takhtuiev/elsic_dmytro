@@ -1,4 +1,4 @@
-// Главные настройки расчёта нагрева — у его результатов: цель, пауза, точность. Каждая меняется на месте,
+// Главные настройки расчёта нагрева — у его результатов: цель, пауза, воздух, точность. Каждая меняется на месте,
 // остальные — в окне всех настроек
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { Box, InputAdornment, Menu, MenuItem, MenuList, Popover, TextField, Typography } from "@mui/material";
@@ -6,7 +6,7 @@ import Figure from "../ui/Figure";
 import { formatTime } from "../ui/formatters";
 import { NUMERIC_SX } from "../ui/uiKit";
 import { changedConditions, defaultTargetValue } from "../simulation/simulationSettings";
-import { TARGET_TYPES, accuracyChoice, targetTypeOf } from "./simulationOptions";
+import { TARGET_TYPES, accuracyChoice, areTemperaturesLinked, targetTypeOf, withAmbient } from "./simulationOptions";
 
 // Число в маленьком окне; 1rem — мельче iPhone при вводе увеличивает страницу. isFocused — курсор сразу в поле:
 // клавиатура на телефоне появляется, только если он встал в этом же нажатии, поэтому useLayoutEffect
@@ -61,23 +61,26 @@ const secondsText = (s) => (isNumber(s) ? (Number.isInteger(s) ? formatTime(s) :
 
 // heatingTimeS — последнее рассчитанное время: значение по умолчанию для цели «Time»
 export default function SimulationBar({ simulation, material, heatingTimeS, onChange, saveError }) {
-    const [open, setOpen] = useState(null); // { what: "target" | "pause" | "accuracy", anchor }
+    const [open, setOpen] = useState(null); // { what: "target" | "pause" | "air" | "accuracy", anchor }
     const close = () => setOpen(null);
     const show = (what) => (e) => setOpen({ what, anchor: e.currentTarget });
     const update = (patch) => onChange({ ...simulation, ...patch });
 
-    const { target, cooling, oneDimensional } = simulation;
+    const { target, cooling, temperatures, oneDimensional } = simulation;
     const targetType = targetTypeOf(target);
     const accuracy = accuracyChoice(simulation);
     const accuracyLabel = accuracy.options.find((o) => o.value === accuracy.value)?.label ?? "—";
-    // паузу видно рядом
-    const conditions = changedConditions(simulation).filter((c) => c.label !== "pause");
+    const areLinked = areTemperaturesLinked(temperatures);
+    // то, что видно в самой строке, не повторяется
+    const shown = ["pause", "air", ...(areLinked ? ["surroundings", "sheet"] : [])];
+    const conditions = changedConditions(simulation).filter((c) => !shown.includes(c.label));
 
     return (
         <Box sx={{ gridColumn: "1 / -1", minWidth: 0, pb: 0.75, borderBottom: "1px solid", borderColor: "divider" }}>
-            <Box sx={{ display: "flex", justifyContent: { xs: "space-between", sm: "flex-start" }, columnGap: { xs: 1, sm: 4 } }}>
-                <Figure label="Target" value={`${targetType.short} ${isNumber(target?.value) ? target.value : "—"} ${targetType.unit}`} title={targetType.label} isOpen={open?.what === "target"} onClick={show("target")} />
+            <Box sx={{ display: "flex", flexWrap: "wrap", justifyContent: { xs: "space-between", sm: "flex-start" }, columnGap: { xs: 1, sm: 4 } }}>
+                <Figure label={`Target, ${targetType.unit}`} value={`${targetType.short} ${isNumber(target?.value) ? target.value : "—"}`} title={targetType.label} isOpen={open?.what === "target"} onClick={show("target")} />
                 <Figure label="Pause" value={secondsText(cooling?.timeSeconds)} title="From the heater to bending" isOpen={open?.what === "pause"} onClick={show("pause")} />
+                <Figure label="Air, °C" value={isNumber(temperatures?.ambientC) ? String(temperatures.ambientC) : "—"} title="Ambient air" isOpen={open?.what === "air"} onClick={show("air")} />
                 <Figure label="Accuracy" value={`${accuracyLabel}${oneDimensional ? " · 1D" : ""}`} isOpen={open?.what === "accuracy"} onClick={show("accuracy")} />
             </Box>
             {conditions.length > 0 && (
@@ -119,6 +122,20 @@ export default function SimulationBar({ simulation, material, heatingTimeS, onCh
                     {(draft, setDraft, apply) => (
                         <Box sx={{ px: 2, pt: 2, pb: 1.5 }}>
                             <ValueField label="Pause before bending" unit="s" value={draft} onChange={setDraft} onEnter={apply} isFocused />
+                        </Box>
+                    )}
+                </DraftPopover>
+            )}
+            {open?.what === "air" && (
+                <DraftPopover anchor={open.anchor} initial={temperatures?.ambientC} isValid={isNumber} onApply={(v) => update({ temperatures: withAmbient(temperatures, v, areLinked) })} onClose={close}>
+                    {(draft, setDraft, apply) => (
+                        <Box sx={{ px: 2, pt: 2, pb: 1.5 }}>
+                            <ValueField label="Ambient air" unit="°C" value={draft} onChange={setDraft} onEnter={apply} isFocused />
+                            <Typography sx={{ fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.4, mt: 1 }}>
+                                {areLinked
+                                    ? "Also used for the surroundings and for the sheet before heating."
+                                    : `Set separately: surroundings ${temperatures?.ambientRadiationC ?? "—"} °C, sheet before heating ${temperatures?.initialC ?? "—"} °C.`}
+                            </Typography>
                         </Box>
                     )}
                 </DraftPopover>
