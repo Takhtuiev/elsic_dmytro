@@ -257,8 +257,8 @@ const toolSx = { textTransform: "none", [TOUCH]: { minHeight: TOUCH_SIZE } };
 const EditBar = ({ isOpen, onToggle, summary, blankLength }) => {
     const items = [
         { label: "Heating", value: Number.isFinite(summary?.timeS) ? formatTime(summary.timeS) : summary?.isCalculating ? `${summary.progress}%` : "—", color: SUMMARY_COLOR[summary?.statusType] },
-        { label: "Blank, mm", value: Number.isFinite(blankLength) ? blankLength.toFixed(2) : "—" },
-        { label: "Mass, kg", value: Number.isFinite(summary?.massKg) ? summary.massKg.toFixed(3) : "—" }
+        { label: "Pause, s", value: Number.isFinite(summary?.pauseS) ? String(summary.pauseS) : "—" },
+        { label: "Blank, mm", value: Number.isFinite(blankLength) ? blankLength.toFixed(2) : "—" }
     ];
     return (
         <ButtonBase

@@ -95,9 +95,9 @@ const fixed = (v, digits) => (isNum(v) ? v.toFixed(digits) : null);
 
 // --- Шапка: деталь, материал, толщина и состояние расчёта ---------------------
 
-const StatusBadge = ({ isCalculating, progress, status }) => {
+const StatusBadge = ({ isCalculating, progress, status, compact }) => {
     const tone = isCalculating ? "info" : status?.type === "error" ? "error" : status?.type === "warn" ? "warning" : "success";
-    const text = isCalculating ? `Calculating ${progress}%` : status?.type === "error" ? "Error" : status?.type === "warn" ? "Warning" : status ? "Ready" : "—";
+    const text = isCalculating ? `${compact ? "" : "Calculating "}${progress}%` : status?.type === "error" ? "Error" : status?.type === "warn" ? "Warning" : status ? "Ready" : "—";
     return (
         <Box
             sx={(theme) => ({
@@ -121,13 +121,14 @@ const StatusBadge = ({ isCalculating, progress, status }) => {
 };
 
 const HeaderItem = ({ label, value, onClick }) => (
-    <Typography noWrap onClick={onClick} sx={{ fontSize: "0.8rem", color: "text.secondary", cursor: "pointer" }}>
+    <Typography noWrap onClick={onClick} sx={{ fontSize: "0.8rem", color: "text.secondary", cursor: onClick && "pointer" }}>
         {label}{" "}
         <Box component="span" sx={{ color: "text.primary", fontWeight: 600 }}>{value}</Box>
     </Typography>
 );
 
-const PartHeader = React.memo(({ partName, materialName, thickness, width, bendRadius, isCalculating, progress, status, onEditField, onEditMaterial, onEditMachine }) => (
+// compact (узкий экран) — две строки, высота не меняется во время расчёта: имя, материал и состояние (длинное обрезается); размеры и масса
+const PartHeader = React.memo(({ partName, materialName, thickness, width, mass, bendRadius, isCalculating, progress, status, compact, onEditField, onEditMaterial, onEditMachine }) => (
     <Box
         className="bend-preview-header"
         sx={{
@@ -135,7 +136,8 @@ const PartHeader = React.memo(({ partName, materialName, thickness, width, bendR
             py: 0.75,
             display: "flex",
             flexWrap: "wrap",
-            columnGap: 2,
+            justifyContent: compact && "space-between",
+            columnGap: compact ? 1 : 2,
             rowGap: 0.5,
             alignItems: "center",
             borderBottom: "1px solid",
@@ -143,14 +145,17 @@ const PartHeader = React.memo(({ partName, materialName, thickness, width, bendR
             flexShrink: 0
         }}
     >
-        <Typography noWrap onClick={() => onEditField("name")} sx={{ fontSize: "0.95rem", fontWeight: 700, mr: 0.5, cursor: "pointer" }}>{partName || "Untitled part"}</Typography>
-        <HeaderItem label="Material" value={materialName || "—"} onClick={onEditMaterial} />
+        <Box sx={compact ? { display: "flex", alignItems: "center", gap: 1.5, width: "100%", minWidth: 0 } : { display: "contents" }}>
+            <Typography noWrap onClick={() => onEditField("name")} sx={{ fontSize: "0.95rem", fontWeight: 700, mr: compact ? 0 : 0.5, cursor: "pointer" }}>{partName || "Untitled part"}</Typography>
+            <HeaderItem label={compact ? "" : "Material"} value={materialName || "—"} onClick={onEditMaterial} />
+            <Box sx={{ ml: "auto", order: 1, flexShrink: 0 }}>
+                <StatusBadge isCalculating={isCalculating} progress={progress} status={status} compact={compact} />
+            </Box>
+        </Box>
         <HeaderItem label="t =" value={isNum(thickness) && thickness > 0 ? `${thickness} mm` : "—"} onClick={() => onEditField("thickness")} />
         {isNum(bendRadius) && <HeaderItem label="R =" value={`${bendRadius} mm`} onClick={onEditMachine} />}
         <HeaderItem label="b =" value={isNum(width) && width > 0 ? `${width} mm` : "—"} onClick={() => onEditField("width")} />
-        <Box sx={{ ml: "auto" }}>
-            <StatusBadge isCalculating={isCalculating} progress={progress} status={status} />
-        </Box>
+        {compact && <Box className="no-print"><HeaderItem label="m =" value={isNum(mass) ? `${mass.toFixed(3)} kg` : "—"} /></Box>}
     </Box>
 ));
 PartHeader.displayName = "PartHeader";
@@ -912,8 +917,8 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
         : (result2D?.viewPhase === null && isNum(result2D?.heatingTimeSeconds) ? result2D.heatingTimeSeconds : null);
     // Краткий итог для строки ввода (телефон)
     useEffect(() => {
-        onSummaryChange?.({ timeS: shownTimeS, isCalculating, progress, statusType: status?.type ?? null, massKg: mass });
-    }, [onSummaryChange, shownTimeS, isCalculating, progress, status?.type, mass]);
+        onSummaryChange?.({ timeS: shownTimeS, isCalculating, progress, statusType: status?.type ?? null, pauseS: coolingSeconds });
+    }, [onSummaryChange, shownTimeS, isCalculating, progress, status?.type, coolingSeconds]);
     const zoneMargin = Number.isFinite(plasticZoneWidth) && Number.isFinite(requiredZoneWidth) ? plasticZoneWidth - requiredZoneWidth : null;
 
     const chartData = {
@@ -934,6 +939,8 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                 materialName={profile?.material?.name}
                 thickness={profileThickness}
                 width={profileWidth}
+                mass={mass}
+                compact={Boolean(editBar)}
                 bendRadius={profile?.bends?.length ? toolRadius : null}
                 isCalculating={isCalculating}
                 progress={progress}
@@ -1007,7 +1014,8 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                     {/* Зона: «need» — нужная ширина по самому требовательному гибу (при нескольких — его номер)
                         и запас; полностью — в подсказке */}
                     <StatPanel>
-                        {/* на узком экране время нагрева, длина и масса заготовки — в строке ввода; на бумаге — здесь */}
+                        {/* на узком экране время нагрева, пауза и длина заготовки — в строке ввода, ширина и масса — в шапке;
+                            на бумаге — здесь */}
                         <Box className={editBar ? "print-only" : undefined} sx={{ minWidth: 0 }}>
                             <Stat
                                 label="Heating time"
@@ -1017,17 +1025,18 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                                 hero
                             />
                         </Box>
-                        {editBar && (
-                            <Box className="no-print" sx={{ minWidth: 0 }}>
-                                <Stat label="ΔT after heating" value={fixed(heatingDeltaT, 1)} unit="°C" />
-                            </Box>
-                        )}
-                        <Stat
-                            label="Pause"
-                            value={isNum(coolingSeconds) ? String(coolingSeconds) : null}
-                            unit="s"
-                            sub={isNum(pauseDeltaT) ? <>ΔT = <SubNum>{pauseDeltaT.toFixed(1)} °C</SubNum></> : undefined}
-                        />
+                        <Box className={editBar ? "print-only" : undefined} sx={{ minWidth: 0 }}>
+                            <Stat
+                                label="Pause"
+                                value={isNum(coolingSeconds) ? String(coolingSeconds) : null}
+                                unit="s"
+                                sub={isNum(pauseDeltaT) ? <>ΔT = <SubNum>{pauseDeltaT.toFixed(1)} °C</SubNum></> : undefined}
+                            />
+                        </Box>
+                        {editBar && <>
+                            <Box className="no-print" sx={{ minWidth: 0 }}><Stat label="ΔT after heating" value={fixed(heatingDeltaT, 1)} unit="°C" /></Box>
+                            <Box className="no-print" sx={{ minWidth: 0 }}><Stat label="ΔT after pause" value={fixed(pauseDeltaT, 1)} unit="°C" /></Box>
+                        </>}
                         <Stat
                             label="Bending zone"
                             value={rawData && hasWidthField ? (Number.isFinite(plasticZoneWidth) ? fixed(plasticZoneWidth, 1) : "0.0") : null}
