@@ -48,7 +48,8 @@ import { changedConditions, createSimulation, retargetSimulation, savedSimulatio
 import { useAuth } from "../../shared/auth/AuthProvider";
 
 const EDITOR_WIDTH = "23rem";
-// Узкий экран: одна колонка — чертёж, под ним ввод (свёрнут, пока не нужен), дальше результаты.
+// Содержимое на всех экранах одно: слева ввод, справа чертёж и результаты. На узком — только правая часть,
+// а ввод раскрывается под чертежом.
 // Для скрипта — только экран: лист бумаги тоже узкий, но печать не должна перестраивать страницу
 const NARROW_QUERY = "(max-width: 52rem)";
 const NARROW = `@media ${NARROW_QUERY}`;
@@ -249,32 +250,31 @@ const lastPartId = () => { try { return window.localStorage.getItem(LAST_PART_KE
 
 const toolSx = { textTransform: "none", [TOUCH]: { minHeight: TOUCH_SIZE } };
 
-// Узкий экран, строка под чертежом: открывает и закрывает ввод. Заготовка — длина × ширина × толщина — и её масса
-// стоят здесь, а не в шапке и результатах: видны и во время правки, когда результаты уходят вниз
-const EditBar = ({ isOpen, onToggle, blankLength, width, thickness, mass }) => {
+// Строка под чертежом: заготовка (длина × ширина × толщина) и её масса; на бумаге — ещё радиус инструмента.
+// На узком экране (onToggle) она же открывает и закрывает ввод
+const BlankBar = ({ isOpen, onToggle, blankLength, width, thickness, mass, toolRadius }) => {
     const size = (v) => (Number(v) > 0 ? String(Number(v)) : "—");
     const items = [
         { label: "Blank L × W × T, mm", value: `${Number.isFinite(blankLength) ? blankLength.toFixed(2) : "—"} × ${size(width)} × ${size(thickness)}` },
-        { label: "Mass, kg", value: Number.isFinite(mass) ? mass.toFixed(3) : "—" }
+        { label: "Mass, kg", value: Number.isFinite(mass) ? mass.toFixed(3) : "—" },
+        { label: "Tool radius, mm", value: size(toolRadius), className: "print-only" }
     ];
+    const sx = { width: "100%", minHeight: 44, px: 1.5, display: "flex", alignItems: "center", gap: 1, borderTop: "1px solid", borderColor: "divider" };
+    const figures = items.map(({ label, value, className }) => (
+        <Box key={label} className={className} sx={{ textAlign: "left", mr: onToggle ? 0.5 : 2 }}>
+            <Typography noWrap sx={{ fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.2 }}>{label}</Typography>
+            <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.875rem", fontWeight: 700, lineHeight: 1.3, color: "text.primary" }}>{value}</Typography>
+        </Box>
+    ));
+    if (!onToggle) return <Box sx={sx}>{figures}</Box>;
     return (
-        <ButtonBase
-            className="no-print"
-            aria-expanded={isOpen}
-            onClick={onToggle}
-            sx={{ width: "100%", minHeight: 44, px: 1.5, gap: 1, justifyContent: "flex-start", textAlign: "left", borderTop: "1px solid", borderColor: "divider", color: "primary.main" }}
-        >
-            <EditIcon fontSize="small" />
+        <ButtonBase aria-expanded={isOpen} onClick={onToggle} sx={{ ...sx, justifyContent: "flex-start", color: "primary.main" }}>
+            <EditIcon className="no-print" fontSize="small" />
             {/* на самых узких экранах — только карандаш: место нужно цифрам */}
-            <Typography sx={{ fontSize: "0.9rem", fontWeight: 600, "@media (max-width: 22rem)": { display: "none" } }}>Edit</Typography>
-            <Box sx={{ flex: 1 }} />
-            {items.map(({ label, value }) => (
-                <Box key={label} sx={{ mr: 0.5 }}>
-                    <Typography noWrap sx={{ fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.2 }}>{label}</Typography>
-                    <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.875rem", fontWeight: 700, lineHeight: 1.3, color: "text.primary" }}>{value}</Typography>
-                </Box>
-            ))}
-            {isOpen ? <KeyboardArrowUpIcon /> : <KeyboardArrowDownIcon />}
+            <Typography className="no-print" sx={{ fontSize: "0.9rem", fontWeight: 600, "@media (max-width: 22rem)": { display: "none" } }}>Edit</Typography>
+            <Box className="no-print" sx={{ flex: 1 }} />
+            {figures}
+            {isOpen ? <KeyboardArrowUpIcon className="no-print" /> : <KeyboardArrowDownIcon className="no-print" />}
         </ButtonBase>
     );
 };
@@ -635,7 +635,7 @@ function BendingWorkspace({ initialState }) {
     // Поле, в котором курсор, — его размер выделен на чертеже
     const [activeField, setActiveField] = useState(null);
 
-    // Нажали размер на чертеже или имя, толщину, ширину над ним: курсор сразу в поле, старое значение выделено
+    // Нажали размер на чертеже или имя детали над ним: курсор сразу в поле, старое значение выделено
     const editField = useCallback((field) => {
         // клавиатура на телефоне появляется, только если курсор поставлен сразу, в этом же нажатии
         if (isNarrow) flushSync(() => setIsEditorOpen(true));
@@ -839,8 +839,6 @@ function BendingWorkspace({ initialState }) {
                     <BendingPreview
                         profile={geometryProfile}
                         geometry={builtGeometry}
-                        blankLength={blankLength}
-                        mass={mass}
                         bendSetups={bendSetups}
                         onSelectBend={handleSelectBend}
                         onHeatingTimeChange={setHeatingTimeS}
@@ -849,10 +847,12 @@ function BendingWorkspace({ initialState }) {
                         activeField={activeField}
                         onEditField={editField}
                         onEditMaterial={openMaterialDialog}
-                        onEditMachine={openMachineDialog}
                         drawingRef={drawingRef}
                         isEditing={isNarrow && isEditorOpen}
-                        editBar={isNarrow && <EditBar isOpen={isEditorOpen} onToggle={toggleEditor} blankLength={blankLength} width={width} thickness={thickness} mass={mass} />}
+                        blankBar={(
+                            <BlankBar isOpen={isEditorOpen} onToggle={isNarrow ? toggleEditor : undefined} blankLength={blankLength} width={width}
+                                      thickness={thickness} mass={mass} toolRadius={machine?.rTool} />
+                        )}
                         tools={(
                             <Box className="no-print" sx={{ px: { xs: 0.75, sm: 1.5 }, pt: 1, display: "flex", flexWrap: "wrap", gap: 1 }}>
                                 <Button size="small" startIcon={<InsightsIcon />} onClick={() => setIsLogOpen(true)} sx={toolSx}>Optimizer dashboard</Button>

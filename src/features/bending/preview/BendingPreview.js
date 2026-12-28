@@ -93,11 +93,11 @@ const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const fixed = (v, digits) => (isNum(v) ? v.toFixed(digits) : null);
 
 
-// --- Шапка: деталь, материал, толщина и состояние расчёта ---------------------
+// --- Шапка: деталь, материал и состояние расчёта ------------------------------
 
-const StatusBadge = ({ isCalculating, progress, status, compact }) => {
+const StatusBadge = ({ isCalculating, progress, status }) => {
     const tone = isCalculating ? "info" : status?.type === "error" ? "error" : status?.type === "warn" ? "warning" : "success";
-    const text = isCalculating ? `${compact ? "" : "Calculating "}${progress}%` : status?.type === "error" ? "Error" : status?.type === "warn" ? "Warning" : status ? "Ready" : "—";
+    const text = isCalculating ? `${progress}%` : status?.type === "error" ? "Error" : status?.type === "warn" ? "Warning" : status ? "Ready" : "—";
     return (
         <Box
             sx={(theme) => ({
@@ -120,41 +120,16 @@ const StatusBadge = ({ isCalculating, progress, status, compact }) => {
     );
 };
 
-const HeaderItem = ({ label, value, onClick }) => (
-    <Typography noWrap onClick={onClick} sx={{ fontSize: "0.8rem", color: "text.secondary", cursor: onClick && "pointer" }}>
-        {label}{" "}
-        <Box component="span" sx={{ color: "text.primary", fontWeight: 600 }}>{value}</Box>
-    </Typography>
-);
-
-// compact (узкий экран) — одна строка: имя, материал и состояние, длинное обрезается; размеры — в строке ввода и на бумаге
-const PartHeader = React.memo(({ partName, materialName, thickness, width, bendRadius, isCalculating, progress, status, compact, onEditField, onEditMaterial, onEditMachine }) => (
+// Одна строка на любом экране: длинные имена обрезаются. Нажатие — правка
+const PartHeader = React.memo(({ partName, materialName, isCalculating, progress, status, onEditField, onEditMaterial }) => (
     <Box
         className="bend-preview-header"
-        sx={{
-            px: 1.5,
-            py: 0.75,
-            display: "flex",
-            flexWrap: "wrap",
-            columnGap: 2,
-            rowGap: 0.5,
-            alignItems: "center",
-            borderBottom: "1px solid",
-            borderColor: "divider",
-            flexShrink: 0
-        }}
+        sx={{ px: 1.5, py: 0.75, display: "flex", alignItems: "center", gap: 1.5, borderBottom: "1px solid", borderColor: "divider", flexShrink: 0 }}
     >
-        <Box sx={compact ? { display: "flex", alignItems: "center", gap: 1.5, width: "100%", minWidth: 0 } : { display: "contents" }}>
-            <Typography noWrap onClick={() => onEditField("name")} sx={{ fontSize: "0.95rem", fontWeight: 700, mr: compact ? 0 : 0.5, cursor: "pointer" }}>{partName || "Untitled part"}</Typography>
-            <HeaderItem label={compact ? "" : "Material"} value={materialName || "—"} onClick={onEditMaterial} />
-            <Box sx={{ ml: "auto", order: 1, flexShrink: 0 }}>
-                <StatusBadge isCalculating={isCalculating} progress={progress} status={status} compact={compact} />
-            </Box>
-        </Box>
-        <Box className={compact ? "print-only" : undefined} sx={compact ? { "& > *": { display: "inline-block", mr: 2 } } : { display: "contents" }}>
-            <HeaderItem label="t =" value={isNum(thickness) && thickness > 0 ? `${thickness} mm` : "—"} onClick={() => onEditField("thickness")} />
-            {isNum(bendRadius) && <HeaderItem label="R =" value={`${bendRadius} mm`} onClick={onEditMachine} />}
-            <HeaderItem label="b =" value={isNum(width) && width > 0 ? `${width} mm` : "—"} onClick={() => onEditField("width")} />
+        <Typography noWrap title={partName} onClick={() => onEditField("name")} sx={{ fontSize: "0.95rem", fontWeight: 700, cursor: "pointer" }}>{partName || "Untitled part"}</Typography>
+        <Typography noWrap title={materialName} onClick={onEditMaterial} sx={{ fontSize: "0.8rem", fontWeight: 600, cursor: "pointer" }}>{materialName || "—"}</Typography>
+        <Box sx={{ ml: "auto", flexShrink: 0 }}>
+            <StatusBadge isCalculating={isCalculating} progress={progress} status={status} />
         </Box>
     </Box>
 ));
@@ -703,7 +678,7 @@ function pressedField(drawing, { clientX, clientY, nativeEvent }) {
     return field;
 }
 
-const BendingPreview = ({ profile, geometry, blankLength, mass, bendSetups, onSelectBend, simulation, rotationPreview, onHeatingTimeChange, activeField, onEditField, onEditMaterial, onEditMachine, drawingRef, isEditing, editBar, editor, tools }) => {
+const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulation, rotationPreview, onHeatingTimeChange, activeField, onEditField, onEditMaterial, drawingRef, isEditing, blankBar, editor, tools }) => {
     const theme = useTheme();
     const containerRef = useRef(null);
     // null — блок чертежа ещё не измерен. Под другой размер чертёж не строится: масштаб и подписи зависят от
@@ -722,7 +697,6 @@ const BendingPreview = ({ profile, geometry, blankLength, mass, bendSetups, onSe
     const view = profile?.view;
 
     const kFactor = profile?.machine?.kFactor ?? 0;
-    const profileWidth = Number(profile?.width);
     const profileThickness = Number(profile?.thickness);
 
     useLayoutEffect(() => {
@@ -930,21 +904,16 @@ const BendingPreview = ({ profile, geometry, blankLength, mass, bendSetups, onSe
             <PartHeader
                 partName={profile?.name}
                 materialName={profile?.material?.name}
-                thickness={profileThickness}
-                width={profileWidth}
-                compact={Boolean(editBar)}
-                bendRadius={profile?.bends?.length ? toolRadius : null}
                 isCalculating={isCalculating}
                 progress={progress}
                 status={status}
                 onEditField={onEditField}
                 onEditMaterial={onEditMaterial}
-                onEditMachine={onEditMachine}
             />
 
-            {/* Чертёж на фоне масштабной сетки; на узком экране под ним — ввод. Пока правят, чертёж стоит вверху
-                экрана, а поля листаются под ним; на экране в ширину больше высоты (телефон боком, открыта
-                клавиатура) места на это нет */}
+            {/* Чертёж на фоне масштабной сетки, под ним — размер заготовки; на узком экране там же раскрывается ввод.
+                Пока правят, чертёж стоит вверху экрана, а поля листаются под ним. Если экран в ширину больше, чем
+                в высоту (телефон боком, открыта клавиатура), места на это нет */}
             <Box ref={drawingRef} sx={isEditing ? { "& input": { scrollMarginBottom: "8px", [PORTRAIT]: { scrollMarginTop: `calc(${DRAWING_HEIGHT} + 56px)` } } } : undefined}>
                 <Box sx={isEditing ? { [PORTRAIT]: { position: "sticky", top: 0, zIndex: 2, bgcolor: "background.paper" } } : undefined}>
                     <Box
@@ -982,14 +951,14 @@ const BendingPreview = ({ profile, geometry, blankLength, mass, bendSetups, onSe
                             )
                         )}
                     </Box>
-                    {editBar}
+                    {blankBar}
                 </Box>
                 {editor}
             </Box>
 
             <Box className="bend-preview-bottom" sx={{ display: "flex", flexDirection: "column", width: "100%", borderTop: "1px solid", borderColor: "divider" }}>
                 {/* Порядок: гибы и настройка станка → нагрев (главный результат и
-                    предупреждения) → заготовка → графики → детали решения →
+                    предупреждения) → графики → детали решения →
                     оптимизатор и методика */}
                 {bendSetups?.length > 0 && !validationError && (
                     <>
@@ -1054,16 +1023,6 @@ const BendingPreview = ({ profile, geometry, blankLength, mass, bendSetups, onSe
                         <Notice type={status.type}>{status.message}</Notice>
                     )}
                     {(result2D?.warnings || []).map((w) => <Notice key={w} type="warn">{w}</Notice>)}
-                </Box>
-
-                {/* на узком экране заготовка — в строке ввода */}
-                <Box className={editBar ? "print-block print-only" : "print-block"}>
-                    <SectionHeader title="Blank" />
-                    <StatPanel>
-                        <Stat label="Blank length" value={fixed(blankLength, 2)} unit="mm" hero />
-                        <Stat label="Width" value={isNum(profileWidth) && profileWidth > 0 ? String(profileWidth) : null} unit="mm" />
-                        <Stat label="Mass" value={fixed(mass, 3)} unit="kg" />
-                    </StatPanel>
                 </Box>
 
                 <Box className={charts.length ? undefined : "no-print"}>
