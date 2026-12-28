@@ -267,7 +267,8 @@ const BlankBar = ({ isOpen, onToggle, blankLength, width, thickness, mass, onThi
                     <ButtonBase className="no-print" aria-label={t("bar.edit")} aria-expanded={isOpen} onClick={onToggle} sx={{ position: "absolute", inset: 0 }} />
                     <Box className="no-print" aria-hidden sx={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
                         <EditIcon sx={{ fontSize: "1.1rem" }} />
-                        <Typography sx={{ ...CAPTION_SX, color: "inherit", fontWeight: 600 }}>{t("bar.edit")}</Typography>
+                        {/* на самом узком экране место нужно числам — остаётся карандаш */}
+                        <Typography sx={{ ...CAPTION_SX, color: "inherit", fontWeight: 600, [SMALLEST]: { display: "none" } }}>{t("bar.edit")}</Typography>
                     </Box>
                 </>
             )}
