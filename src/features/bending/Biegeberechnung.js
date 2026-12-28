@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
     Box,
     Button,
@@ -16,6 +17,7 @@ import {
 import AddIcon from "@mui/icons-material/Add";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import EditIcon from "@mui/icons-material/EditOutlined";
+import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import TuneIcon from "@mui/icons-material/Tune";
 import InsightsIcon from "@mui/icons-material/Insights";
@@ -165,11 +167,31 @@ const PickerButton = ({ value, detail, onClick, icon }) => (
     </ButtonBase>
 );
 
+// Меню частых значений размера; children — дополнительные пункты
+const PresetMenu = ({ anchor, presets, value, onSelect, onClose, children, ...props }) => (
+    <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={onClose} {...props}>
+        {presets.map((preset) => (
+            <MenuItem
+                key={preset}
+                dense
+                selected={Number(value) === preset}
+                onClick={() => {
+                    onSelect(String(preset));
+                    onClose();
+                }}
+                sx={{ ...NUMERIC_SX, justifyContent: "flex-end", minWidth: 96 }}
+            >
+                {preset} mm
+            </MenuItem>
+        ))}
+        {children}
+    </Menu>
+);
+
 // Числовое поле размера во всю ширину колонки: цифры справа моноширинным, единица серым;
 // presets — стрелка с меню частых значений
 const SizeField = ({ field, value, onChange, error, step, ariaLabel, presets }) => {
     const [menuAnchor, setMenuAnchor] = useState(null);
-    const current = Number(value);
     return (
         <>
             <TextField
@@ -202,22 +224,7 @@ const SizeField = ({ field, value, onChange, error, step, ariaLabel, presets }) 
                 }}
             />
             {presets && (
-                <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
-                    {presets.map((preset) => (
-                        <MenuItem
-                            key={preset}
-                            dense
-                            selected={current === preset}
-                            onClick={() => {
-                                onChange(String(preset));
-                                setMenuAnchor(null);
-                            }}
-                            sx={{ ...NUMERIC_SX, justifyContent: "flex-end", minWidth: 96 }}
-                        >
-                            {preset} mm
-                        </MenuItem>
-                    ))}
-                </Menu>
+                <PresetMenu anchor={menuAnchor} presets={presets} value={value} onSelect={onChange} onClose={() => setMenuAnchor(null)} />
             )}
         </>
     );
@@ -251,34 +258,63 @@ const lastPartId = () => { try { return window.localStorage.getItem(LAST_PART_KE
 const toolSx = { textTransform: "none", [TOUCH]: { minHeight: TOUCH_SIZE } };
 
 // Строка под чертежом: заготовка — длина, ширина, толщина — и её масса; на бумаге — ещё радиус инструмента.
-// На узком экране (onToggle) она же открывает и закрывает ввод
-const BlankBar = ({ isOpen, onToggle, blankLength, width, thickness, mass, toolRadius }) => {
+// Толщина меняется прямо здесь. На узком экране (onToggle) строка открывает и закрывает ввод
+const BlankBar = ({ isOpen, onToggle, blankLength, width, thickness, mass, toolRadius, onThicknessChange, onEditThickness }) => {
+    const [menuAnchor, setMenuAnchor] = useState(null);
     const size = (v) => (Number(v) > 0 ? String(Number(v)) : "—");
-    const items = [
-        { label: "Blank, mm", value: Number.isFinite(blankLength) ? blankLength.toFixed(2) : "—" },
-        { label: "Width, mm", value: size(width) },
-        { label: "Thickness, mm", value: size(thickness) },
-        { label: "Mass, kg", value: Number.isFinite(mass) ? mass.toFixed(3) : "—" },
-        { label: "Tool radius, mm", value: size(toolRadius), className: "print-only" }
-    ];
     const captionSx = { fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.2 };
-    const sx = { width: "100%", minHeight: 46, px: 1.5, display: "flex", alignItems: "center", columnGap: 3, borderTop: "1px solid", borderColor: "divider", [SMALLEST]: { px: 0.75 } };
-    const figures = items.map(({ label, value, className }) => (
-        <Box key={label} className={className} sx={{ textAlign: "left" }}>
+    const figure = (label, value, arrow) => (
+        <>
             <Typography noWrap sx={captionSx}>{label}</Typography>
-            <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.875rem", fontWeight: 700, lineHeight: 1.3, color: "text.primary" }}>{value}</Typography>
-        </Box>
-    ));
-    if (!onToggle) return <Box sx={sx}>{figures}</Box>;
+            <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.875rem", fontWeight: 700, lineHeight: 1.3, color: "text.primary", display: "flex", alignItems: "center" }}>
+                {value}{arrow}
+            </Typography>
+        </>
+    );
     return (
-        <ButtonBase aria-expanded={isOpen} onClick={onToggle} sx={{ ...sx, justifyContent: "space-between", columnGap: 0.5, color: "primary.main" }}>
-            <Box className="no-print" sx={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
-                <EditIcon sx={{ fontSize: "1.1rem" }} />
-                <Typography sx={{ ...captionSx, color: "inherit", fontWeight: 600 }}>Edit</Typography>
-            </Box>
-            {figures}
-            <KeyboardArrowDownIcon className="no-print" sx={{ transform: isOpen ? "rotate(180deg)" : "none", transition: (theme) => theme.transitions.create("transform") }} />
-        </ButtonBase>
+        <Box
+            sx={{
+                position: "relative", minHeight: 46, px: 1.5, display: "flex", alignItems: "center", borderTop: "1px solid", borderColor: "divider", color: "primary.main",
+                ...(onToggle ? { justifyContent: "space-between", columnGap: 0.5 } : { columnGap: 3 }), [SMALLEST]: { px: 0.75 }
+            }}
+        >
+            {onToggle && (
+                <>
+                    {/* кнопка во всю строку; поверх неё — только толщина */}
+                    <ButtonBase className="no-print" aria-label="Edit" aria-expanded={isOpen} onClick={onToggle} sx={{ position: "absolute", inset: 0 }} />
+                    <Box className="no-print" aria-hidden sx={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+                        <EditIcon sx={{ fontSize: "1.1rem" }} />
+                        <Typography sx={{ ...captionSx, color: "inherit", fontWeight: 600 }}>Edit</Typography>
+                    </Box>
+                </>
+            )}
+            <Box>{figure("Blank, mm", Number.isFinite(blankLength) ? blankLength.toFixed(2) : "—")}</Box>
+            <Box>{figure("Width, mm", size(width))}</Box>
+            <ButtonBase
+                aria-haspopup="menu"
+                aria-expanded={Boolean(menuAnchor)}
+                onClick={(e) => setMenuAnchor(e.currentTarget)}
+                sx={{ alignSelf: "stretch", flexDirection: "column", justifyContent: "center", alignItems: "flex-start", borderRadius: 1, zIndex: 1 }}
+            >
+                {figure("Thickness, mm", size(thickness), <ArrowDropDownIcon className="no-print" sx={{ fontSize: "1.1rem", color: "primary.main" }} />)}
+            </ButtonBase>
+            <PresetMenu
+                anchor={menuAnchor}
+                presets={THICKNESS_PRESETS}
+                value={thickness}
+                onSelect={onThicknessChange}
+                onClose={() => setMenuAnchor(null)}
+                disableRestoreFocus
+            >
+                {/* другая толщина — в поле ввода; меню отпускает курсор до того, как он встанет в поле */}
+                <MenuItem dense sx={{ justifyContent: "flex-end", color: "primary.main" }} onClick={() => { flushSync(() => setMenuAnchor(null)); onEditThickness(); }}>
+                    Other…
+                </MenuItem>
+            </PresetMenu>
+            <Box>{figure("Mass, kg", Number.isFinite(mass) ? mass.toFixed(3) : "—")}</Box>
+            <Box className="print-only">{figure("Tool radius, mm", size(toolRadius))}</Box>
+            {onToggle && <KeyboardArrowDownIcon className="no-print" sx={{ transform: isOpen ? "rotate(180deg)" : "none", transition: (theme) => theme.transitions.create("transform") }} />}
+        </Box>
     );
 };
 
@@ -700,6 +736,7 @@ function BendingWorkspace({ initialState }) {
     }, [dispatch, simulation, material, heatingTimeS]);
 
     const conditions = changedConditions(simulation);
+    const setThickness = (value) => updateGeometry({ thickness: toNumberOrEmpty(value) });
     const thicknessNumber = Number(thickness);
     const widthNumber = Number(width);
 
@@ -739,7 +776,7 @@ function BendingWorkspace({ initialState }) {
                         ariaLabel="Thickness"
                         presets={THICKNESS_PRESETS}
                         error={!(thicknessNumber > 0)}
-                        onChange={(value) => updateGeometry({ thickness: toNumberOrEmpty(value) })}
+                        onChange={setThickness}
                     />
                 </SetupRow>
                 <SetupRow label="Width" hint="Part width along the bend line">
@@ -856,7 +893,8 @@ function BendingWorkspace({ initialState }) {
                         isDrawingSticky={isNarrow}
                         blankBar={(
                             <BlankBar isOpen={isEditorOpen} onToggle={isNarrow ? () => foldEditor(!isEditorOpen) : undefined} blankLength={blankLength} width={width}
-                                      thickness={thickness} mass={mass} toolRadius={machine?.rTool} />
+                                      thickness={thickness} mass={mass} toolRadius={machine?.rTool}
+                                      onThicknessChange={setThickness} onEditThickness={() => editField("thickness")} />
                         )}
                         tools={(
                             <Box className="no-print" sx={{ px: { xs: 0.75, sm: 1.5 }, pt: 1, display: "flex", flexWrap: "wrap", gap: 1 }}>
