@@ -28,6 +28,11 @@ code{
   margin:10mm;
 }
 
+/* только на бумаге */
+.print-only{
+  display:none;
+}
+
 @media print{
   html,
   body{
@@ -80,6 +85,10 @@ code{
   .bending-preview-toolbar,
   .no-print{
     display:none !important;
+  }
+
+  .print-only{
+    display:block !important;
   }
 
   .bending-preview-paper,

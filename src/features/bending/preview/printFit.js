@@ -25,13 +25,14 @@ const RESTORE_EVENTS = ["pointerdown", "touchstart", "keydown", "wheel"];
 const pageWidthPx = () => (PAGE_WIDTH_MM - 2 * PAGE_MARGIN_MM) * MM_TO_PX;
 const pageHeightPx = () => (PAGE_HEIGHT_MM - 2 * PAGE_MARGIN_MM) * MM_TO_PX;
 
-// Ширина и высота панели без того, что не печатается (детали решения, служебные кнопки)
+// Ширина и высота панели, как на бумаге: без того, что не печатается (детали решения, служебные кнопки),
+// и с тем, что есть только там (таблица гибов)
 function measurePrinted(preview) {
-    const hidden = Array.from(preview.querySelectorAll(".no-print"));
-    const saved = hidden.map((el) => el.style.display);
-    hidden.forEach((el) => { el.style.display = "none"; });
+    const changed = Array.from(preview.querySelectorAll(".no-print, .print-only"));
+    const saved = changed.map((el) => el.style.display);
+    changed.forEach((el) => { el.style.display = el.matches(".no-print") ? "none" : "block"; });
     const size = { width: preview.offsetWidth, height: preview.scrollHeight };
-    hidden.forEach((el, i) => { el.style.display = saved[i]; });
+    changed.forEach((el, i) => { el.style.display = saved[i]; });
     return size;
 }
 

@@ -44,7 +44,7 @@ const PreviewToolbar = React.memo(({
             }}
         >
             <Typography sx={{ fontSize: "0.75rem", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "text.secondary" }}>
-                {locked ? `Bend ${bendIndex + 1} view` : "Rotation"}
+                {locked ? `Bend ${bendIndex + 1}` : "Rotation"}
             </Typography>
 
             <Slider

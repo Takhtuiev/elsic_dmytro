@@ -468,22 +468,63 @@ const SubNum = ({ children }) => (
     <Box component="span" sx={{ fontWeight: 600 }}>{children}</Box>
 );
 
-// Настройка станка для каждого гиба. Строка — кнопка: открывает вид гиба на чертеже; повторный щелчок —
-// другой конец у упора, затем закрыть. stopEnd — какой конец детали стоит у упора
+// Настройка станка. На экране — кнопки гибов с углом, как на чертеже, и настройка выбранного: гибы делают по
+// одному. Нажатие открывает вид гиба на чертеже; повторное — другой конец у упора, затем закрыть.
+// На бумаге — таблица всех гибов. stopLeg — какой конец детали стоит у упора
 const SETUP_COLUMNS = [
     { key: "stopPosition", label: "Stop position", unit: "mm", digits: 2, hero: true },
     { key: "barLowering", label: "Bar lowering", unit: "mm", digits: 2 },
     { key: "bendAngle", label: "Bend angle", unit: "°", digits: 1 }
 ];
-const BendSetupTable = ({ rows, onSelect }) => (
+const BendSetupBar = ({ rows, onSelect }) => {
+    const selected = rows.find((r) => r.selected);
+    return (
+        <Box className="no-print" sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 3, rowGap: 0.75, px: { xs: 0.75, sm: 1.5 }, pt: 1 }}>
+            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+                {rows.map((r) => (
+                    <ButtonBase
+                        key={r.index}
+                        aria-pressed={r.selected}
+                        onClick={() => onSelect(r.index)}
+                        title={r.selected ? "Click: other end at the stop, then close the bend view" : `Show bend ${r.index + 1} on the drawing and its machine setup`}
+                        sx={(theme) => ({
+                            ...NUMERIC_SX, fontSize: "0.85rem", gap: 0.75, px: 1.25, minHeight: 32, [TOUCH]: { minHeight: TOUCH_SIZE },
+                            borderRadius: 1, border: "1px solid", borderColor: r.selected ? "primary.main" : "divider",
+                            color: r.selected ? "primary.main" : "text.primary",
+                            bgcolor: r.selected ? alpha(theme.palette.primary.main, 0.1) : "transparent",
+                            "&:hover": { borderColor: "primary.main" }
+                        })}
+                    >
+                        <b>B{r.index + 1}</b>{r.angle}°
+                    </ButtonBase>
+                ))}
+            </Box>
+            {selected && (
+                <Box sx={{ display: "flex", columnGap: { xs: 1.75, sm: 3 } }}>
+                    {[
+                        ...SETUP_COLUMNS.map((c) => ({ ...c, value: fixed(selected.params?.[c.key], c.digits) })),
+                        { key: "stopLeg", label: "At the stop", value: `L${selected.stopLeg} end` }
+                    ].map((c) => (
+                        <Box key={c.key}>
+                            <Typography noWrap sx={{ fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.2 }}>{c.label}</Typography>
+                            <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.9rem", fontWeight: c.hero ? 700 : 400, lineHeight: 1.3 }}>
+                                {c.value ?? "—"}{c.value && c.unit && (c.unit === "°" ? "°" : <Box component="span" sx={{ fontSize: "0.75rem", color: "text.secondary" }}> {c.unit}</Box>)}
+                            </Typography>
+                        </Box>
+                    ))}
+                </Box>
+            )}
+        </Box>
+    );
+};
+const BendSetupTable = ({ rows }) => (
     <Box
         component="table"
         sx={(theme) => ({
-            mx: { xs: 0.75, sm: 1.5 },
-            width: { xs: `calc(100% - ${theme.spacing(1.5)})`, sm: `calc(100% - ${theme.spacing(3)})` },
+            mx: 1.5, width: `calc(100% - ${theme.spacing(3)})`,
             borderCollapse: "separate", borderSpacing: 0, border: "1px solid", borderColor: "divider", borderRadius: 1,
-            "& th, & td": { px: { xs: 0.75, sm: 1.25 }, py: 0.6, textAlign: "right", whiteSpace: "nowrap" },
-            "& th": { fontSize: "0.75rem", fontWeight: 400, color: "text.secondary", lineHeight: 1.3, whiteSpace: { xs: "normal", sm: "nowrap" }, verticalAlign: "bottom" },
+            "& th, & td": { px: 1.25, py: 0.6, textAlign: "right", whiteSpace: "nowrap" },
+            "& th": { fontSize: "0.75rem", fontWeight: 400, color: "text.secondary", lineHeight: 1.3 },
             "& td": { ...NUMERIC_SX, fontSize: "0.85rem", borderTop: "1px solid", borderColor: "divider" },
             "& th:first-of-type, & td:first-of-type": { textAlign: "left" }
         })}
@@ -497,32 +538,13 @@ const BendSetupTable = ({ rows, onSelect }) => (
         </thead>
         <tbody>
             {rows.map((r) => (
-                <Box
-                    component="tr"
-                    key={r.index}
-                    onClick={() => onSelect(r.index)}
-                    title={r.selected ? "Click: other end at the stop, then close the bend view" : `Show bend ${r.index + 1} on the drawing`}
-                    sx={(theme) => ({
-                        cursor: "pointer",
-                        bgcolor: r.selected ? alpha(theme.palette.primary.main, 0.08) : "transparent",
-                        "&:hover": { bgcolor: r.selected ? alpha(theme.palette.primary.main, 0.12) : "action.hover" }
-                    })}
-                >
-                    <td>
-                        <ButtonBase
-                            aria-pressed={r.selected}
-                            aria-label={`Show bend ${r.index + 1}`}
-                            onClick={(e) => { e.stopPropagation(); onSelect(r.index); }}
-                            sx={{ font: "inherit", fontWeight: 700, color: r.selected ? "primary.main" : "text.primary", px: 0.5, mx: -0.5, borderRadius: 0.5 }}
-                        >
-                            B{r.index + 1}
-                        </ButtonBase>
-                    </td>
+                <tr key={r.index}>
+                    <td><b>B{r.index + 1}</b> {r.angle}°</td>
                     {SETUP_COLUMNS.map((c) => (
                         <Box component="td" key={c.key} sx={{ fontWeight: c.hero ? 700 : 400 }}>{fixed(r.params?.[c.key], c.digits) ?? "—"}</Box>
                     ))}
                     <td>L{r.stopLeg} end</td>
-                </Box>
+                </tr>
             ))}
         </tbody>
     </Box>
@@ -958,13 +980,16 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
             </Box>
 
             <Box className="bend-preview-bottom" sx={{ display: "flex", flexDirection: "column", width: "100%", borderTop: "1px solid", borderColor: "divider" }}>
-                {/* Порядок: настройка станка для всех гибов → нагрев (главный результат и
+                {/* Порядок: гибы и настройка станка → нагрев (главный результат и
                     предупреждения) → заготовка → графики → детали решения */}
                 {bendSetups?.length > 0 && !validationError && (
-                    <Box className="print-block">
-                        <SectionHeader title="Bends · machine setup" />
-                        <BendSetupTable rows={bendSetups} onSelect={onSelectBend} />
-                    </Box>
+                    <>
+                        <BendSetupBar rows={bendSetups} onSelect={onSelectBend} />
+                        <Box className="print-only print-block">
+                            <SectionHeader title="Bends · machine setup" />
+                            <BendSetupTable rows={bendSetups} />
+                        </Box>
+                    </>
                 )}
 
                 <Box className="print-block">

@@ -593,6 +593,7 @@ function BendingWorkspace({ initialState }) {
             const lInput = Number(calculateOuterLengthToEnd(geometryProfile, index, side).toFixed(2));
             return {
                 index,
+                angle: bend.angle,
                 selected: index === bendIndex,
                 stopLeg: side === "fromStart" ? 1 : shelves.length,
                 params: calculateBendingMachineParams({
