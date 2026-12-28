@@ -984,9 +984,9 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                         />
                         <Stat
                             label="Pause"
-                            value={isNum(coolingSeconds) ? String(coolingSeconds) : null}
-                            unit="s"
+                            value={isNum(coolingSeconds) ? (Number.isInteger(coolingSeconds) ? formatTime(coolingSeconds) : `${coolingSeconds}s`) : null}
                             sub={isNum(pauseDeltaT) ? <>ΔT = <SubNum>{pauseDeltaT.toFixed(1)} °C</SubNum></> : undefined}
+                            hero
                         />
                         <Stat
                             label="Bending zone"

@@ -8,9 +8,7 @@ export const formatTime = (seconds) => {
     const minutes = Math.floor((totalSeconds % 3600) / 60);
     const secs = totalSeconds % 60;
 
-    return [
-        hours > 0 ? `${hours}h` : null,
-        minutes > 0 ? `${minutes}m` : null,
-        `${String(secs).padStart(2, "0")}s`
-    ].filter(Boolean).join(" ");
+    const larger = [hours > 0 && `${hours}h`, minutes > 0 && `${minutes}m`].filter(Boolean);
+    // ноль впереди — только после минут: «1m 05s», но «5s»
+    return [...larger, `${String(secs).padStart(larger.length ? 2 : 1, "0")}s`].join(" ");
 };
