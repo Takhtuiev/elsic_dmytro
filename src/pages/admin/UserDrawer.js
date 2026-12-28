@@ -142,6 +142,7 @@ export default function UserDrawer({ user, roles, isMe, actions, onClose }) {
 
                 <Section title={t("admin.details")}>
                     <MetaRow label={t("common.memberSince")}>{formatDate(user.createdAt)}</MetaRow>
+                    <MetaRow label={t("common.lastActive")}>{relativeTime(user.lastActiveAt)}</MetaRow>
                     <MetaRow label={t("common.lastSignIn")}>{relativeTime(user.lastLoginAt)}</MetaRow>
                     <MetaRow label={t("common.email")}>{user.emailVerified ? t("common.verified") : t("common.notVerified")}</MetaRow>
                     <MetaRow label={t("admin.signInMethod")}>

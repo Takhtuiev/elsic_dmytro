@@ -132,7 +132,7 @@ export default function UsersPanel({ users, roles, meId, onOpen }) {
                             <TableCell sx={headSx}>{t("common.user")}</TableCell>
                             <TableCell sx={{ ...headSx, ...hideOnPhone }}>{t("admin.roles")}</TableCell>
                             <TableCell sx={{ ...headSx, ...hideOnMobile }}>{t("admin.signInMethod")}</TableCell>
-                            <TableCell sx={{ ...headSx, ...hideOnMobile }}>{t("common.lastSignIn")}</TableCell>
+                            <TableCell sx={{ ...headSx, ...hideOnMobile }}>{t("common.lastActive")}</TableCell>
                             <TableCell sx={headSx} align="right">{t("admin.status")}</TableCell>
                         </TableRow>
                     </TableHead>
@@ -171,7 +171,7 @@ export default function UsersPanel({ users, roles, meId, onOpen }) {
                                     </Box>
                                 </TableCell>
                                 <TableCell sx={{ ...hideOnMobile, fontSize: "0.82rem", color: "text.secondary", whiteSpace: "nowrap" }}>
-                                    {relativeTime(user.lastLoginAt)}
+                                    {relativeTime(user.lastActiveAt)}
                                     {user.sessionCount > 0 && ` · ${t("admin.devicesCount", { count: user.sessionCount })}`}
                                 </TableCell>
                                 <TableCell align="right"><UserStatusBadge user={user} /></TableCell>

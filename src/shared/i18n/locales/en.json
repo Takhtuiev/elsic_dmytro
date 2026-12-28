@@ -31,6 +31,7 @@
     "signOut": "Sign out",
     "memberSince": "Member since",
     "lastSignIn": "Last sign-in",
+    "lastActive": "Last activity",
     "notSavedToAccount": "Not saved to your account — applies until the page is reloaded."
   },
   "nav": {

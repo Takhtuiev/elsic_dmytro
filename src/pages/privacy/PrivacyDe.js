@@ -65,9 +65,9 @@ export default function PrivacyDe() {
             </P>
             <P>
                 Administratoren dieser Website (der Verantwortliche und von ihm berechtigte Personen) sehen in der
-                Benutzerverwaltung Name, E-Mail-Adresse, Profilbild, Rollen, Zeitpunkt der Registrierung und der letzten
-                Anmeldung sowie die Anzahl der aktiven Anmeldungen. Sie können Rollen vergeben, Konten sperren oder
-                löschen und Anmeldungen beenden.
+                Benutzerverwaltung Name, E-Mail-Adresse, Profilbild, Rollen, Zeitpunkt der Registrierung, der letzten
+                Anmeldung und der letzten Aktivität sowie die Anzahl der aktiven Anmeldungen. Sie können Rollen
+                vergeben, Konten sperren oder löschen und Anmeldungen beenden.
             </P>
 
             <H>5. Anmeldung mit Google</H>

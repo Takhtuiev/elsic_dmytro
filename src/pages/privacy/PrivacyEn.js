@@ -64,8 +64,8 @@ export default function PrivacyEn() {
             </P>
             <P>
                 Administrators of this website (the controller and persons authorised by the controller) see in the user
-                administration the name, email address, profile picture, roles, time of registration and of the last sign-in,
-                and the number of active sign-ins. They can assign roles, disable or delete accounts and end sign-ins.
+                administration the name, email address, profile picture, roles, time of registration, of the last sign-in and of
+                the last activity, and the number of active sign-ins. They can assign roles, disable or delete accounts and end sign-ins.
             </P>
 
             <H>5. Sign-in with Google</H>

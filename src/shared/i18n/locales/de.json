@@ -31,6 +31,7 @@
     "signOut": "Abmelden",
     "memberSince": "Registriert seit",
     "lastSignIn": "Letzte Anmeldung",
+    "lastActive": "Letzte Aktivität",
     "notSavedToAccount": "Nicht in Ihrem Konto gespeichert – gilt, bis die Seite neu geladen wird."
   },
   "nav": {
