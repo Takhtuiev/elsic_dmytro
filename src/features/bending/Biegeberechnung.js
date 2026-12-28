@@ -275,7 +275,9 @@ const BlankBar = ({ isOpen, onToggle, blankLength, width, thickness, mass, toolR
         <Box
             sx={{
                 position: "relative", minHeight: 46, px: 1.5, display: "flex", alignItems: "center", borderTop: "1px solid", borderColor: "divider", color: "primary.main",
-                ...(onToggle ? { justifyContent: "space-between", columnGap: 0.5 } : { columnGap: 3 }), [SMALLEST]: { px: 0.75 }
+                ...(onToggle ? { justifyContent: "space-between", columnGap: 0.5 } : { columnGap: 3 }), [SMALLEST]: { px: 0.75 },
+                // цифры и значки нажатие пропускают к кнопке под ними (повёрнутая стрелка иначе ложится поверх неё)
+                "& > *": { pointerEvents: "none" }, "& > button": { pointerEvents: "auto" }
             }}
         >
             {onToggle && (
