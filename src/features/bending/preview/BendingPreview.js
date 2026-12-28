@@ -698,7 +698,7 @@ function pressedField(drawing, { clientX, clientY, nativeEvent }) {
     return field;
 }
 
-const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBend, simulation, rotationPreview, onSummaryChange, activeField, onEditField, onEditMaterial, onEditMachine, drawingRef, isEditing, editBar, editor }) => {
+const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBend, simulation, rotationPreview, onSummaryChange, activeField, onEditField, onEditMaterial, onEditMachine, drawingRef, isEditing, editBar, editor, tools }) => {
     const theme = useTheme();
     const containerRef = useRef(null);
     // null — блок чертежа ещё не измерен. Под другой размер чертёж не строится: масштаб и подписи зависят от
@@ -990,7 +990,8 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
 
             <Box className="bend-preview-bottom" sx={{ display: "flex", flexDirection: "column", width: "100%", borderTop: "1px solid", borderColor: "divider" }}>
                 {/* Порядок: гибы и настройка станка → нагрев (главный результат и
-                    предупреждения) → заготовка → графики → детали решения */}
+                    предупреждения) → заготовка → графики → детали решения →
+                    оптимизатор и методика */}
                 {bendSetups?.length > 0 && !validationError && (
                     <>
                         <BendSetupBar rows={bendSetups} onSelect={onSelectBend} />
@@ -1107,6 +1108,8 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                         <LinearProgress variant="determinate" value={progress} aria-label="Simulation progress" sx={{ height: 3, borderRadius: 1 }} />
                     </Box>
                 )}
+
+                {tools}
             </Box>
         </Box>
     );

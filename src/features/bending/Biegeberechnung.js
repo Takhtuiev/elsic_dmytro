@@ -7,7 +7,6 @@ import {
     CircularProgress,
     IconButton,
     InputAdornment,
-    Link,
     Menu,
     MenuItem,
     Paper,
@@ -29,7 +28,7 @@ import { useNavigate } from "react-router-dom";
 import ProfileRow from "./editor/ProfileRow";
 import PreviewToolbar from "./preview/PreviewToolbar";
 import BendingPreview from "./preview/BendingPreview";
-import { SectionHeader, NUMERIC_SX, TOUCH } from "./ui/uiKit";
+import { SectionHeader, NUMERIC_SX, TOUCH, TOUCH_SIZE } from "./ui/uiKit";
 import { formatTime } from "./ui/formatters";
 import {
     calculateBlankLength,
@@ -250,6 +249,8 @@ const describeSimulation = (simulation) => {
 const LAST_PART_KEY = "bending.lastPartId";
 const rememberLastPart = (id) => { try { if (id) window.localStorage.setItem(LAST_PART_KEY, id); } catch { /* недоступно */ } };
 const lastPartId = () => { try { return window.localStorage.getItem(LAST_PART_KEY); } catch { return null; } };
+
+const toolSx = { textTransform: "none", [TOUCH]: { minHeight: TOUCH_SIZE } };
 
 // Узкий экран, строка под чертежом: открывает и закрывает ввод. Пока он открыт, результаты уходят вниз,
 // поэтому главные цифры — в самой строке
@@ -803,23 +804,6 @@ function BendingWorkspace({ initialState }) {
                     )}
                 </SetupRow>
             </Box>
-
-            <SectionHeader title="Tools" />
-            <Box sx={{ px: 1.5, display: "flex", flexDirection: "column", gap: 1 }}>
-                <Button variant="outlined" fullWidth startIcon={<InsightsIcon />} sx={{ textTransform: "none" }} onClick={() => setIsLogOpen(true)}>
-                    Optimizer dashboard
-                </Button>
-                <Link
-                    component="button"
-                    type="button"
-                    underline="hover"
-                    onClick={() => navigate("/heating-methodology_de")}
-                    sx={{ alignSelf: "center", display: "inline-flex", alignItems: "center", gap: 0.5, fontSize: "0.8rem" }}
-                >
-                    <MenuBookIcon sx={{ fontSize: 16 }} />
-                    Heating methodology
-                </Link>
-            </Box>
         </>
     );
 
@@ -867,6 +851,12 @@ function BendingWorkspace({ initialState }) {
                         drawingRef={drawingRef}
                         isEditing={isNarrow && isEditorOpen}
                         editBar={isNarrow && <EditBar isOpen={isEditorOpen} onToggle={toggleEditor} summary={summary} blankLength={blankLength} />}
+                        tools={(
+                            <Box className="no-print" sx={{ px: { xs: 0.75, sm: 1.5 }, pt: 1, display: "flex", flexWrap: "wrap", gap: 1 }}>
+                                <Button size="small" startIcon={<InsightsIcon />} onClick={() => setIsLogOpen(true)} sx={toolSx}>Optimizer dashboard</Button>
+                                <Button size="small" startIcon={<MenuBookIcon />} onClick={() => navigate("/heating-methodology_de")} sx={toolSx}>Heating methodology</Button>
+                            </Box>
+                        )}
                         editor={isNarrow && (
                             <Box {...editorProps} className="no-print" sx={{ display: isEditorOpen ? "block" : "none", pb: 1.5, borderTop: "1px solid", borderColor: "divider" }}>
                                 {editor}
