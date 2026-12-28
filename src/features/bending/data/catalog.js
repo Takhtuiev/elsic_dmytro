@@ -36,7 +36,9 @@ const toModel = (item) => ({
     ...(item.machineCount !== undefined && { machineCount: item.machineCount }),
     ...(item.kind === "part" && { canEdit: item.canEdit, isMine: item.isMine, createdBy: item.createdBy, updatedAt: item.updatedAt })
 });
-const toPayload = ({ id, version, name, canEdit, isMine, createdBy, updatedAt, partCount, machineCount, ...data }) => ({ name, data, version });
+// Содержание записи — без имени и служебных полей
+export const dataOf = ({ id, version, name, canEdit, isMine, createdBy, updatedAt, partCount, machineCount, ...data }) => data;
+const toPayload = (item) => ({ name: item.name, data: dataOf(item), version: item.version });
 
 export function loadCatalog({ force = false } = {}) {
     if (pending) return pending;

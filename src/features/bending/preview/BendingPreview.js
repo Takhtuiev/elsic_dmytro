@@ -15,6 +15,7 @@ import { formatTime } from "../ui/formatters";
 import { calculatePlasticZoneWidth, calculateRequiredZoneWidth, findGoverningBend, formingFractionWithin } from "../simulation/bendingMetrics";
 import { useAuth } from "../../../shared/auth/AuthProvider";
 import { useHeatingSimulation } from "../simulation/useHeatingSimulation";
+import { physicsProfileOf } from "../simulation/physicsProfile";
 import { resolveMachine, useCatalog } from "../data/catalog";
 import { ChartCard, NUMERIC_SX, SectionHeader, TOUCH, TOUCH_SIZE } from "../ui/uiKit";
 import { FORMING_CENTER_TARGET, HEATING_TIME_SENSITIVITY_WARNING_S_PER_K } from "../simulation/heating2DModel";
@@ -723,30 +724,21 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
         };
     }, []);
 
-    // Для теплового расчёта нужны только толщина, материал, станок и параметры симуляции:
-    // правка полок и углов не перезапускает симуляцию
-    // Станок — с параметрами профилей коробов из справочника. Справочник перезагружается при каждом
-    // открытии окна справочника: пока параметры станка и профилей те же, объект станка тот же — расчёт
-    // не запускается заново
+    // Параметры теплового расчёта. Пока значения те же, объект тот же — и расчёт не запускается заново: ни от правки
+    // полок и углов, ни от повторного ввода того же числа, ни от перезагрузки справочника.
+    // Станок — с параметрами профилей коробов из справочника
     const { boxProfiles } = useCatalog({ autoload: false });
-    const resolvedMachineRef = useRef({ key: null, machine: null });
-    const machine = useMemo(() => {
-        const resolved = resolveMachine(profile?.machine, boxProfiles);
-        const key = JSON.stringify(resolved ?? null);
-        if (resolvedMachineRef.current.key !== key) resolvedMachineRef.current = { key, machine: resolved };
-        return resolvedMachineRef.current.machine;
-    }, [profile?.machine, boxProfiles]);
+    const lastPhysicsRef = useRef(null);
     const physicsProfile = useMemo(() => {
-        if (!(Number(profile?.thickness) > 0) || !profile?.material || !machine || !profile?.simulation) {
-            return null;
-        }
-        return {
-            thickness: Number(profile.thickness),
-            material: profile.material,
-            machine,
-            simulation: profile.simulation
-        };
-    }, [profile?.thickness, profile?.material, machine, profile?.simulation]);
+        const next = physicsProfileOf({
+            thickness: profile?.thickness,
+            material: profile?.material,
+            machine: resolveMachine(profile?.machine, boxProfiles),
+            simulation: profile?.simulation
+        });
+        if (next && lastPhysicsRef.current?.key !== next.key) lastPhysicsRef.current = next;
+        return next && lastPhysicsRef.current;
+    }, [profile?.thickness, profile?.material, profile?.machine, boxProfiles, profile?.simulation]);
 
     const thicknessError = Number(profile?.thickness) > 0 ? null : "Thickness must be greater than 0 mm";
     // просмотр при фазе экстремума ("pmin" | "pmax") с временем нагрева основного расчёта; null — основной
@@ -763,7 +755,7 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
         () => (viewPhase != null && viewTime > 0 ? { phase: viewPhase, heatingTimeS: viewTime } : null),
         [viewPhase, viewTime]
     );
-    const { result2D, isCalculating, progress, phaseRange } = useHeatingSimulation(physicsProfile, thicknessError, phaseOverride);
+    const { result2D, mainResult, isCalculating, progress, phaseRange } = useHeatingSimulation(physicsProfile, thicknessError, phaseOverride);
     useEffect(() => { setLastRange(phaseRange?.status === "done" ? phaseRange.range : null); }, [phaseRange]);
     const shownPhase = phaseOverride ? phaseOverride.phase : null;
     // худшая фаза: пиковая температура поверхности выше температуры разложения материала
@@ -796,15 +788,13 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
 
     // --- Графики ---
     const rawData = result2D?.geometryData;
-    // основной расчёт (средняя температура ТЭНов): его значения видны и когда графики показывают другую
-    // фазу. Берётся только результат, посчитанный без колебаний (не прежний результат другой фазы)
-    const [meanResult, setMeanResult] = useState(null);
-    useEffect(() => { setMeanResult(null); }, [physicsProfile]);
-    useEffect(() => {
-        if (result2D && result2D.viewPhase === null && isNum(result2D.heatingTimeSeconds)) {
-            setMeanResult({ timeS: result2D.heatingTimeSeconds, peakC: result2D.heatingPeakTemperature?.valueC, side: result2D.heatingPeakTemperature?.side, targetC: result2D.targetValueC });
-        }
-    }, [result2D]);
+    // основной расчёт (средняя температура ТЭНов): его значения видны и когда графики показывают другую фазу
+    const meanResult = useMemo(() => (mainResult && isNum(mainResult.heatingTimeSeconds) ? {
+        timeS: mainResult.heatingTimeSeconds,
+        peakC: mainResult.heatingPeakTemperature?.valueC,
+        side: mainResult.heatingPeakTemperature?.side,
+        targetC: mainResult.targetValueC
+    } : null), [mainResult]);
     const heatTimeSec = Number(result2D?.heatingTimeSeconds || 0);
 
     const baseYAxis = useMemo(() => createTemperatureYAxis(profile?.material, themeColors), [profile?.material, themeColors]);

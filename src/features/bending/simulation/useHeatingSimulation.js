@@ -5,6 +5,9 @@ import { meanHeaterMachine } from "./phaseRange";
 // не запускается симуляция на каждую цифру
 const DEBOUNCE_MS = 250;
 
+// Диапазон по фазе есть смысл искать, если расчёт удался и цель достигнута
+const canFindRange = (result) => result.status?.type !== "error" && result.reachedTarget !== false;
+
 // Owns Worker lifecycle; the heating algorithm remains in heating.worker.js.
 // Предыдущий результат остаётся на экране, пока считается новый.
 // Свободный worker используется снова: код уже скомпилирован, а кэши модели (доли излучения короба,
@@ -13,7 +16,9 @@ const DEBOUNCE_MS = 250;
 // Основной расчёт — при средней температуре ТЭНов (без колебаний регулятора): это среднее по фазам.
 // phaseOverride — { phase, heatingTimeS }: просмотр результата при фазе регулятора и заданном времени
 // нагрева (кнопки диапазона по фазе): пересчитывается основной расчёт, найденный диапазон не меняется.
-// Диапазон по фазе считается при времени нагрева основного расчёта
+// Диапазон по фазе считается при времени нагрева основного расчёта.
+// Расчёт запускается, только если изменились сами значения (physicsProfile.key). Последний основной результат
+// запоминается: вернулись к тем же значениям или к основному расчёту после просмотра фазы — он виден сразу
 export const useHeatingSimulation = (physicsProfile, validationError, phaseOverride = null) => {
     const [result2D, setResult2D] = useState(null);
     const [isCalculating, setIsCalculating] = useState(false);
@@ -24,8 +29,9 @@ export const useHeatingSimulation = (physicsProfile, validationError, phaseOverr
     const workerRef = useRef(null);
     const busyRef = useRef(false);
     const requestRef = useRef(0);
-    // параметры, для которых диапазон по фазе уже найден: смена только phaseOverride его не сбрасывает
-    const rangeForRef = useRef(null);
+    // последний основной расчёт: { key, result2D, range } (range — найденный диапазон по фазе или null)
+    const [main, setMain] = useState(null);
+    const mainRef = useRef(null);
 
     // Страница закрыта — worker больше не нужен
     useEffect(() => () => {
@@ -39,15 +45,22 @@ export const useHeatingSimulation = (physicsProfile, validationError, phaseOverr
             setIsCalculating(false);
             setProgress(0);
             setPhaseRange(null);
-            rangeForRef.current = null;
             workerRef.current?.postMessage({ type: "PHASE_CANCEL" });
             return undefined;
         }
 
-        setIsCalculating(true);
-        setProgress(0);
-        const rangeKnown = rangeForRef.current === physicsProfile;
-        if (!rangeKnown) setPhaseRange(null);
+        const remember = (value) => {
+            mainRef.current = value;
+            setMain(value);
+        };
+        const known = mainRef.current?.key === physicsProfile.key ? mainRef.current : null;
+        const isDone = Boolean(known) && phaseOverride == null; // считать нечего
+        if (isDone) setResult2D(known.result2D);
+        setIsCalculating(!isDone);
+        setProgress(isDone ? 100 : 0);
+        setPhaseRange(known?.range ?? null);
+        if (isDone && (known.range || !canFindRange(known.result2D))) return undefined;
+
         const runProfile = phaseOverride == null
             ? { ...physicsProfile, machine: meanHeaterMachine(physicsProfile.machine) }
             : {
@@ -69,6 +82,12 @@ export const useHeatingSimulation = (physicsProfile, validationError, phaseOverr
             busyRef.current = false;
         };
 
+        // в фоне — диапазон по фазе регулятора (те же параметры, сетки из кэша)
+        const findRange = (worker, mainResult) => {
+            setPhaseRange({ status: "running", done: 0, total: null });
+            worker.postMessage({ type: "PHASE_RANGE", profile: physicsProfile, requestId, heatingTimeS: mainResult.heatingTimeSeconds });
+        };
+
         const timer = setTimeout(() => {
             if (busyRef.current) dropWorker();
             if (!workerRef.current) {
@@ -78,7 +97,6 @@ export const useHeatingSimulation = (physicsProfile, validationError, phaseOverr
                 );
             }
             const worker = workerRef.current;
-            busyRef.current = true;
 
             worker.onmessage = (event) => {
                 const { type, percent, result2D: workerResult, geometryData, error } = event.data;
@@ -87,8 +105,9 @@ export const useHeatingSimulation = (physicsProfile, validationError, phaseOverr
                     if (isCancelled || event.data.requestId !== requestId) return;
                     if (type === "PHASE_PROGRESS") setPhaseRange((prev) => ({ ...(prev || {}), status: "running", done: event.data.done, total: event.data.total }));
                     else if (type === "PHASE_RESULT") {
-                        rangeForRef.current = physicsProfile;
-                        setPhaseRange(event.data.range ? { status: "done", range: event.data.range } : { status: "none" });
+                        const range = event.data.range ? { status: "done", range: event.data.range } : { status: "none" };
+                        remember({ ...mainRef.current, range });
+                        setPhaseRange(range);
                     }
                     else setPhaseRange({ status: "error", error: event.data.error });
                     return;
@@ -107,13 +126,13 @@ export const useHeatingSimulation = (physicsProfile, validationError, phaseOverr
                 } else {
                     // Успешный расчёт ("ok") или физическое предупреждение ("warn")
                     // viewPhase — при какой фазе посчитан (null — средняя температура ТЭНов)
-                    setResult2D(workerResult ? { ...workerResult, geometryData, viewPhase: phaseOverride ? phaseOverride.phase : null } : null);
+                    const result = workerResult ? { ...workerResult, geometryData, viewPhase: phaseOverride ? phaseOverride.phase : null } : null;
+                    setResult2D(result);
                     setProgress(100);
                     setIsCalculating(false);
-                    // расчёт удался — в фоне диапазон по фазе регулятора (те же параметры, сетки из кэша)
-                    if (!rangeKnown && phaseOverride == null && workerResult && workerResult.status?.type !== "error" && workerResult.reachedTarget !== false) {
-                        setPhaseRange({ status: "running", done: 0, total: null });
-                        worker.postMessage({ type: "PHASE_RANGE", profile: physicsProfile, requestId, heatingTimeS: workerResult.heatingTimeSeconds });
+                    if (phaseOverride == null && result) {
+                        remember({ key: physicsProfile.key, result2D: result, range: null });
+                        if (canFindRange(result)) findRange(worker, result);
                     }
                 }
             };
@@ -125,7 +144,12 @@ export const useHeatingSimulation = (physicsProfile, validationError, phaseOverr
                 fail(event?.message || "Calculation worker failed");
             };
 
-            worker.postMessage({ profile: runProfile });
+            if (isDone) {
+                findRange(worker, known.result2D);
+            } else {
+                busyRef.current = true;
+                worker.postMessage({ profile: runProfile });
+            }
         }, DEBOUNCE_MS);
 
         return () => {
@@ -136,5 +160,6 @@ export const useHeatingSimulation = (physicsProfile, validationError, phaseOverr
         };
     }, [physicsProfile, validationError, phaseOverride]);
 
-    return { result2D, isCalculating, progress, phaseRange };
+    // mainResult — основной расчёт текущих значений, и когда result2D показывает другую фазу
+    return { result2D, mainResult: main && main.key === physicsProfile?.key ? main.result2D : null, isCalculating, progress, phaseRange };
 };

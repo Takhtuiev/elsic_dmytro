@@ -32,6 +32,7 @@ import Figure, { CAPTION_SX } from "./ui/Figure";
 import SimulationBar from "./settings/SimulationBar";
 import { SectionHeader, NUMERIC_SX, TOUCH, TOUCH_SIZE } from "./ui/uiKit";
 import { calculateMass } from "./simulation/bendingMetrics";
+import { valueKey } from "./simulation/physicsProfile";
 import {
     calculateBlankLength,
     calculateOuterLengthToEnd,
@@ -400,9 +401,11 @@ function BendingWorkspace({ initialState }) {
 
     // Параметры симуляции — личная настройка: в следующий раз расчёт начнётся с них
     const applySimulation = useCallback((simulation) => {
+        // ничего не изменилось — и сохранять нечего (если прошлое сохранение удалось)
+        if (!settingsError && valueKey(simulation) === valueKey(state.simulation)) return;
         setState((prev) => ({ ...prev, simulation }));
         saveSettings({ simulation: savedSimulation(simulation, savedSettings) });
-    }, [saveSettings, savedSettings]);
+    }, [state.simulation, saveSettings, savedSettings, settingsError]);
 
     // Результат диалогов справочников
     // Результаты окон правки справочников (*-edit, *-new) — не здесь: их сохраняет окно справочника, которое
