@@ -252,12 +252,13 @@ const lastPartId = () => { try { return window.localStorage.getItem(LAST_PART_KE
 
 const toolSx = { textTransform: "none", [TOUCH]: { minHeight: TOUCH_SIZE } };
 
-// Узкий экран, строка под чертежом: открывает и закрывает ввод. Пока он открыт, результаты уходят вниз,
-// поэтому главные цифры — в самой строке
+// Узкий экран, строка под чертежом: открывает и закрывает ввод. Главные цифры стоят здесь, а не среди
+// результатов: видны и во время правки, когда результаты уходят вниз
 const EditBar = ({ isOpen, onToggle, summary, blankLength }) => {
     const items = [
         { label: "Heating", value: Number.isFinite(summary?.timeS) ? formatTime(summary.timeS) : summary?.isCalculating ? `${summary.progress}%` : "—", color: SUMMARY_COLOR[summary?.statusType] },
-        { label: "Blank", value: Number.isFinite(blankLength) ? `${blankLength.toFixed(1)} mm` : "—" }
+        { label: "Blank, mm", value: Number.isFinite(blankLength) ? blankLength.toFixed(2) : "—" },
+        { label: "Mass, kg", value: Number.isFinite(summary?.massKg) ? summary.massKg.toFixed(3) : "—" }
     ];
     return (
         <ButtonBase
@@ -267,9 +268,11 @@ const EditBar = ({ isOpen, onToggle, summary, blankLength }) => {
             sx={{ width: "100%", minHeight: 44, px: 1.5, gap: 1, justifyContent: "flex-start", textAlign: "left", borderTop: "1px solid", borderColor: "divider", color: "primary.main" }}
         >
             <EditIcon fontSize="small" />
-            <Typography sx={{ fontSize: "0.9rem", fontWeight: 600, flex: 1 }}>Edit</Typography>
-            {isOpen && items.map(({ label, value, color }) => (
-                <Box key={label} sx={{ mr: 1 }}>
+            {/* на самых узких экранах — только карандаш: место нужно цифрам */}
+            <Typography sx={{ fontSize: "0.9rem", fontWeight: 600, "@media (max-width: 22rem)": { display: "none" } }}>Edit</Typography>
+            <Box sx={{ flex: 1 }} />
+            {items.map(({ label, value, color }) => (
+                <Box key={label} sx={{ mr: 0.5 }}>
                     <Typography noWrap sx={{ fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.2 }}>{label}</Typography>
                     <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.95rem", fontWeight: 700, lineHeight: 1.25, color: color ?? "text.primary" }}>{value}</Typography>
                 </Box>

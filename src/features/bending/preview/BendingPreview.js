@@ -912,8 +912,8 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
         : (result2D?.viewPhase === null && isNum(result2D?.heatingTimeSeconds) ? result2D.heatingTimeSeconds : null);
     // Краткий итог для строки ввода (телефон)
     useEffect(() => {
-        onSummaryChange?.({ timeS: shownTimeS, isCalculating, progress, statusType: status?.type ?? null });
-    }, [onSummaryChange, shownTimeS, isCalculating, progress, status?.type]);
+        onSummaryChange?.({ timeS: shownTimeS, isCalculating, progress, statusType: status?.type ?? null, massKg: mass });
+    }, [onSummaryChange, shownTimeS, isCalculating, progress, status?.type, mass]);
     const zoneMargin = Number.isFinite(plasticZoneWidth) && Number.isFinite(requiredZoneWidth) ? plasticZoneWidth - requiredZoneWidth : null;
 
     const chartData = {
@@ -1007,13 +1007,21 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                     {/* Зона: «need» — нужная ширина по самому требовательному гибу (при нескольких — его номер)
                         и запас; полностью — в подсказке */}
                     <StatPanel>
-                        <Stat
-                            label="Heating time"
-                            value={isNum(shownTimeS) ? formatTime(shownTimeS) : null}
-                            sub={isNum(heatingDeltaT) ? <>ΔT = <SubNum>{heatingDeltaT.toFixed(1)} °C</SubNum></> : undefined}
-                            tone={status?.type === "error" ? "error" : undefined}
-                            hero
-                        />
+                        {/* на узком экране время нагрева, длина и масса заготовки — в строке ввода; на бумаге — здесь */}
+                        <Box className={editBar ? "print-only" : undefined} sx={{ minWidth: 0 }}>
+                            <Stat
+                                label="Heating time"
+                                value={isNum(shownTimeS) ? formatTime(shownTimeS) : null}
+                                sub={isNum(heatingDeltaT) ? <>ΔT = <SubNum>{heatingDeltaT.toFixed(1)} °C</SubNum></> : undefined}
+                                tone={status?.type === "error" ? "error" : undefined}
+                                hero
+                            />
+                        </Box>
+                        {editBar && (
+                            <Box className="no-print" sx={{ minWidth: 0 }}>
+                                <Stat label="ΔT after heating" value={fixed(heatingDeltaT, 1)} unit="°C" />
+                            </Box>
+                        )}
                         <Stat
                             label="Pause"
                             value={isNum(coolingSeconds) ? String(coolingSeconds) : null}
@@ -1057,7 +1065,7 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                     {(result2D?.warnings || []).map((w) => <Notice key={w} type="warn">{w}</Notice>)}
                 </Box>
 
-                <Box className="print-block">
+                <Box className={editBar ? "print-block print-only" : "print-block"}>
                     <SectionHeader title="Blank" />
                     <StatPanel>
                         <Stat label="Blank length" value={fixed(blankLength, 2)} unit="mm" hero />

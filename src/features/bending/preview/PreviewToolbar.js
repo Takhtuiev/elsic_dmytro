@@ -36,14 +36,15 @@ const PreviewToolbar = React.memo(({
                 minHeight: 40,
                 display: "flex",
                 alignItems: "center",
-                gap: 1,
+                gap: { xs: 0.5, sm: 1 },
                 flexShrink: 0,
                 borderBottom: "1px solid",
                 borderColor: "divider",
                 [TOUCH]: { "& .MuiIconButton-root": { width: TOUCH_SIZE, height: TOUCH_SIZE } }
             }}
         >
-            <Typography sx={{ fontSize: "0.75rem", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "text.secondary" }}>
+            {/* на самых узких экранах места хватает только ползунку и кнопкам */}
+            <Typography noWrap sx={{ flexShrink: 0, fontSize: "0.75rem", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "text.secondary", "@media (max-width: 22rem)": { display: "none" } }}>
                 {locked ? `Bend ${bendIndex + 1}` : "Rotation"}
             </Typography>
 
