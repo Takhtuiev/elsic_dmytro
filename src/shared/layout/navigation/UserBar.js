@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
     Avatar,
     Box,
@@ -24,6 +25,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../auth/AuthProvider";
 
 function UserBar() {
+    const { t } = useTranslation();
     const { user, loading, logout, hasPermission } = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
@@ -75,7 +77,7 @@ function UserBar() {
                     },
                 }}
             >
-                Anmelden
+                {t("nav.signIn")}
             </Button>
         );
     }
@@ -84,7 +86,7 @@ function UserBar() {
     // USER
     // =========================================================
 
-    const name = user.name || user.email || "Benutzer";
+    const name = user.name || user.email || t("common.user");
     const email = user.email || "";
 
     const handleOpen = (event) => {
@@ -116,7 +118,7 @@ function UserBar() {
         <>
             <IconButton
                 onClick={handleOpen}
-                aria-label="Benutzermenü"
+                aria-label={t("nav.userMenu")}
                 sx={{
                     width: 42,
                     height: 42,
@@ -238,8 +240,8 @@ function UserBar() {
                         </ListItemIcon>
 
                         <ListItemText
-                            primary="Profil"
-                            secondary="Konto verwalten"
+                            primary={t("nav.profile")}
+                            secondary={t("nav.profileHint")}
                         />
                     </MenuItem>
 
@@ -250,8 +252,8 @@ function UserBar() {
                             </ListItemIcon>
 
                             <ListItemText
-                                primary="Verwaltung"
-                                secondary="Benutzer, Rollen, Rechte"
+                                primary={t("nav.administration")}
+                                secondary={t("nav.administrationHint")}
                             />
                         </MenuItem>
                     )}
@@ -270,7 +272,7 @@ function UserBar() {
                             <LogoutOutlined fontSize="small" />
                         </ListItemIcon>
 
-                        <ListItemText primary="Abmelden" />
+                        <ListItemText primary={t("common.signOut")} />
                     </MenuItem>
                 </Box>
             </Menu>

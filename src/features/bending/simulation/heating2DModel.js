@@ -14,7 +14,7 @@
  * temperatureProfile: координаты по ширине общие; у 'heating' (конец нагрева) и 'pause' (момент гибки)
  * свои координаты по толщине.
  */
-import { formatTime } from "../ui/formatters";
+import { formatTime } from "../../../shared/i18n/duration";
 
 // ===========================================================================
 // 1. КОНСТАНТЫ И ПАРАМЕТРЫ КОНФИГУРАЦИИ
@@ -1615,9 +1615,10 @@ function computeBandResidual(N, strideX, strideY, r, x, origDiag, residualOut) {
 // ============================================================================
 // Последняя ошибка расчёта: если подбор сеток не удался из-за пробного расчёта (например, цель не
 // достигается за maxTimeSeconds), пользователь видит её причину, а не «подбор не удался»
-let lastSimulationErrorMessage = null;
-const makeError = (message, extra = {}) => ({
-    status: { type: "error", message: (lastSimulationErrorMessage = message) },
+// code и params — для интерфейса: он показывает сообщение на своём языке (см. modelMessage.js); message — для журналов
+let lastSimulationError = null;
+const makeError = (message, extra = {}, { code = "unstable", params } = {}) => ({
+    status: (lastSimulationError = { type: "error", message, code, params }),
     heatingTimeSeconds: 0,
     coolingTimeSeconds: 0,
     calculationTimeMs: 0,
@@ -2022,7 +2023,7 @@ function simulateFormingCenter(args) {
         return Number.isFinite(hi) ? (lo + hi) / 2 : maxTime;
     };
     const unreachable = (p) => p.f < 0 && p.t >= maxTime;
-    const notReached = () => makeError(`Target not reached within maxTimeSeconds = ${maxTime} s: mean temperature through the thickness after the pause ${centerC} °C. Increase maxTimeSeconds or heating power.`);
+    const notReached = () => makeError(`Target not reached within maxTimeSeconds = ${maxTime} s: mean temperature through the thickness after the pause ${centerC} °C. Increase maxTimeSeconds or heating power.`, {}, { code: "notReachedMean", params: { limitS: maxTime, target: centerC } });
 
     const [heatingX, pauseX] = CENTER_SEARCH_INTERVALS_X.map((n) => surfaceRefinedCoordinatesX(thicknessMm, n));
     const search = (target) => measure(simulate2DHeating({
@@ -2080,7 +2081,7 @@ function simulateFormingCenter(args) {
     const warnings = [...(r.warnings || [])];
     const perK = rate > 0 ? 1 / rate : null;
     if (perK > HEATING_TIME_SENSITIVITY_WARNING_S_PER_K) {
-        warnings.push(`Near equilibrium with the heaters: 1 K of temperature shifts the heating time by ${Math.round(perK)} s.`);
+        warnings.push({ code: "nearEquilibrium", params: { seconds: Math.round(perK) } });
     }
     // Ошибка времени нагрева — как у остальных целей: ошибка величины цели / скорость её роста. Остаток
     // подбора времени отнесён к шагу по времени (это тоже неточность момента)
@@ -2091,7 +2092,10 @@ function simulateFormingCenter(args) {
     // выход за диапазон меньше погрешности расчёта неразличим
     const errorK = r.technicalMetrics.accuracy.errorBoundC || 0;
     if (e.max - material.maxFormingTemp > errorK || material.minFormingTemp - e.min > errorK) {
-        warnings.push(`At bending the temperature through the thickness is ${e.min.toFixed(1)}…${e.max.toFixed(1)} °C — partly outside the forming range ${material.minFormingTemp}–${material.maxFormingTemp} °C. Cooler heaters with longer heating or a longer pause reduce the spread.`);
+        warnings.push({
+            code: "outsideForming",
+            params: { min: Number(e.min.toFixed(1)), max: Number(e.max.toFixed(1)), formMin: material.minFormingTemp, formMax: material.maxFormingTemp }
+        });
     }
     return {
         ...r,
@@ -2128,7 +2132,7 @@ export function simulate2DHeating(args) {
 
     // --- 7.1. Валидация входных данных ---
     const validation = validateSimulationParams({ thicknessMm, material, machine, simulation });
-    if (!validation.isValid) return makeError(validation.errors.join(" "));
+    if (!validation.isValid) return makeError(validation.errors.join(" "), {}, { code: "badInput" });
     if (simulation.target.type === FORMING_CENTER_TARGET) return simulateFormingCenter(args);
 
     const mach = normalizeMachine(machine);
@@ -2166,7 +2170,7 @@ export function simulate2DHeating(args) {
     // Общая цель: части (сетки и шаг по времени) делит модель; расчёты подбора задают части сами
     const planned = cfgGiven.errorTargetK != null && !gridCoordinatesX && !gridZoneIntervalsY;
     const corrected = subtractError;
-    lastSimulationErrorMessage = null;
+    lastSimulationError = null;
     const cacheKey = planned && usePlanCache ? cacheKeyOf({ thicknessMm, material, machine, simulation }, PHASE_KEYS) : null;
     const cachedPlan = givenPlan || (planned && ((cacheKey && planCache.get(cacheKey)) || planHolder?.plan)) || null;
     // Самый строгий допуск — масштаб пробных расчётов. Допуск времени нагрева переводится в К по скорости нагрева
@@ -2188,7 +2192,7 @@ export function simulate2DHeating(args) {
     const budget = cachedPlan
         ? { ...cachedPlan.budget, cpuUnits: 0, xGrid: { ...cachedPlan.budget.xGrid, cpuUnits: 0 } }
         : planned ? planErrorBudget({ thicknessMm, material, machine, simulation }, probeTargetK(), limits) : null;
-    if (planned && !budget) return makeError(lastSimulationErrorMessage ?? "Error budget planning failed.");
+    if (planned && !budget) return makeError(lastSimulationError?.message ?? "Error budget planning failed.", {}, lastSimulationError ?? undefined);
     const currentPlan = cachedPlan || { budget };
     if (cacheKey) rememberPlan(cacheKey, currentPlan);
     if (planned && planHolder) planHolder.plan = currentPlan;
@@ -3567,11 +3571,11 @@ export function simulate2DHeating(args) {
     };
     mainSimulationLoop: while (true) {
         if (totalCpuUnits > MAX_TOTAL_CPU_UNITS) {
-            status = { type: "abort", message: "Simulation terminated: Total CPU complexity exceeded safety limit." };
+            status = { type: "abort", code: "tooExpensive", message: "Simulation terminated: Total CPU complexity exceeded safety limit." };
             break;
         }
         if (countTimeSteps > MAX_TOTAL_TIME_STEPS) {
-            status = { type: "abort", message: "Simulation terminated: Exceeded maximum time steps limit." };
+            status = { type: "abort", code: "tooExpensive", message: "Simulation terminated: Exceeded maximum time steps limit." };
             break;
         }
         if (startStepPending) {
@@ -3603,11 +3607,14 @@ export function simulate2DHeating(args) {
                 const what = targetType === "surfaceTemperature" ? "max surface temperature" : "min temperature through thickness";
                 status = {
                     type: "error",
+                    code: "notReached",
+                    params: { limitS: simulationMaxTime, what: targetType === "surfaceTemperature" ? "surface" : "min", value: Number((criticalK - 273.15).toFixed(1)), target: targetValue },
                     message: `Target not reached within maxTimeSeconds = ${simulationMaxTime} s: ${what} is ${(criticalK - 273.15).toFixed(1)}°C, target ${targetValue}°C. Increase maxTimeSeconds or heating power.`
                 };
             } else if (!isCoolingFinished && (step <= 1 || (!reachedTarget && targetType !== "time"))) {
                 status = {
                     type: "error",
+                    code: "unstable",
                     message: `Simulation stalled completely: Time step fell below the time resolution on step #${step} (${currentPhase}).`
                 };
             }
@@ -3805,6 +3812,7 @@ export function simulate2DHeating(args) {
             if (currentStepCpuUnits > MAX_ALLOWED_STEP_CPU_UNITS) {
                 status = {
                     type: "abort",
+                    code: "tooExpensive",
                     message: `Simulation killed on the fly: Matrix loop lockdown. CPU workload limit exceeded (${currentStepCpuUnits} units) on a single time coordinate.`
                 };
                 break mainSimulationLoop;
@@ -3816,6 +3824,7 @@ export function simulate2DHeating(args) {
                 if (countConsecutiveRejectedSteps > MAX_CONSECUTIVE_REJECTIONS) {
                     status = {
                         type: "error",
+                        code: "unstable",
                         message: !solverSuccess
                             ? `Simulation aborted on the fly: Matrix singularity and consecutive step rejections (${countConsecutiveRejectedSteps} times).`
                             : `Simulation aborted: Linear solver lost precision (residual: ${Number.isFinite(residualOut.value) ? residualOut.value.toExponential(2) : "NaN"}).`
@@ -3826,6 +3835,7 @@ export function simulate2DHeating(args) {
                 if (dt < MIN_TIME_STEP_S) {
                     status = {
                         type: "error",
+                        code: "unstable",
                         message: !solverSuccess
                             ? `Time step reached critical minimum limit due to matrix singularity (${currentPhase}).`
                             : `Time step fell below critical limit due to ill-conditioned matrix (${currentPhase}).`
@@ -3842,6 +3852,7 @@ export function simulate2DHeating(args) {
                 if (!Number.isFinite(newTemp)) {
                     status = {
                         type: "error",
+                        code: "unstable",
                         message: `Numerical instability: Non-finite temperature detected at node ${k}, step ${step}, iteration ${iter}.`
                     };
                     break mainSimulationLoop;
@@ -3851,6 +3862,7 @@ export function simulate2DHeating(args) {
                 if (!Number.isFinite(diffAbs)) {
                     status = {
                         type: "error",
+                        code: "unstable",
                         message: `Numerical instability: Invalid temperature difference at node ${k}, step ${step}, iteration ${iter}.`
                     };
                     break mainSimulationLoop;
@@ -3892,6 +3904,7 @@ export function simulate2DHeating(args) {
             if (currentStepCpuUnits > MAX_ALLOWED_STEP_CPU_UNITS) {
                 status = {
                     type: "abort",
+                    code: "tooExpensive",
                     message: `Simulation killed: Matrix loop lockdown. Step CPU complexity (${currentStepCpuUnits}) exceeded limit on step #${step}.`
                 };
                 break;
@@ -3899,13 +3912,14 @@ export function simulate2DHeating(args) {
             if (countConsecutiveRejectedSteps > MAX_CONSECUTIVE_REJECTIONS) {
                 status = {
                     type: "abort",
+                    code: "unstable",
                     message: `Simulation aborted on the fly: High numerical friction and consecutive step rejections (${countConsecutiveRejectedSteps} times).`
                 };
                 break;
             }
             dt *= DT_FAILURE_SHRINK;
             if (dt < MIN_TIME_STEP_S) {
-                status = { type: "error", message: `Time step reached critical minimum limit (${currentPhase}).` };
+                status = { type: "error", code: "unstable", message: `Time step reached critical minimum limit (${currentPhase}).` };
                 break;
             }
             continue;
@@ -3979,7 +3993,7 @@ export function simulate2DHeating(args) {
                     continue;
                 }
             }
-            status = { type: "warn", message: `Degradation! Temperature > ${material.decompositionTemp}°C.` };
+            status = { type: "warn", code: "decomposition", params: { limit: material.decompositionTemp }, message: `Degradation! Temperature > ${material.decompositionTemp}°C.` };
             if (stopAtMaxTemperature) {
                 trackHeatingPeak(buffers[newIdx], time + dt);
                 time += dt;
@@ -4295,6 +4309,8 @@ export function simulate2DHeating(args) {
     if (status?.type === "warn" && Number.isFinite(heatingPeak.K) && heatingPeak.K >= decompTempK) {
         status = {
             type: "warn",
+            code: "overheated",
+            params: { side: heatingPeak.side, value: Number((heatingPeak.K - 273.15).toFixed(1)), timeS: heatingPeak.timeS, limit: material.decompositionTemp },
             message: `Degradation! The ${heatingPeak.side} surface reaches ${(heatingPeak.K - 273.15).toFixed(1)} °C at ${formatTime(heatingPeak.timeS)} of heating — above the decomposition temperature ${material.decompositionTemp} °C.`
         };
     }
@@ -4320,16 +4336,16 @@ export function simulate2DHeating(args) {
     mach.heaters.forEach((heater, i) => {
         const limit = radiationGainLimit(heater, material.emissivity);
         if (heater.radiationGain > limit) {
-            warnings.push(`Radiation gain ${heater.radiationGain} of the ${i === 0 ? "top" : "bottom"} heater exceeds the physical limit ${limit.toFixed(2)}: more radiation than a black body filling the box.`);
+            warnings.push({ code: "radiationGain", params: { gain: heater.radiationGain, heater: i === 0 ? "top" : "bottom", limit: Number(limit.toFixed(2)) } });
         }
     });
     // Нагрев близок к равновесию с ТЭНами: время нагрева сильно зависит от малых отклонений температуры
     // (параметров модели, регулятора, цеха) — точное число здесь обманчиво
     if (reachedTarget && accuracyMetrics.heatingTimePerKelvinS > HEATING_TIME_SENSITIVITY_WARNING_S_PER_K) {
-        warnings.push(`Near equilibrium with the heaters: 1 K of temperature shifts the heating time by ${Math.round(accuracyMetrics.heatingTimePerKelvinS)} s.`);
+        warnings.push({ code: "nearEquilibrium", params: { seconds: Math.round(accuracyMetrics.heatingTimePerKelvinS) } });
     }
     if (domainLimitReached) {
-        warnings.push(`Domain reached the width limit of ${MAX_DOMAIN_HALF_WIDTH_MM} mm; lateral heat still affects its edge.`);
+        warnings.push({ code: "domainWidth", params: { width: MAX_DOMAIN_HALF_WIDTH_MM } });
     }
     // Сетки подобраны дешёвыми расчётами (1D по толщине, грубый 2D по ширине): полный расчёт может
     // выйти за цель. Если не помогло и уплотнение плана — сообщаем, когда превышение различимо
@@ -4339,12 +4355,12 @@ export function simulate2DHeating(args) {
         // в два шага) — не предупреждение
         const resolutionK = Math.max(ERROR_RESOLUTION_K, 2 * budget.resolutionK);
         if (accuracyMetrics.errorBoundC - limits.temperatureK > resolutionK) {
-            warnings.push(`Error ${accuracyMetrics.errorBoundC.toFixed(3)} K exceeds the target ${limits.temperatureK} K.`);
+            warnings.push({ code: "errorExceeds", params: { error: Number(accuracyMetrics.errorBoundC.toFixed(3)), limit: limits.temperatureK } });
         }
         const tolS = accuracyMetrics.heatingTimeToleranceS;
         const timeErrorS = limits.meanK > 0 ? meanErrorK / timeRateKps : accuracyMetrics.heatingTimeErrorS;
         if (tolS > 0 && timeErrorS - tolS > resolutionK / timeRateKps) {
-            warnings.push(`Heating time error ±${timeErrorS.toFixed(2)} s exceeds the tolerance ${+tolS.toFixed(2)} s.`);
+            warnings.push({ code: "timeErrorExceeds", params: { error: Number(timeErrorS.toFixed(2)), limit: Number(tolS.toFixed(2)) } });
         }
         // Измеренная ошибка в долях допуска. План — прогноз по дешёвым пробам (или из кэша, подобранный при
         // другой фазе регулятора), и полный расчёт может выйти за допуск — тогда план уплотняется

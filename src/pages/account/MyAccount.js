@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Navigate, useNavigate } from "react-router-dom";
 import { Alert, Box, Button, Chip, CircularProgress, Collapse, TextField, Typography } from "@mui/material";
 import LogoutIcon from "@mui/icons-material/LogoutOutlined";
@@ -11,14 +12,17 @@ import LockIcon from "@mui/icons-material/LockOutlined";
 import { apiFetch } from "../../shared/auth/api";
 import { useAuth, useProviders } from "../../shared/auth/AuthProvider";
 import {
-    describeUserAgent, displayName, formatDate, permissionHint, permissionTitle, relativeTime
+    describeUserAgent, displayName, permissionHint, permissionTitle
 } from "../../shared/auth/format";
+import { errorText } from "../../shared/i18n/errorText";
+import { formatDate, relativeTime } from "../../shared/i18n/format";
 import { ListRow, MetaRow, PageHeader, Panel, StatusBadge, UserAvatar } from "../../shared/ui/panels";
 import PasswordField, { PASSWORD_MIN_LENGTH } from "../../shared/ui/PasswordField";
 
 // --- Сводка слева --------------------------------------------------------------
 
 function Summary({ user }) {
+    const { t } = useTranslation();
     return (
         <Panel sx={{ position: { md: "sticky" }, top: { md: 16 } }}>
             <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 1, pb: 2 }}>
@@ -31,9 +35,9 @@ function Summary({ user }) {
                     {user.roles.map((role) => <Chip key={role} label={role} size="small" variant="outlined" />)}
                 </Box>
             </Box>
-            <MetaRow label="Member since">{formatDate(user.createdAt)}</MetaRow>
-            <MetaRow label="Last sign-in">{relativeTime(user.lastLoginAt)}</MetaRow>
-            <MetaRow label="Active devices">{user.sessionCount ?? "—"}</MetaRow>
+            <MetaRow label={t("common.memberSince")}>{formatDate(user.createdAt)}</MetaRow>
+            <MetaRow label={t("common.lastSignIn")}>{relativeTime(user.lastLoginAt)}</MetaRow>
+            <MetaRow label={t("account.activeDevices")}>{user.sessionCount ?? "—"}</MetaRow>
         </Panel>
     );
 }
@@ -41,6 +45,7 @@ function Summary({ user }) {
 // --- Профиль -------------------------------------------------------------------
 
 function ProfilePanel({ user, updateProfile }) {
+    const { t } = useTranslation();
     const [name, setName] = useState(user.name || "");
     const [status, setStatus] = useState(null);
     const changed = name.trim() !== (user.name || "");
@@ -49,25 +54,25 @@ function ProfilePanel({ user, updateProfile }) {
         event.preventDefault();
         try {
             await updateProfile({ name });
-            setStatus({ type: "success", text: "Profile saved" });
+            setStatus({ type: "success", text: t("account.profileSaved") });
         } catch (e) {
-            setStatus({ type: "error", text: e.message });
+            setStatus({ type: "error", text: errorText(e) });
         }
     };
 
     return (
-        <Panel title="Profile">
+        <Panel title={t("account.profile")}>
             <Box component="form" onSubmit={save} sx={{ display: "grid", gridTemplateColumns: { sm: "1fr 1fr" }, gap: 1.5 }}>
-                <TextField label="Name" size="small" value={name} onChange={(e) => { setName(e.target.value); setStatus(null); }} />
+                <TextField label={t("common.name")} size="small" value={name} onChange={(e) => { setName(e.target.value); setStatus(null); }} />
                 <TextField
-                    label="Email"
+                    label={t("common.email")}
                     size="small"
                     value={user.email}
                     disabled
-                    helperText={user.emailVerified ? "Verified" : "Not verified"}
+                    helperText={user.emailVerified ? t("common.verified") : t("common.notVerified")}
                 />
                 <Box sx={{ gridColumn: { sm: "1 / -1" }, display: "flex", alignItems: "center", gap: 1.5 }}>
-                    <Button type="submit" variant="contained" disabled={!changed} sx={{ textTransform: "none" }}>Save</Button>
+                    <Button type="submit" variant="contained" disabled={!changed} sx={{ textTransform: "none" }}>{t("common.save")}</Button>
                     {status && <Typography sx={{ fontSize: "0.85rem", color: `${status.type}.main` }}>{status.text}</Typography>}
                 </Box>
             </Box>
@@ -78,63 +83,65 @@ function ProfilePanel({ user, updateProfile }) {
 // --- Способы входа --------------------------------------------------------------
 
 function PasswordForm({ user, changePassword, onDone, onCancel }) {
+    const { t } = useTranslation();
     const [form, setForm] = useState({ current: "", next: "", repeat: "" });
     const [error, setError] = useState("");
     const set = (field) => (e) => { setForm((f) => ({ ...f, [field]: e.target.value })); setError(""); };
 
     const submit = async (event) => {
         event.preventDefault();
-        if (form.next.length < PASSWORD_MIN_LENGTH) return setError(`At least ${PASSWORD_MIN_LENGTH} characters`);
-        if (form.next !== form.repeat) return setError("Passwords do not match");
+        if (form.next.length < PASSWORD_MIN_LENGTH) return setError(t("common.minChars", { count: PASSWORD_MIN_LENGTH }));
+        if (form.next !== form.repeat) return setError(t("account.mismatch"));
         try {
             const hadPassword = user.hasPassword;
             await changePassword(form.current, form.next);
-            onDone(hadPassword ? "Password changed. Other devices were signed out." : "Password set");
+            onDone(hadPassword ? t("account.passwordChanged") : t("account.passwordSet"));
         } catch (e) {
-            setError(e.message);
+            setError(errorText(e));
         }
     };
 
     return (
         <Box component="form" onSubmit={submit} sx={{ display: "flex", flexDirection: "column", gap: 1.25, maxWidth: 360, pt: 1, pb: 1.5, pl: { sm: 4.5 } }}>
             {user.hasPassword && (
-                <PasswordField label="Current password" value={form.current} onChange={set("current")} autoComplete="current-password" />
+                <PasswordField label={t("account.currentPassword")} value={form.current} onChange={set("current")} autoComplete="current-password" />
             )}
             <PasswordField
-                label="New password"
+                label={t("account.newPassword")}
                 value={form.next}
                 onChange={set("next")}
                 autoComplete="new-password"
-                helperText={`At least ${PASSWORD_MIN_LENGTH} characters`}
+                helperText={t("common.minChars", { count: PASSWORD_MIN_LENGTH })}
             />
-            <PasswordField label="Repeat new password" value={form.repeat} onChange={set("repeat")} autoComplete="new-password" />
+            <PasswordField label={t("account.repeatPassword")} value={form.repeat} onChange={set("repeat")} autoComplete="new-password" />
             {error && <Alert severity="error" sx={{ py: 0 }}>{error}</Alert>}
             <Box sx={{ display: "flex", gap: 1 }}>
                 <Button type="submit" variant="contained" disabled={!form.next} sx={{ textTransform: "none" }}>
-                    {user.hasPassword ? "Change password" : "Set password"}
+                    {user.hasPassword ? t("account.changePassword") : t("account.setPassword")}
                 </Button>
-                <Button onClick={onCancel} sx={{ textTransform: "none" }}>Cancel</Button>
+                <Button onClick={onCancel} sx={{ textTransform: "none" }}>{t("common.cancel")}</Button>
             </Box>
         </Box>
     );
 }
 
 function SignInPanel({ user, providers, changePassword }) {
+    const { t } = useTranslation();
     const [editing, setEditing] = useState(false);
     const [notice, setNotice] = useState("");
 
     return (
-        <Panel title="Sign-in methods">
+        <Panel title={t("account.methods")}>
             <ListRow
                 icon={<KeyIcon />}
-                title="Email and password"
-                badge={user.hasPassword ? <StatusBadge tone="success">Set</StatusBadge> : <StatusBadge>Not set</StatusBadge>}
+                title={t("account.emailAndPassword")}
+                badge={user.hasPassword ? <StatusBadge tone="success">{t("account.set")}</StatusBadge> : <StatusBadge>{t("account.notSet")}</StatusBadge>}
                 subtitle={user.hasPassword
-                    ? "Changing the password signs you out on other devices."
-                    : "Add a password to sign in with your email as well."}
+                    ? t("account.changeHint")
+                    : t("account.addHint")}
                 action={!editing && (
                     <Button size="small" variant="outlined" onClick={() => { setEditing(true); setNotice(""); }} sx={{ textTransform: "none" }}>
-                        {user.hasPassword ? "Change" : "Set password"}
+                        {user.hasPassword ? t("account.change") : t("account.setPassword")}
                     </Button>
                 )}
             />
@@ -151,10 +158,10 @@ function SignInPanel({ user, providers, changePassword }) {
                 <ListRow
                     icon={<GoogleIcon />}
                     title="Google"
-                    badge={user.googleLinked ? <StatusBadge tone="success">Connected</StatusBadge> : <StatusBadge>Not connected</StatusBadge>}
+                    badge={user.googleLinked ? <StatusBadge tone="success">{t("account.connected")}</StatusBadge> : <StatusBadge>{t("account.notConnected")}</StatusBadge>}
                     subtitle={user.googleLinked
-                        ? "You can sign in with your Google account."
-                        : `Sign in once with Google using ${user.email} to connect it.`}
+                        ? t("account.googleHint")
+                        : t("account.googleConnect", { email: user.email })}
                 />
             )}
         </Panel>
@@ -164,13 +171,14 @@ function SignInPanel({ user, providers, changePassword }) {
 // --- Доступ --------------------------------------------------------------------
 
 function AccessPanel({ user }) {
+    const { t } = useTranslation();
     return (
-        <Panel title="Access" description={`Granted by your roles: ${user.roles.join(", ") || "none"}.`}>
+        <Panel title={t("account.access")} description={t("account.grantedBy", { roles: user.roles.join(", ") || t("common.none") })}>
             {user.permissions.length === 0 ? (
                 <ListRow
                     icon={<LockIcon />}
-                    title="No access to calculations yet"
-                    subtitle="An administrator has to assign you a role."
+                    title={t("account.noAccess")}
+                    subtitle={t("account.noAccessHint")}
                 />
             ) : user.permissions.map((key) => (
                 <ListRow
@@ -187,6 +195,7 @@ function AccessPanel({ user }) {
 // --- Устройства ------------------------------------------------------------------
 
 function DevicesPanel({ onChange }) {
+    const { t } = useTranslation();
     const [sessions, setSessions] = useState(null);
     const [error, setError] = useState("");
 
@@ -194,7 +203,7 @@ function DevicesPanel({ onChange }) {
         try {
             setSessions((await apiFetch("/auth/me/sessions")).sessions);
         } catch (e) {
-            setError(e.message);
+            setError(errorText(e));
         }
     }, []);
 
@@ -207,7 +216,7 @@ function DevicesPanel({ onChange }) {
             await load();
             onChange();
         } catch (e) {
-            setError(e.message);
+            setError(errorText(e));
         }
     };
 
@@ -215,8 +224,8 @@ function DevicesPanel({ onChange }) {
 
     return (
         <Panel
-            title="Devices"
-            description="Where you are signed in."
+            title={t("account.devices")}
+            description={t("account.devicesHint")}
             action={others > 0 && (
                 <Button
                     size="small"
@@ -224,7 +233,7 @@ function DevicesPanel({ onChange }) {
                     onClick={() => run(() => apiFetch("/auth/me/sessions/revoke-others", { method: "POST" }))}
                     sx={{ textTransform: "none" }}
                 >
-                    Sign out other devices
+                    {t("account.signOutOthers")}
                 </Button>
             )}
         >
@@ -238,11 +247,11 @@ function DevicesPanel({ onChange }) {
                         key={session.id}
                         icon={device.mobile ? <PhoneIcon /> : <ComputerIcon />}
                         title={device.label}
-                        badge={session.current && <StatusBadge tone="primary">This device</StatusBadge>}
+                        badge={session.current && <StatusBadge tone="primary">{t("account.thisDevice")}</StatusBadge>}
                         subtitle={[
-                            session.current ? "Active now" : `Active ${relativeTime(session.lastSeenAt)}`,
+                            session.current ? t("account.activeNow") : t("account.active", { when: relativeTime(session.lastSeenAt) }),
                             session.ip,
-                            `signed in ${formatDate(session.createdAt)}`
+                            t("account.signedIn", { date: formatDate(session.createdAt) })
                         ].filter(Boolean).join(" · ")}
                         action={!session.current && (
                             <Button
@@ -250,7 +259,7 @@ function DevicesPanel({ onChange }) {
                                 onClick={() => run(() => apiFetch(`/auth/me/sessions/${session.id}`, { method: "DELETE" }))}
                                 sx={{ textTransform: "none" }}
                             >
-                                Sign out
+                                {t("common.signOut")}
                             </Button>
                         )}
                     />
@@ -263,6 +272,7 @@ function DevicesPanel({ onChange }) {
 // --- Страница ----------------------------------------------------------------------
 
 export default function MyAccount() {
+    const { t } = useTranslation();
     const { user, loading, updateProfile, changePassword, logout, refresh } = useAuth();
     const providers = useProviders();
     const navigate = useNavigate();
@@ -273,8 +283,8 @@ export default function MyAccount() {
     return (
         <Box sx={{ maxWidth: 1040, mx: "auto", px: 2, py: { xs: 2, sm: 3 } }}>
             <PageHeader
-                title="Account"
-                subtitle="Your profile, sign-in methods and devices"
+                title={t("account.title")}
+                subtitle={t("account.subtitle")}
                 action={(
                     <Button
                         variant="outlined"
@@ -283,7 +293,7 @@ export default function MyAccount() {
                         onClick={async () => { await logout(); navigate("/"); }}
                         sx={{ textTransform: "none" }}
                     >
-                        Sign out
+                        {t("common.signOut")}
                     </Button>
                 )}
             />

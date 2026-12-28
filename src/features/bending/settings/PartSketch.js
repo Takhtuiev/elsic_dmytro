@@ -3,6 +3,7 @@
 // мелко (compact: без подписей и рамки) — значок у детали в списке.
 // Подписи и поля — постоянного размера в пикселях, поэтому масштаб считается по реальной ширине блока
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Box } from "@mui/material";
 import buildProfileGeometry from "../geometry/BuildProfileGeometry";
 
@@ -24,6 +25,7 @@ const orient = (part) => {
 };
 
 export default function PartSketch({ part, height = 150, width: fixedWidth, compact = false }) {
+    const { t } = useTranslation();
     const boxRef = useRef(null);
     const [measured, setMeasured] = useState(400);
     const width = fixedWidth ?? measured;
@@ -101,7 +103,7 @@ export default function PartSketch({ part, height = 150, width: fixedWidth, comp
                     height={height}
                     preserveAspectRatio="xMidYMid meet"
                     role="img"
-                    aria-label="Part profile"
+                    aria-label={t("parts.sketch")}
                     aria-hidden={compact || undefined}
                 >
                     <polygon

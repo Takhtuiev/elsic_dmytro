@@ -1,6 +1,7 @@
 // Измеренные температуры ТЭНов обеих линий (записи логгера). Цвет — нагреватель: верхний — синий,
 // нижний — зелёный; вертикальные линии и полосы того же цвета — экстремумы и размах его колебаний
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { Box, Container, Paper, Typography, useTheme } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import SvgLineChart from "../shared/charts/SvgLineChart";
@@ -8,6 +9,7 @@ import {
     chartDataCH1, chartDataCH2, chartDataCH3, chartDataCH4,
     chartDataCH5, chartDataCH6, chartDataCH7, chartDataCH8
 } from "../features/bending/data/machineChartData";
+import { formatDate } from "../shared/i18n/format";
 
 const LINE_1 = {
     top: { times: [64, 168, 289, 390, 528], range: [230, 300] },
@@ -20,39 +22,39 @@ const LINE_2 = {
 
 // marks — экстремумы и размах (только у записи, по которой они определены)
 // graphs: heater — нагреватель, name — подпись у курсора, faint — второстепенная кривая
-const CHARTS = [
+const chartsFor = (t) => [
     {
-        title: "Linie 1, 27.10.2025",
-        note: "dünn: Linie 2 zum Vergleich",
+        key: "line1", title: t("heaters.lineDate", { n: 1, date: formatDate("2025-10-27T12:00") }),
+        note: t("heaters.noteCompare"),
         marks: LINE_1,
         graphs: [
-            { heater: "top", name: "Linie 1 oben", points: chartDataCH1, lineWidth: 2 },
-            { heater: "bottom", name: "Linie 1 unten", points: chartDataCH2, lineWidth: 2 },
-            { heater: "top", name: "Linie 2 oben", points: chartDataCH3, lineWidth: 0.7, faint: true },
-            { heater: "bottom", name: "Linie 2 unten", points: chartDataCH4, lineWidth: 0.7, faint: true }
+            { heater: "top", name: t("heaters.lineTop", { n: 1 }), points: chartDataCH1, lineWidth: 2 },
+            { heater: "bottom", name: t("heaters.lineBottom", { n: 1 }), points: chartDataCH2, lineWidth: 2 },
+            { heater: "top", name: t("heaters.lineTop", { n: 2 }), points: chartDataCH3, lineWidth: 0.7, faint: true },
+            { heater: "bottom", name: t("heaters.lineBottom", { n: 2 }), points: chartDataCH4, lineWidth: 0.7, faint: true }
         ]
     },
     {
-        title: "Linie 1, 28.10.2025",
-        note: "kräftig: Anfang des Heizkörpers, blass: Ende",
+        key: "ends", title: t("heaters.lineDate", { n: 1, date: formatDate("2025-10-28T12:00") }),
+        note: t("heaters.noteEnds"),
         graphs: [
-            { heater: "top", name: "oben, Anfang", points: chartDataCH7, lineWidth: 1.5 },
-            { heater: "top", name: "oben, Ende", points: chartDataCH8, lineWidth: 1, faint: true },
-            { heater: "bottom", name: "unten, Anfang", points: chartDataCH5, lineWidth: 1.5 },
-            { heater: "bottom", name: "unten, Ende", points: chartDataCH6, lineWidth: 1, faint: true }
+            { heater: "top", name: t("heaters.topStart"), points: chartDataCH7, lineWidth: 1.5 },
+            { heater: "top", name: t("heaters.topEnd"), points: chartDataCH8, lineWidth: 1, faint: true },
+            { heater: "bottom", name: t("heaters.bottomStart"), points: chartDataCH5, lineWidth: 1.5 },
+            { heater: "bottom", name: t("heaters.bottomEnd"), points: chartDataCH6, lineWidth: 1, faint: true }
         ]
     },
     {
-        title: "Linie 2",
+        key: "line2", title: t("home.line", { n: 2 }),
         marks: LINE_2,
         graphs: [
-            { heater: "top", name: "oben", points: chartDataCH3, lineWidth: 2 },
-            { heater: "bottom", name: "unten", points: chartDataCH4, lineWidth: 2 }
+            { heater: "top", name: t("heaters.topShort"), points: chartDataCH3, lineWidth: 2 },
+            { heater: "bottom", name: t("heaters.bottomShort"), points: chartDataCH4, lineWidth: 2 }
         ]
     }
 ];
 
-const HEATERS = [{ key: "top", label: "oberer Heizkörper" }, { key: "bottom", label: "unterer Heizkörper" }];
+const HEATERS = [{ key: "top", label: "heaters.top" }, { key: "bottom", label: "heaters.bottom" }];
 
 const buildChart = ({ marks, graphs }, colors) => ({
     showPoints: true,
@@ -67,6 +69,7 @@ const buildChart = ({ marks, graphs }, colors) => ({
 });
 
 export default function IngenieurBerechnungen() {
+    const { t } = useTranslation();
     const theme = useTheme();
     const colors = { top: theme.palette.primary.main, bottom: theme.palette.success.main };
 
@@ -79,10 +82,10 @@ export default function IngenieurBerechnungen() {
                             ELSIC_Dmytro
                         </Typography>
                         <Typography component="h1" sx={{ fontSize: { xs: "1.7rem", md: "2.7rem" }, fontWeight: 800, lineHeight: 1.15, letterSpacing: "-.03em", mb: 1, overflowWrap: "anywhere" }}>
-                            Heizkörper-Temperaturen
+                            {t("home.heatTitle")}
                         </Typography>
                         <Typography color="text.secondary" sx={{ maxWidth: 650, lineHeight: 1.6 }}>
-                            Gemessener Temperaturverlauf der oberen und unteren Heizkörper beider Biegelinien.
+                            {t("heaters.intro")}
                         </Typography>
                     </Box>
                 </Container>
@@ -94,12 +97,12 @@ export default function IngenieurBerechnungen() {
                         {HEATERS.map(({ key, label }) => (
                             <Box key={key} sx={{ display: "flex", alignItems: "center", gap: 1 }}>
                                 <Box sx={{ width: 18, height: 3, borderRadius: 1, bgcolor: colors[key] }} />
-                                <Typography variant="body2" color="text.secondary">{label}</Typography>
+                                <Typography variant="body2" color="text.secondary">{t(label)}</Typography>
                             </Box>
                         ))}
                     </Box>
-                    {CHARTS.map((c) => (
-                        <Paper key={c.title} variant="outlined" sx={{ p: { xs: 1.5, md: 2.5 }, borderRadius: 2 }}>
+                    {chartsFor(t).map((c) => (
+                        <Paper key={c.key} variant="outlined" sx={{ p: { xs: 1.5, md: 2.5 }, borderRadius: 2 }}>
                             <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 1.5, mb: 1.5 }}>
                                 <Typography component="h2" sx={{ fontSize: "1.1rem", fontWeight: 700 }}>{c.title}</Typography>
                                 {c.note && <Typography variant="body2" color="text.secondary">{c.note}</Typography>}
@@ -108,7 +111,7 @@ export default function IngenieurBerechnungen() {
                         </Paper>
                     ))}
                     <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.65 }}>
-                        Ausfälle des Messfühlers sind in den Aufzeichnungen durch berechnete Werte ersetzt.
+                        {t("heaters.outages")}
                     </Typography>
                 </Box>
             </Container>

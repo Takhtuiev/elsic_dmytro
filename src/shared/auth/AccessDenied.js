@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { Box, Button, Chip, Paper, Tooltip, Typography } from "@mui/material";
 import { alpha, keyframes } from "@mui/material/styles";
@@ -6,12 +7,7 @@ import LockIcon from "@mui/icons-material/LockOutlined";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import ContentCopyIcon from "@mui/icons-material/ContentCopyOutlined";
 import { useAuth } from "./AuthProvider";
-
-// Названия прав для этой страницы (в администрировании они на английском)
-const NEEDED = {
-    "calculation:use": "Berechnungen",
-    "users:manage": "Benutzerverwaltung"
-};
+import { permissionTitle } from "./format";
 
 const pulse = keyframes`
     0% { transform: scale(1); opacity: 0.6; }
@@ -37,11 +33,12 @@ const InfoRow = ({ label, children }) => (
 // Нет прав на страницу. Protect передаёт permission/role; пока страница открыта,
 // права перепроверяются, и выданный доступ откроет её без перезагрузки
 export default function AccessDenied({ permission, role }) {
+    const { t } = useTranslation();
     const navigate = useNavigate();
     const { user } = useAuth();
     const [copied, setCopied] = useState(false);
 
-    const needed = permission ? NEEDED[permission] ?? permission : role ? `Rolle „${role}“` : "Zugriff auf diese Seite";
+    const needed = permission ? permissionTitle(permission) : role ? t("access.role", { role }) : t("access.page");
 
     const copyEmail = async () => {
         try {
@@ -75,25 +72,25 @@ export default function AccessDenied({ permission, role }) {
                         <LockIcon />
                     </Box>
                     <Typography component="h1" sx={{ fontSize: "1.35rem", fontWeight: 700, letterSpacing: "-0.01em", mb: 0.75 }}>
-                        {user ? "Noch kein Zugriff" : "Zugriff verweigert"}
+                        {user ? t("access.notYet") : t("access.denied")}
                     </Typography>
                     <Typography sx={{ fontSize: "0.9rem", color: "text.secondary", lineHeight: 1.55, maxWidth: 360, mx: "auto" }}>
-                        Für diese Seite benötigen Sie die Berechtigung <Box component="strong" sx={{ color: "text.primary", fontWeight: 600 }}>{needed}</Box>.
-                        {" "}Bitten Sie einen Administrator, Ihnen eine passende Rolle zuzuweisen.
+                        <Trans i18nKey="access.need" values={{ needed }} components={{ b: <Box component="strong" sx={{ color: "text.primary", fontWeight: 600 }} /> }} />
+                        {" "}{t("access.ask")}
                     </Typography>
                 </Box>
 
                 {user && (
                     <Box sx={{ px: { xs: 2.5, sm: 3.5 }, pb: 2.5 }}>
                         <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2, px: 1.75, py: 0.5 }}>
-                            <InfoRow label="Angemeldet als">
+                            <InfoRow label={t("access.signedInAs")}>
                                 <Typography noWrap sx={{ fontSize: "0.85rem", fontWeight: 500 }}>{user.email}</Typography>
-                                <Tooltip title={copied ? "Kopiert" : "E-Mail-Adresse für den Administrator kopieren"}>
+                                <Tooltip title={copied ? t("access.copied") : t("access.copyForAdmin")}>
                                     <Box
                                         component="button"
                                         type="button"
                                         onClick={copyEmail}
-                                        aria-label="E-Mail-Adresse kopieren"
+                                        aria-label={t("access.copyEmail")}
                                         sx={{
                                             display: "inline-flex", p: 0.25, border: 0, bgcolor: "transparent", cursor: "pointer",
                                             color: copied ? "success.main" : "text.secondary", "&:hover": { color: "primary.main" }
@@ -103,10 +100,10 @@ export default function AccessDenied({ permission, role }) {
                                     </Box>
                                 </Tooltip>
                             </InfoRow>
-                            <InfoRow label="Ihre Rollen">
+                            <InfoRow label={t("access.yourRoles")}>
                                 {user.roles.length
                                     ? user.roles.map((r) => <Chip key={r} label={r} size="small" variant="outlined" sx={{ height: 22 }} />)
-                                    : <Typography sx={{ fontSize: "0.85rem", color: "text.secondary" }}>keine</Typography>}
+                                    : <Typography sx={{ fontSize: "0.85rem", color: "text.secondary" }}>{t("common.none")}</Typography>}
                             </InfoRow>
                         </Box>
                     </Box>
@@ -129,7 +126,7 @@ export default function AccessDenied({ permission, role }) {
                     >
                         <LiveDot />
                         <Typography sx={{ fontSize: "0.82rem", color: "text.secondary" }}>
-                            Warten auf Freigabe – die Seite öffnet sich automatisch.
+                            {t("access.waiting")}
                         </Typography>
                     </Box>
                 )}
@@ -140,11 +137,11 @@ export default function AccessDenied({ permission, role }) {
                         onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/"))}
                         sx={{ textTransform: "none" }}
                     >
-                        Zurück
+                        {t("common.back")}
                     </Button>
                     {user && (
                         <Button variant="outlined" onClick={() => navigate("/my_account")} sx={{ textTransform: "none" }}>
-                            Mein Konto
+                            {t("access.myAccount")}
                         </Button>
                     )}
                 </Box>

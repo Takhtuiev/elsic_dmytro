@@ -2,6 +2,7 @@
 // с заголовком-линией, строки «подпись — значение», плитки статистики, подтверждение.
 // Стиль — как у расчёта гибки: тонкие линии, мелкие прописные заголовки, без теней.
 import React from "react";
+import { useTranslation } from "react-i18next";
 import {
     Avatar, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Paper, Typography
 } from "@mui/material";
@@ -42,32 +43,34 @@ export const Panel = ({ title, description, action, children, sx }) => (
 );
 
 // Строка списка: значок, заголовок и пояснение, справа — действие; строки разделены линией
-export const ListRow = ({ icon, title, subtitle, badge, action, muted, onClick }) => (
-    <Box
-        onClick={onClick}
-        sx={{
-            display: "flex",
-            alignItems: "center",
-            gap: 1.5,
-            py: 1.25,
-            borderTop: "1px solid",
-            borderColor: "divider",
-            "&:first-of-type": { borderTop: 0, pt: 0.25 },
-            opacity: muted ? 0.55 : 1,
-            cursor: onClick ? "pointer" : "default"
-        }}
-    >
-        {icon && <Box sx={{ color: "text.secondary", display: "flex", flexShrink: 0 }}>{icon}</Box>}
-        <Box sx={{ minWidth: 0, flex: 1 }}>
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
-                <Typography sx={{ fontSize: "0.9rem", fontWeight: 600, lineHeight: 1.35 }}>{title}</Typography>
-                {badge}
+export const ListRow = ({ icon, title, subtitle, badge, action, muted, onClick }) => {
+    return (
+        <Box
+            onClick={onClick}
+            sx={{
+                display: "flex",
+                alignItems: "center",
+                gap: 1.5,
+                py: 1.25,
+                borderTop: "1px solid",
+                borderColor: "divider",
+                "&:first-of-type": { borderTop: 0, pt: 0.25 },
+                opacity: muted ? 0.55 : 1,
+                cursor: onClick ? "pointer" : "default"
+            }}
+        >
+            {icon && <Box sx={{ color: "text.secondary", display: "flex", flexShrink: 0 }}>{icon}</Box>}
+            <Box sx={{ minWidth: 0, flex: 1 }}>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+                    <Typography sx={{ fontSize: "0.9rem", fontWeight: 600, lineHeight: 1.35 }}>{title}</Typography>
+                    {badge}
+                </Box>
+                {subtitle && <Typography sx={{ fontSize: "0.8rem", color: "text.secondary", lineHeight: 1.4 }}>{subtitle}</Typography>}
             </Box>
-            {subtitle && <Typography sx={{ fontSize: "0.8rem", color: "text.secondary", lineHeight: 1.4 }}>{subtitle}</Typography>}
+            {action && <Box sx={{ flexShrink: 0 }}>{action}</Box>}
         </Box>
-        {action && <Box sx={{ flexShrink: 0 }}>{action}</Box>}
-    </Box>
-);
+    );
+};
 
 // Подпись — значение (сводка профиля)
 export const MetaRow = ({ label, children }) => (
@@ -114,15 +117,18 @@ export const UserAvatar = ({ user, size = 36 }) => (
 );
 
 // Диалог подтверждения необратимого действия
-export const ConfirmDialog = ({ open, title, text, confirmLabel = "Confirm", tone = "error", onConfirm, onClose, busy }) => (
-    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontSize: "1.05rem", fontWeight: 700 }}>{title}</DialogTitle>
-        <DialogContent>
-            <Typography sx={{ fontSize: "0.9rem", color: "text.secondary" }}>{text}</Typography>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-            <Button onClick={onClose} sx={{ textTransform: "none" }}>Cancel</Button>
-            <Button variant="contained" color={tone} disabled={busy} onClick={onConfirm} sx={{ textTransform: "none" }}>{confirmLabel}</Button>
-        </DialogActions>
-    </Dialog>
-);
+export const ConfirmDialog = ({ open, title, text, confirmLabel, tone = "error", onConfirm, onClose, busy }) => {
+    const { t } = useTranslation();
+    return (
+        <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
+            <DialogTitle sx={{ fontSize: "1.05rem", fontWeight: 700 }}>{title}</DialogTitle>
+            <DialogContent>
+                <Typography sx={{ fontSize: "0.9rem", color: "text.secondary" }}>{text}</Typography>
+            </DialogContent>
+            <DialogActions sx={{ px: 3, pb: 2 }}>
+                <Button onClick={onClose} sx={{ textTransform: "none" }}>{t("common.cancel")}</Button>
+                <Button variant="contained" color={tone} disabled={busy} onClick={onConfirm} sx={{ textTransform: "none" }}>{confirmLabel ?? t("common.confirm")}</Button>
+            </DialogActions>
+        </Dialog>
+    );
+};

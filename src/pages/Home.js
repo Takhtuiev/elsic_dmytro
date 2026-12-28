@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import {
     Box,
     Button,
@@ -18,6 +19,7 @@ import ArchitectureIcon from "@mui/icons-material/Architecture";
 import ShowChartIcon from "@mui/icons-material/ShowChart";
 
 function Home() {
+    const { t } = useTranslation();
     const theme = useTheme();
     const isDark = theme.palette.mode === "dark";
 
@@ -30,10 +32,10 @@ function Home() {
                             ELSIC_Dmytro
                         </Typography>
                         <Typography component="h1" sx={{ fontSize: { xs: "2rem", md: "2.7rem" }, fontWeight: 800, lineHeight: 1.15, letterSpacing: "-.03em", mb: 1 }}>
-                            Technische Werkzeuge
+                            {t("home.title")}
                         </Typography>
                         <Typography color="text.secondary" sx={{ maxWidth: 650, lineHeight: 1.6 }} >
-                            Praktische Berechnungen und Hilfswerkzeuge für die tägliche Arbeit in der Fertigung.
+                            {t("home.intro")}
                         </Typography>
                     </Box>
                 </Container>
@@ -44,59 +46,59 @@ function Home() {
                     <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mb: 2.5 }}>
                         <Box sx={{ width: 4, height: 25, bgcolor: "primary.main", borderRadius: 1 }} />
                         <Typography component="h2" sx={{ fontSize: { xs: "1.5rem", md: "1.8rem" }, fontWeight: 800 }}>
-                            Werkzeuge
+                            {t("home.tools")}
                         </Typography>
                     </Box>
 
                     <Grid container spacing={2}>
                         <ToolCard
                             icon={<ArchitectureIcon />}
-                            subTitle="BERECHNUNG"
-                            caption="Thermoplastische Materialien"
-                            title="Thermische Biegung"
-                            text="Berechnung der Parameter für die thermische Biegung von PVC und anderen Thermoplasten."
-                            tags={<><Box component="span" sx={{ fontWeight: 700, color: "primary.main" }}>PVC</Box> • weitere Thermoplaste</>}
+                            subTitle={t("home.tagCalc")}
+                            caption={t("home.bendCaption")}
+                            title={t("home.bendTitle")}
+                            text={t("home.bendText")}
+                            tags={<><Box component="span" sx={{ fontWeight: 700, color: "primary.main" }}>PVC</Box> • {t("home.bendTag")}</>}
                             path="/biegeberechnung"
                         />
                         <ToolCard
                             icon={<ShowChartIcon />}
-                            subTitle="MESSUNG"
-                            caption="Biegemaschinen"
-                            title="Heizkörper-Temperaturen"
-                            text="Gemessener Temperaturverlauf der oberen und unteren Heizkörper beider Linien."
-                            tags={<><Box component="span" sx={{ fontWeight: 700, color: "primary.main" }}>Linie 1</Box> • Linie 2</>}
+                            subTitle={t("home.tagMeasure")}
+                            caption={t("home.heatCaption")}
+                            title={t("home.heatTitle")}
+                            text={t("home.heatText")}
+                            tags={<><Box component="span" sx={{ fontWeight: 700, color: "primary.main" }}>{t("home.line", { n: 1 })}</Box> • {t("home.line", { n: 2 })}</>}
                             path="/ingenieur-berechnungen"
                         />
-                        {/* Разделы без path ещё не готовы: карточка неактивна, «In Vorbereitung» */}
+                        {/* Разделы без path ещё не готовы: карточка неактивна, «Готовится» */}
                         <ToolCard
                             icon={<CalculateIcon />}
-                            subTitle="BERECHNUNG"
-                            caption="Allgemeine Formeln"
-                            title="Berechnungen"
-                            text="Weitere technische und mathematische Berechnungen für den Alltag."
-                            tags={<><Box component="span" sx={{ fontWeight: 700, color: "primary.main" }}>Formeln</Box> • Werte</>}
+                            subTitle={t("home.tagCalc")}
+                            caption={t("home.calcCaption")}
+                            title={t("home.calcTitle")}
+                            text={t("home.calcText")}
+                            tags={<><Box component="span" sx={{ fontWeight: 700, color: "primary.main" }}>{t("home.calcTag")}</Box> • {t("home.calcTag2")}</>}
                         />
                         <ToolCard
                             icon={<StraightenIcon />}
-                            subTitle="GEOMETRIE"
-                            caption="Winkel & Toleranzen"
-                            title="Maße & Geometrie"
-                            text="Maße, Abstände, Winkel und komplexe geometrische Berechnungen."
-                            tags={<><Box component="span" sx={{ fontWeight: 700, color: "primary.main" }}>mm / Zoll</Box> • Winkel</>}
+                            subTitle={t("home.tagGeo")}
+                            caption={t("home.geoCaption")}
+                            title={t("home.geoTitle")}
+                            text={t("home.geoText")}
+                            tags={<><Box component="span" sx={{ fontWeight: 700, color: "primary.main" }}>{t("home.geoTag")}</Box> • {t("home.geoTag2")}</>}
                         />
                         <ToolCard
                             icon={<ConstructionIcon />}
-                            subTitle="FERTIGUNG"
-                            caption="Werkstatt-Hilfen"
-                            title="Fertigung"
-                            text="Praktische Hilfswerkzeuge für die tägliche Arbeit an Maschinen."
-                            tags={<><Box component="span" sx={{ fontWeight: 700, color: "primary.main" }}>CNC</Box> • Parameter</>}
+                            subTitle={t("home.tagProd")}
+                            caption={t("home.prodCaption")}
+                            title={t("home.prodTitle")}
+                            text={t("home.prodText")}
+                            tags={<><Box component="span" sx={{ fontWeight: 700, color: "primary.main" }}>CNC</Box> • {t("home.prodTag2")}</>}
                         />
                     </Grid>
 
                     <Box sx={{ mt: 4, px: 2, py: 2, borderLeft: "3px solid", borderColor: "primary.main", bgcolor: isDark ? "rgba(255,255,255,.025)" : "rgba(40,150,170,.04)" }}>
                         <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.65 }} >
-                            Die Werkzeuge dienen als technische Unterstützung bei Berechnungen und der Vorbereitung von Arbeitsprozessen. Ergebnisse sind anhand der jeweiligen technischen Zeichnungen, Maschinenparameter und betrieblichen Vorgaben zu prüfen.
+                            {t("home.disclaimer")}
                         </Typography>
                     </Box>
                 </Box>
@@ -107,6 +109,7 @@ function Home() {
 
 // Карточка инструмента: открывается щелчком по всей карточке; без path — раздел ещё не готов
 function ToolCard({ icon, subTitle, caption, title, text, tags, path }) {
+    const { t } = useTranslation();
     const navigate = useNavigate();
     const theme = useTheme();
     const isDark = theme.palette.mode === "dark";
@@ -168,10 +171,10 @@ function ToolCard({ icon, subTitle, caption, title, text, tags, path }) {
                             onClick={(event) => event.stopPropagation()}
                             sx={{ textTransform: "none", fontWeight: 700, boxShadow: "none", px: 1.5, "&:hover": { boxShadow: "none" } }}
                         >
-                            Öffnen
+                            {t("common.open")}
                         </Button>
                     ) : (
-                        <Chip label="In Vorbereitung" size="small" variant="outlined" sx={{ color: "text.secondary" }} />
+                        <Chip label={t("home.inPreparation")} size="small" variant="outlined" sx={{ color: "text.secondary" }} />
                     )}
                 </Box>
             </Paper>

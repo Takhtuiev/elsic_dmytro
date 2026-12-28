@@ -1,6 +1,7 @@
 // Общие элементы интерфейса расчёта гибки: заголовки секций, плитки результатов,
 // поля выбора из справочника, карточки графиков. Один стиль для всей страницы.
 import React, { memo } from "react";
+import { useTranslation } from "react-i18next";
 import { Box, IconButton, InputAdornment, TextField, Typography } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 
@@ -106,46 +107,49 @@ export const ValueTile = memo(({ label, value, unit, hint, tone, emphasis = fals
 ValueTile.displayName = "ValueTile";
 
 // Поле «выбор из справочника»: только чтение, клик по всему полю открывает диалог
-export const SelectorField = memo(({ label, value, onOpen, icon }) => (
-    <TextField
-        label={label}
-        value={value || ""}
-        onClick={onOpen}
-        onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                onOpen();
-            }
-        }}
-        size="small"
-        fullWidth
-        slotProps={{
-            htmlInput: { readOnly: true },
-            input: {
-                endAdornment: (
-                    <InputAdornment position="end">
-                        <IconButton
-                            size="small"
-                            edge="end"
-                            aria-label={`Select ${label}`}
-                            tabIndex={-1}
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                onOpen();
-                            }}
-                        >
-                            {icon}
-                        </IconButton>
-                    </InputAdornment>
-                )
-            }
-        }}
-        sx={{
-            "& .MuiInputBase-root, & .MuiInputBase-input": { cursor: "pointer" },
-            "& .MuiInputBase-input": { userSelect: "none", textOverflow: "ellipsis" }
-        }}
-    />
-));
+export const SelectorField = memo(({ label, value, onOpen, icon }) => {
+    const { t } = useTranslation();
+    return (
+        <TextField
+            label={label}
+            value={value || ""}
+            onClick={onOpen}
+            onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onOpen();
+                }
+            }}
+            size="small"
+            fullWidth
+            slotProps={{
+                htmlInput: { readOnly: true },
+                input: {
+                    endAdornment: (
+                        <InputAdornment position="end">
+                            <IconButton
+                                size="small"
+                                edge="end"
+                                aria-label={t("library.choose", { label })}
+                                tabIndex={-1}
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    onOpen();
+                                }}
+                            >
+                                {icon}
+                            </IconButton>
+                        </InputAdornment>
+                    )
+                }
+            }}
+            sx={{
+                "& .MuiInputBase-root, & .MuiInputBase-input": { cursor: "pointer" },
+                "& .MuiInputBase-input": { userSelect: "none", textOverflow: "ellipsis" }
+            }}
+        />
+    );
+});
 SelectorField.displayName = "SelectorField";
 
 // Карточка графика: заголовок и (необязательно) пояснение справа

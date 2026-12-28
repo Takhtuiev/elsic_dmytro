@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import {
     Typography,
     Link,
@@ -8,6 +9,7 @@ import {
 import {Link as RouterLink} from "react-router-dom";
 
 function Footer() {
+    const { t } = useTranslation();
     return (
         <Box
             component="footer"
@@ -53,9 +55,7 @@ function Footer() {
                                 lineHeight: 1.7,
                             }}
                         >
-                            Praktische technische Werkzeuge
-                            für Berechnungen und Aufgaben
-                            in der Fertigung.
+                            {t("footer.about")}
                         </Typography>
                     </Box>
 
@@ -67,15 +67,15 @@ function Footer() {
                         }}
                     >
                         <FooterLink href="/">
-                            Startseite
+                            {t("nav.home")}
                         </FooterLink>
 
                         <FooterLink href="/biegeberechnung">
-                            Biegeberechnung
+                            {t("nav.bending")}
                         </FooterLink>
 
                         <FooterLink href="/datenschutz">
-                            Datenschutz
+                            {t("nav.privacy")}
                         </FooterLink>
                     </Box>
                 </Box>
@@ -111,9 +111,7 @@ function Footer() {
                             color: "rgba(255,255,255,.4)",
                         }}
                     >
-                        Privates Hilfsprojekt ·
-                        nicht offizielles ELSIC-Portal ·
-                        Ergebnisse ohne Gewähr
+                        {t("footer.disclaimer")}
                     </Typography>
 
                     <Typography
@@ -122,7 +120,7 @@ function Footer() {
                             color: "rgba(255,255,255,.4)",
                         }}
                     >
-                        Entwicklung: Dmytro Takhtuiev
+                        {t("footer.author")}
                     </Typography>
                 </Box>
             </Box>

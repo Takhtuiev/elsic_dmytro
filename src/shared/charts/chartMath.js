@@ -1,5 +1,7 @@
 // Математика графиков: «красивые» деления осей, масштабы, прореживание и построение линий
 
+import { formatNumber as localizeNumber } from "../i18n/format";
+
 // Шаг делений 1 / 2 / 5 × 10^k, дающий примерно targetCount делений на интервале span
 export function niceStep(span, targetCount) {
     const raw = span / Math.max(1, targetCount);
@@ -37,7 +39,7 @@ export function decimalsForStep(step) {
 export function formatNumber(value, decimals) {
     if (!Number.isFinite(value)) return "";
     const text = value.toFixed(decimals);
-    return text === "-0" || /^-0\.0*$/.test(text) ? text.slice(1) : text;
+    return localizeNumber(text === "-0" || /^-0\.0*$/.test(text) ? text.slice(1) : text);
 }
 
 // Линейный масштаб: домен [d0, d1] (может быть «перевёрнут») → пиксели [r0, r1]

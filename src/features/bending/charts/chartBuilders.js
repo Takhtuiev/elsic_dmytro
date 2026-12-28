@@ -6,6 +6,7 @@ import {
     temperatureZoneStyle
 } from "./temperatureZones";
 import { niceStep } from "../../../shared/charts/chartMath";
+import { formatNumber } from "../../../shared/i18n/format";
 import {
     chartDataCH1,
     chartDataCH2, chartDataCH3, chartDataCH4
@@ -43,13 +44,13 @@ const createHorizontalXAxis = (width, colors) => ({
 
 // Пункт легенды — образец линии
 const lineItem = (label, color, lineWidth = 1.5, extra) => ({ label, color, lineWidth, line: true, ...extra });
-const layerLegend = (layerColors) => [
-    lineItem("Top", layerColors.top),
-    lineItem("Middle", layerColors.center),
-    lineItem("Bottom", layerColors.bottom)
+const layerLegend = (layerColors, t) => [
+    lineItem(t("charts.top"), layerColors.top),
+    lineItem(t("charts.middle"), layerColors.center),
+    lineItem(t("charts.bottom"), layerColors.bottom)
 ];
 
-const fmtMm = (v) => (Math.round(v * 10) / 10).toFixed(1);
+const fmtMm = (v) => formatNumber(v, 1);
 
 /**
  * Гибочная зона на графике «Temperature across width».
@@ -59,7 +60,7 @@ const fmtMm = (v) => (Math.round(v * 10) / 10).toFixed(1);
  * Ширины — в легенде в строке заголовка (рядом с переключателем вида), а не поверх кривых.
  * Порог по температуре уже виден горизонтальной полосой окна формования.
  */
-export const withBendZoneOverlay = (chart, { halfWidth, requiredWidth, requiredColor, colors }) => {
+export const withBendZoneOverlay = (chart, { halfWidth, requiredWidth, requiredColor, colors, t }) => {
     if (!chart?.axes?.x) return chart;
     const hasZone = Number.isFinite(halfWidth) && halfWidth > 0;
     const hasRequired = Number.isFinite(requiredWidth) && requiredWidth > 0;
@@ -78,9 +79,9 @@ export const withBendZoneOverlay = (chart, { halfWidth, requiredWidth, requiredC
     const ranges = [];
     const legend = [
         hasZone
-            ? { label: `Bending zone ${fmtMm(2 * zoneHalf)}mm`, color: ok, opacity: FILL * 2.5, stroke: ok }
-            : { label: "No bending zone", color: bad, opacity: FILL * 2.5, stroke: bad },
-        hasRequired && { label: `required ${fmtMm(requiredWidth)}mm`, color: reqColor, opacity: 0, stroke: reqColor, dashArray: REQUIRED_DASH, textColor: short ? reqColor : undefined },
+            ? { label: t("charts.zoneWidth", { w: fmtMm(2 * zoneHalf) }), color: ok, opacity: FILL * 2.5, stroke: ok }
+            : { label: t("charts.noZone"), color: bad, opacity: FILL * 2.5, stroke: bad },
+        hasRequired && { label: t("charts.required", { w: fmtMm(requiredWidth) }), color: reqColor, opacity: 0, stroke: reqColor, dashArray: REQUIRED_DASH, textColor: short ? reqColor : undefined },
     ].filter(Boolean);
 
     if (hasZone) {
@@ -130,15 +131,15 @@ export const withBendZoneOverlay = (chart, { halfWidth, requiredWidth, requiredC
  * В плоской заготовке это полоса ширины W = θ·(r + K·t) по нейтральному слою (плоские сечения
  * остаются плоскими — границы вертикальные по всей толщине). Границы — пунктиром поверх изотерм
  * со значением ±W/2 на оси, ширина — в легенде. Если зона шире видимой части сечения, ось
- * расширяется, чтобы границы были видны.
+ * расширяется, чтобы границы были видны. bendNumber — номер гиба в подписи (если гибов несколько).
  */
-export const withDeformationZoneOverlay = (chart, { width, label = "Deformation zone", colors }) => {
+export const withDeformationZoneOverlay = (chart, { width, bendNumber, colors, t }) => {
     if (!chart?.axes?.x || !(Number.isFinite(width) && width > 0)) return chart;
     const half = width / 2;
     const color = colors.textPrimary;
     const DASH = "6 3";
     const lines = [-half, half].map((value) => ({ value, color, lineWidth: 1.2, dashArray: DASH, opacity: 0.9, priority: 30 }));
-    const zoneLegend = { label: `${label} ${fmtMm(width)}mm`, color, opacity: 0, stroke: color, dashArray: DASH };
+    const zoneLegend = { label: t(bendNumber ? "charts.deformationBend" : "charts.deformation", { n: bendNumber, w: fmtMm(width) }), color, opacity: 0, stroke: color, dashArray: DASH };
     const MARGIN = 1.1;   // запас за границей зоны, если её не видно
 
     const applyAxes = (axes) => {
@@ -241,22 +242,24 @@ export const processTemperatureAxis = (rawData, baseYAxis, toleranceC = 0) => {
     return { ...baseYAxis, min: Math.floor((lo + tol) / step + 1e-9) * step, max: Math.ceil((hi - tol) / step - 1e-9) * step };
 };
 
-export const buildTimeDynamicsChart = (rawData, heatTimeSec, processYAxis, colors, layerColors) => {
+export const buildTimeDynamicsChart = (rawData, heatTimeSec, processYAxis, colors, layerColors, t) => {
     const empty = { graphs: [], axes: { x: { unit: "s", lines: [], ranges: [] }, y: processYAxis } };
     if (!rawData?.graphsChart2Raw) return empty;
 
+    // нагрев — сплошная линия, пауза — с отметками
+    const style = (layer, color, isPause) => ({ name: t(isPause ? "charts.inPause" : "charts.inHeating", { name: t(`charts.${layer}`) }), color, opacity: 1, lineWidth: 1, showMarker: isPause });
     const styleMap = {
-        frontHeat:  { color: layerColors.top,    opacity: 1, lineWidth: 1, showMarker: false },
-        centerHeat: { color: layerColors.center, opacity: 1, lineWidth: 1, showMarker: false },
-        backHeat:   { color: layerColors.bottom, opacity: 1, lineWidth: 1, showMarker: false },
-        frontCool:  { color: layerColors.top,    opacity: 1, lineWidth: 1, showMarker: true },
-        centerCool: { color: layerColors.center, opacity: 1, lineWidth: 1, showMarker: true },
-        backCool:   { color: layerColors.bottom, opacity: 1, lineWidth: 1, showMarker: true },
+        frontHeat: style("top", layerColors.top, false),
+        centerHeat: style("middle", layerColors.center, false),
+        backHeat: style("bottom", layerColors.bottom, false),
+        frontCool: style("top", layerColors.top, true),
+        centerCool: style("middle", layerColors.center, true),
+        backCool: style("bottom", layerColors.bottom, true)
     };
 
     return {
         graphs: rawData.graphsChart2Raw.map((g) => ({ ...g, ...styleMap[g.typeKey] })),
-        legend: layerLegend(layerColors),
+        legend: layerLegend(layerColors, t),
         axes: {
             x: { unit: "s", lines: [{ value: heatTimeSec, color: colors.textSecondary }], ranges: [] },
             y: processYAxis,
@@ -270,13 +273,13 @@ const MACHINE_CHARTS = {
     "Line 2":             { offsetSeconds: 27,  top: chartDataCH3, bottom: chartDataCH4 },
 };
 
-// Добавили параметр pidPhaseOffsetSeconds = 0 в конец аргументов
 export const buildHeaterDynamicsChart = (
     rawData,
     colors,
     layerColors,
     machineName,
-    pidPhaseOffsetSeconds = 0
+    pidPhaseOffsetSeconds,
+    t
 ) => {
     // null — ТЭНы на средней температуре: запись со станка привязана к фазе и не сравнима
     const defaultAxes = {
@@ -296,13 +299,13 @@ export const buildHeaterDynamicsChart = (
 
     const styleMap = {
         // кривая ТЭНа построена по формуле регулятора — узлов расчёта на ней нет
-        topHeater:    { color: layerColors.top,    opacity: 1, lineWidth: 1.5, showMarker: false, dots: false },
-        bottomHeater: { color: layerColors.bottom, opacity: 1, lineWidth: 1.5, showMarker: false, dots: false },
+        topHeater:    { name: t("charts.topHeater"), color: layerColors.top,    opacity: 1, lineWidth: 1.5, showMarker: false, dots: false },
+        bottomHeater: { name: t("charts.bottomHeater"), color: layerColors.bottom, opacity: 1, lineWidth: 1.5, showMarker: false, dots: false },
     };
 
     const heaterGraphs = rawData.graphsHeaterRaw.map((g) => ({ ...g, ...styleMap[g.typeKey] }));
 
-    const legend = [lineItem("Top heater", layerColors.top), lineItem("Bottom heater", layerColors.bottom)];
+    const legend = [lineItem(t("charts.topHeater"), layerColors.top), lineItem(t("charts.bottomHeater"), layerColors.bottom)];
     const config = pidPhaseOffsetSeconds === null ? null : MACHINE_CHARTS[machineName];
     if (!config) {
         return { graphs: heaterGraphs, legend, axes: defaultAxes };
@@ -318,7 +321,7 @@ export const buildHeaterDynamicsChart = (
 
     const extraGraphs = [
         {
-            name: "Top, measured",
+            name: t("charts.measured", { name: t("charts.top") }),
             points: sliceAndShiftPoints(config.top),
             color: layerColors.top,
             opacity: 0.85,
@@ -326,7 +329,7 @@ export const buildHeaterDynamicsChart = (
             showMarker: false,
         },
         {
-            name: "Bottom, measured",
+            name: t("charts.measured", { name: t("charts.bottom") }),
             points: sliceAndShiftPoints(config.bottom),
             color: layerColors.bottom,
             opacity: 0.85,
@@ -338,13 +341,13 @@ export const buildHeaterDynamicsChart = (
 
     return {
         graphs: [...heaterGraphs, ...extraGraphs],
-        legend: [...legend, lineItem("thin: measured", colors.textSecondary, 0.5)],
+        legend: [...legend, lineItem(t("charts.thinMeasured"), colors.textSecondary, 0.5)],
         axes: defaultAxes,
     };
 };
 
 // processYAxis — общая шкала графиков процесса (processTemperatureAxis), для графика по ширине
-export const buildSpatialCharts = (rawData, baseYAxis, processYAxis, kFactor, colors, layerColors) => {
+export const buildSpatialCharts = (rawData, baseYAxis, processYAxis, kFactor, colors, layerColors, t) => {
     const chart3YAxis = processYAxis;
 
     if (!rawData) {
@@ -396,8 +399,8 @@ export const buildSpatialCharts = (rawData, baseYAxis, processYAxis, kFactor, co
     };
     const contourViews = [
         // probe: при наведении — координаты курсора и температура сечения в этой точке
-        { key: "Pause", label: "Pause", fillPolygons: zonesByPhase.Pause, legend: zoneLegend(zonesByPhase.Pause), graphs: styleContours("Pause"), probe: { field: sectionFields?.Pause, unit: "°", decimals: 1 } },
-        { key: "Heating", label: "Heating", fillPolygons: zonesByPhase.Heating, legend: zoneLegend(zonesByPhase.Heating), graphs: styleContours("Heating"), probe: { field: sectionFields?.Heating, unit: "°", decimals: 1 } },
+        { key: "Pause", label: t("charts.pause"), fillPolygons: zonesByPhase.Pause, legend: zoneLegend(zonesByPhase.Pause), graphs: styleContours("Pause"), probe: { field: sectionFields?.Pause, unit: "°", decimals: 1 } },
+        { key: "Heating", label: t("charts.heating"), fillPolygons: zonesByPhase.Heating, legend: zoneLegend(zonesByPhase.Heating), graphs: styleContours("Heating"), probe: { field: sectionFields?.Heating, unit: "°", decimals: 1 } },
     ].filter((v) => v.fillPolygons.length || v.key === "Pause");
     const contourGraphs = contourViews[0].graphs;
     const fillPolygons = contourViews[0].fillPolygons;
@@ -413,11 +416,11 @@ export const buildSpatialCharts = (rawData, baseYAxis, processYAxis, kFactor, co
         bendZoneHalfWidth,
         bendZoneLevel,
         verticalSlice: {
-            legend: [lineItem("End of heating", colors.textSecondary, 1.2), lineItem("After pause (bending)", colors.textPrimary, 2)],
+            legend: [lineItem(t("charts.endOfHeating"), colors.textSecondary, 1.2), lineItem(t("charts.afterPause"), colors.textPrimary, 2)],
             graphs: [
                 // конец нагрева — серая тонкая, после паузы (момент гибки, главная) — тёмная толстая
-                { name: "End of heating", points: vertPointsHeating || [], nodePoints: vertNodesHeating, color: colors.textSecondary, opacity: 1, lineWidth: 1.2 },
-                { name: "After pause (bending)", points: vertPointsPause || [], nodePoints: vertNodesPause, color: colors.textPrimary, opacity: 1, lineWidth: 1.8 },
+                { name: t("charts.endOfHeating"), points: vertPointsHeating || [], nodePoints: vertNodesHeating, color: colors.textSecondary, opacity: 1, lineWidth: 1.2 },
+                { name: t("charts.afterPause"), points: vertPointsPause || [], nodePoints: vertNodesPause, color: colors.textPrimary, opacity: 1, lineWidth: 1.8 },
             ],
             axes: {
                 x: { unit: "mm", lines: [{ value: thickness * kFactor, color: colors.infoMain }, { value: thickness / 2, color: colors.textSecondary }], ranges: [] },
@@ -425,22 +428,22 @@ export const buildSpatialCharts = (rawData, baseYAxis, processYAxis, kFactor, co
             },
         },
         horizontalWidth: {
-            legend: [...layerLegend(layerColors), lineItem("thin: end of heating", colors.textSecondary, 0.6)],
+            legend: [...layerLegend(layerColors, t), lineItem(t("charts.thinEnd"), colors.textSecondary, 0.6)],
             graphs: [
-                { name: "Top surface (heating)", points: rawHorTopH || [], color: layerColors.top,    opacity: 0.8, lineWidth: 0.6 },
-                { name: "Mid-plane (heating)",      points: rawHorMidH || [], color: layerColors.center, opacity: 0.8, lineWidth: 0.6 },
-                { name: "Bottom surface (heating)",  points: rawHorBotH || [], color: layerColors.bottom, opacity: 0.8, lineWidth: 0.6 },
-                { name: "Top surface (pause)", points: rawHorTopP || [], color: layerColors.top,    opacity: 1, lineWidth: 1.2 },
-                { name: "Mid-plane (pause)",      points: rawHorMidP || [], color: layerColors.center, opacity: 1, lineWidth: 1.2 },
-                { name: "Bottom surface (pause)",  points: rawHorBotP || [], color: layerColors.bottom, opacity: 1, lineWidth: 1.2 },
+                { name: t("charts.inHeating", { name: t("charts.top") }), points: rawHorTopH || [], color: layerColors.top,    opacity: 0.8, lineWidth: 0.6 },
+                { name: t("charts.inHeating", { name: t("charts.middle") }), points: rawHorMidH || [], color: layerColors.center, opacity: 0.8, lineWidth: 0.6 },
+                { name: t("charts.inHeating", { name: t("charts.bottom") }), points: rawHorBotH || [], color: layerColors.bottom, opacity: 0.8, lineWidth: 0.6 },
+                { name: t("charts.inPause", { name: t("charts.top") }), points: rawHorTopP || [], color: layerColors.top,    opacity: 1, lineWidth: 1.2 },
+                { name: t("charts.inPause", { name: t("charts.middle") }), points: rawHorMidP || [], color: layerColors.center, opacity: 1, lineWidth: 1.2 },
+                { name: t("charts.inPause", { name: t("charts.bottom") }), points: rawHorBotP || [], color: layerColors.bottom, opacity: 1, lineWidth: 1.2 },
             ],
             axes: {
                 x: croppedWidthXAxis,
                 y: chart3YAxis,
             },
             views: [
-                { key: "cropped", label: "Zone", axes: { x: croppedWidthXAxis, y: chart3YAxis } },
-                { key: "full", label: "Full", axes: { x: fullWidthXAxis, y: chart3YAxis } },
+                { key: "cropped", label: t("charts.zone"), axes: { x: croppedWidthXAxis, y: chart3YAxis } },
+                { key: "full", label: t("charts.full"), axes: { x: fullWidthXAxis, y: chart3YAxis } },
             ],
             defaultView: "cropped",
         },

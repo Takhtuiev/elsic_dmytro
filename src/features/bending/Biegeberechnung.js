@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { flushSync } from "react-dom";
 import {
     Box,
@@ -45,6 +46,8 @@ import { openDialog, selectLastReturnedData, clearDialogDataReturned } from "../
 import { fetchPart, fetchParts, loadCatalog, useCatalog } from "./data/catalog";
 import PartBar from "./editor/PartBar";
 import { validateProfile } from "./geometry/profileValidation";
+import { errorText } from "../../shared/i18n/errorText";
+import { formatNumber } from "../../shared/i18n/format";
 import { BayesianLogDialog } from "./optimizer/BayesianLogDialog";
 import { ACCURACY_MODES } from "./simulation/heating2DModel";
 import { createSimulation, retargetSimulation, savedSimulation } from "./simulation/simulationSettings";
@@ -169,29 +172,33 @@ const PickerButton = ({ value, detail, onClick }) => (
 );
 
 // Меню частых значений размера; children — дополнительные пункты
-const PresetMenu = ({ anchor, presets, value, onSelect, onClose, children, ...props }) => (
-    <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={onClose} {...props}>
-        {presets.map((preset) => (
-            <MenuItem
-                key={preset}
-                dense
-                selected={Number(value) === preset}
-                onClick={() => {
-                    onSelect(String(preset));
-                    onClose();
-                }}
-                sx={{ ...NUMERIC_SX, justifyContent: "flex-end", minWidth: 96 }}
-            >
-                {preset} mm
-            </MenuItem>
-        ))}
-        {children}
-    </Menu>
-);
+const PresetMenu = ({ anchor, presets, value, onSelect, onClose, children, ...props }) => {
+    const { t } = useTranslation();
+    return (
+        <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={onClose} {...props}>
+            {presets.map((preset) => (
+                <MenuItem
+                    key={preset}
+                    dense
+                    selected={Number(value) === preset}
+                    onClick={() => {
+                        onSelect(String(preset));
+                        onClose();
+                    }}
+                    sx={{ ...NUMERIC_SX, justifyContent: "flex-end", minWidth: 96 }}
+                >
+                    {formatNumber(preset)} {t("units.mm")}
+                </MenuItem>
+            ))}
+            {children}
+        </Menu>
+    );
+};
 
 // Числовое поле размера во всю ширину колонки: цифры справа моноширинным, единица серым;
 // presets — стрелка с меню частых значений
 const SizeField = ({ field, value, onChange, error, step, ariaLabel, presets }) => {
+    const { t } = useTranslation();
     const [menuAnchor, setMenuAnchor] = useState(null);
     return (
         <>
@@ -209,7 +216,7 @@ const SizeField = ({ field, value, onChange, error, step, ariaLabel, presets }) 
                         sx: { pr: 0.25 },
                         endAdornment: (
                             <InputAdornment position="end" sx={{ ml: 0.5 }}>
-                                <UnitText>mm</UnitText>
+                                <UnitText>{t("units.mm")}</UnitText>
                                 {/* без меню стрелка невидима, но держит место: числа и единицы полей стоят столбцом */}
                                 <IconButton
                                     size="small"
@@ -242,8 +249,9 @@ const toolSx = { textTransform: "none", [TOUCH]: { minHeight: TOUCH_SIZE } };
 // Строка под чертежом: заготовка — длина, ширина, толщина — и её масса; на бумаге — ещё радиус инструмента.
 // Толщина меняется прямо здесь. На узком экране (onToggle) строка открывает и закрывает ввод
 const BlankBar = ({ isOpen, onToggle, blankLength, width, thickness, mass, toolRadius, onThicknessChange, onEditThickness }) => {
+    const { t } = useTranslation();
     const [menuAnchor, setMenuAnchor] = useState(null);
-    const size = (v) => (Number(v) > 0 ? String(Number(v)) : "—");
+    const size = (v) => (Number(v) > 0 ? formatNumber(Number(v)) : "—");
     return (
         <Box
             sx={{
@@ -256,16 +264,16 @@ const BlankBar = ({ isOpen, onToggle, blankLength, width, thickness, mass, toolR
             {onToggle && (
                 <>
                     {/* кнопка во всю строку; поверх неё — только толщина */}
-                    <ButtonBase className="no-print" aria-label="Edit" aria-expanded={isOpen} onClick={onToggle} sx={{ position: "absolute", inset: 0 }} />
+                    <ButtonBase className="no-print" aria-label={t("bar.edit")} aria-expanded={isOpen} onClick={onToggle} sx={{ position: "absolute", inset: 0 }} />
                     <Box className="no-print" aria-hidden sx={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
                         <EditIcon sx={{ fontSize: "1.1rem" }} />
-                        <Typography sx={{ ...CAPTION_SX, color: "inherit", fontWeight: 600 }}>Edit</Typography>
+                        <Typography sx={{ ...CAPTION_SX, color: "inherit", fontWeight: 600 }}>{t("bar.edit")}</Typography>
                     </Box>
                 </>
             )}
-            <Figure label="Blank, mm" value={Number.isFinite(blankLength) ? blankLength.toFixed(2) : "—"} />
-            <Figure label="Width, mm" value={size(width)} />
-            <Figure label="Thickness, mm" value={size(thickness)} isOpen={Boolean(menuAnchor)} onClick={(e) => setMenuAnchor(e.currentTarget)} />
+            <Figure label={t("bar.blank")} value={Number.isFinite(blankLength) ? formatNumber(blankLength, 2) : "—"} />
+            <Figure label={t("bar.width")} value={size(width)} />
+            <Figure label={t("bar.thickness")} value={size(thickness)} isOpen={Boolean(menuAnchor)} onClick={(e) => setMenuAnchor(e.currentTarget)} />
             <PresetMenu
                 anchor={menuAnchor}
                 presets={THICKNESS_PRESETS}
@@ -276,11 +284,11 @@ const BlankBar = ({ isOpen, onToggle, blankLength, width, thickness, mass, toolR
             >
                 {/* другая толщина — в поле ввода; меню отпускает курсор до того, как он встанет в поле */}
                 <MenuItem dense sx={{ justifyContent: "flex-end", color: "primary.main" }} onClick={() => { flushSync(() => setMenuAnchor(null)); onEditThickness(); }}>
-                    Other…
+                    {t("bar.other")}
                 </MenuItem>
             </PresetMenu>
-            <Figure label="Mass, kg" value={Number.isFinite(mass) ? mass.toFixed(3) : "—"} />
-            <Figure className="print-only" label="Tool radius, mm" value={size(toolRadius)} />
+            <Figure label={t("bar.mass")} value={Number.isFinite(mass) ? formatNumber(mass, 3) : "—"} />
+            <Figure className="print-only" label={t("bar.toolRadius")} value={size(toolRadius)} />
             {onToggle && <KeyboardArrowDownIcon className="no-print" sx={{ transform: isOpen ? "rotate(180deg)" : "none", transition: (theme) => theme.transitions.create("transform") }} />}
         </Box>
     );
@@ -325,6 +333,7 @@ function useInitialPart(enabled) {
 // Страница расчёта: сначала справочники (материалы, станки) с сервера, затем рабочая область.
 // Уже открытый расчёт (profile в store) показывается сразу
 export default function Biegeberechnung() {
+    const { t } = useTranslation();
     const profile = useSelector((state) => state.bending.profile);
     const catalog = useCatalog();
     const settings = useAuth().user?.settings?.simulation;
@@ -345,18 +354,18 @@ export default function Biegeberechnung() {
         <Box sx={{ minHeight: "50vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1.5, p: 3, textAlign: "center" }}>
             {failed ? (
                 <>
-                    <Typography sx={{ fontWeight: 600 }}>Material and machine libraries are not available</Typography>
+                    <Typography sx={{ fontWeight: 600 }}>{t("loading.unavailable")}</Typography>
                     <Typography sx={{ fontSize: "0.85rem", color: "text.secondary", maxWidth: 420 }}>
-                        {catalog.error?.message || "The library has no materials or machines yet."}
+                        {catalog.error ? errorText(catalog.error) : t("loading.empty")}
                     </Typography>
                     <Button variant="outlined" size="small" onClick={() => loadCatalog({ force: true }).catch(() => {})} sx={{ textTransform: "none" }}>
-                        Try again
+                        {t("common.tryAgain")}
                     </Button>
                 </>
             ) : (
                 <>
                     <CircularProgress size={28} />
-                    <Typography sx={{ fontSize: "0.85rem", color: "text.secondary" }}>{defaults ? "Loading the part…" : "Loading materials and machines…"}</Typography>
+                    <Typography sx={{ fontSize: "0.85rem", color: "text.secondary" }}>{defaults ? t("loading.part") : t("loading.library")}</Typography>
                 </>
             )}
         </Box>
@@ -364,6 +373,7 @@ export default function Biegeberechnung() {
 }
 
 function BendingWorkspace({ initialState }) {
+    const { t } = useTranslation();
     const dispatch = useDispatch();
     const navigate = useNavigate();
 
@@ -671,8 +681,8 @@ function BendingWorkspace({ initialState }) {
     // Детали: список сохранённых, новая из текущей, сохранение
     const savedPart = state.part?.id ? catalog.parts.find((p) => p.id === state.part.id) ?? null : null;
     const openPartsDialog = useCallback(() => {
-        dispatch(openDialog({ id: "parts", dialogType: "parts", title: "Parts", data: { value: savedPart } }));
-    }, [dispatch, savedPart]);
+        dispatch(openDialog({ id: "parts", dialogType: "parts", title: t("parts.title"), data: { value: savedPart } }));
+    }, [dispatch, savedPart, t]);
     // Новая деталь из текущей: та же геометрия и материал, новое имя, ещё не сохранена
     const startPartFromCurrent = useCallback((name) => {
         setState((prev) => ({ ...prev, name, part: null }));
@@ -689,26 +699,26 @@ function BendingWorkspace({ initialState }) {
         [view.bendIndex, view.rotation, view.mirrored]
     );
     const partInvalidReason = useMemo(() => {
-        if (!(Number(geometry.width) > 0)) return "Part width must be greater than 0 mm";
-        return validateProfile(geometry);
-    }, [geometry]);
+        if (!(Number(geometry.width) > 0)) return t("validation.width");
+        return validateProfile(t, geometry);
+    }, [geometry, t]);
 
     const openMaterialDialog = useCallback(() => {
-        dispatch(openDialog({ id: "material", dialogType: "material", title: "Material", data: { value: material } }));
-    }, [dispatch, material]);
+        dispatch(openDialog({ id: "material", dialogType: "material", title: t("profile.material"), data: { value: material } }));
+    }, [dispatch, material, t]);
 
     const openMachineDialog = useCallback(() => {
-        dispatch(openDialog({ id: "machine", dialogType: "machine", title: "Machine", data: { value: machine } }));
-    }, [dispatch, machine]);
+        dispatch(openDialog({ id: "machine", dialogType: "machine", title: t("machine.title"), data: { value: machine } }));
+    }, [dispatch, machine, t]);
 
     const openSimulationDialog = useCallback(() => {
         dispatch(openDialog({
             id: "simulation",
             dialogType: "simulation",
-            title: "Simulation parameters",
+            title: t("sim.title"),
             data: { value: simulation, material, heatingTimeS }
         }));
-    }, [dispatch, simulation, material, heatingTimeS]);
+    }, [dispatch, simulation, material, heatingTimeS, t]);
 
     const setThickness = (value) => updateGeometry({ thickness: toNumberOrEmpty(value) });
     const thicknessNumber = Number(thickness);
@@ -733,32 +743,32 @@ function BendingWorkspace({ initialState }) {
                     onNewFromCurrent={startPartFromCurrent}
                     onSaved={handlePartSaved}
                 />
-                <SetupRow label="Material">
+                <SetupRow label={t("profile.material")}>
                     <PickerButton
                         value={material?.name}
                         detail={Number.isFinite(Number(material?.minFormingTemp))
-                            ? `forming ${material.minFormingTemp}–${material.maxFormingTemp} °C`
+                            ? t("profile.formingRange", { min: material.minFormingTemp, max: material.maxFormingTemp })
                             : undefined}
                         onClick={openMaterialDialog}
                     />
                 </SetupRow>
-                <SetupRow label="Thickness">
+                <SetupRow label={t("profile.thickness")}>
                     <SizeField
                         value={thickness}
                         step="0.1"
                         field="thickness"
-                        ariaLabel="Thickness"
+                        ariaLabel={t("profile.thickness")}
                         presets={THICKNESS_PRESETS}
                         error={!(thicknessNumber > 0)}
                         onChange={setThickness}
                     />
                 </SetupRow>
-                <SetupRow label="Width" hint="Part width along the bend line">
+                <SetupRow label={t("profile.width")} hint={t("profile.widthHint")}>
                     <SizeField
                         value={width}
                         step="1"
                         field="width"
-                        ariaLabel="Part width"
+                        ariaLabel={t("parts.width")}
                         error={!(widthNumber > 0)}
                         onChange={(value) => updateGeometry({ width: toNumberOrEmpty(value) })}
                     />
@@ -767,10 +777,10 @@ function BendingWorkspace({ initialState }) {
 
             {/* Профиль: полки и гибы таблицей */}
             <SectionHeader
-                title="Profile"
+                title={t("profile.title")}
                 action={(
                     <Button size="small" startIcon={<AddIcon fontSize="small" />} onClick={addBend} sx={{ textTransform: "none", py: 0, minHeight: 0, fontSize: "0.78rem" }}>
-                        Add bend
+                        {t("profile.addBend")}
                     </Button>
                 )}
             />
@@ -794,11 +804,11 @@ function BendingWorkspace({ initialState }) {
                 ))}
             </Box>
 
-            <SectionHeader title="Machine" />
+            <SectionHeader title={t("machine.title")} />
             <Box sx={{ px: 1.5 }}>
                 <PickerButton
                     value={machine?.name}
-                    detail={Number.isFinite(Number(machine?.rTool)) ? `tool radius ${machine.rTool} mm · K ${machine.kFactor ?? "—"}` : undefined}
+                    detail={Number.isFinite(Number(machine?.rTool)) ? t("profile.toolRadius", { r: machine.rTool, k: machine.kFactor ?? "—" }) : undefined}
                     onClick={openMachineDialog}
                 />
             </Box>
@@ -853,15 +863,15 @@ function BendingWorkspace({ initialState }) {
                         )}
                         simulationBar={<SimulationBar simulation={simulation} material={material} heatingTimeS={heatingTimeS} onChange={applySimulation} saveError={settingsError} />}
                         simulationSettingsButton={(
-                            <IconButton className="no-print" size="small" color="primary" aria-label="All simulation settings" title="All simulation settings" onClick={openSimulationDialog}
+                            <IconButton className="no-print" size="small" color="primary" aria-label={t("sim.all")} title={t("sim.all")} onClick={openSimulationDialog}
                                         sx={{ my: -1, [TOUCH]: { width: TOUCH_SIZE, height: TOUCH_SIZE } }}>
                                 <TuneIcon fontSize="small" />
                             </IconButton>
                         )}
                         tools={(
                             <Box className="no-print" sx={{ px: { xs: 0.75, sm: 1.5 }, pt: 1, display: "flex", flexWrap: "wrap", gap: 1 }}>
-                                <Button size="small" startIcon={<InsightsIcon />} onClick={() => setIsLogOpen(true)} sx={toolSx}>Optimizer dashboard</Button>
-                                <Button size="small" startIcon={<MenuBookIcon />} onClick={() => navigate("/heating-methodology_de")} sx={toolSx}>Heating methodology</Button>
+                                <Button size="small" startIcon={<InsightsIcon />} onClick={() => setIsLogOpen(true)} sx={toolSx}>{t("tools.optimizer")}</Button>
+                                <Button size="small" startIcon={<MenuBookIcon />} onClick={() => navigate("/heating-methodology")} sx={toolSx}>{t("tools.methodology")}</Button>
                             </Box>
                         )}
                         editor={isNarrow && (

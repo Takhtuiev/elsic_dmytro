@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { useDispatch, useSelector } from "react-redux";
 
 import MyDialog from "./MyDialog";
@@ -37,14 +38,15 @@ const dialogContent = {
 // параметры симуляции — применение к расчёту, список деталей — открыть деталь; профили коробов
 // выбираются в станке, их окно только закрывается
 const applyLabels = {
-    material: "Select",
-    machine: "Select",
-    box: "Close",
-    simulation: "Apply",
-    parts: "Open"
+    material: "common.select",
+    machine: "common.select",
+    box: "common.close",
+    simulation: "common.apply",
+    parts: "common.open"
 };
 
 export default function DialogManager() {
+    const { t } = useTranslation();
     const dispatch = useDispatch();
 
     const dialog = useSelector(selectCurrentDialog);
@@ -147,7 +149,7 @@ export default function DialogManager() {
             onChange={value => dispatch(updateDialogDraft(value))}
             onClose={() => dispatch(closeDialog())}
             onApply={value => dispatch(closeDialog({ value }))}
-            applyLabel={applyLabels[dialog.dialogType] ?? "Save"}
+            applyLabel={t(applyLabels[dialog.dialogType] ?? "common.save")}
             renderContent={({ value, onChange }) => (
                 <Content
                     {...dialog.data}

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
     Box, InputAdornment, MenuItem, Paper, Table, TableBody, TableCell, TableContainer, TableHead,
     TableRow, TextField, Tooltip, Typography
@@ -7,17 +8,18 @@ import { alpha } from "@mui/material/styles";
 import SearchIcon from "@mui/icons-material/Search";
 import GoogleIcon from "@mui/icons-material/Google";
 import KeyIcon from "@mui/icons-material/KeyOutlined";
-import { displayName, relativeTime } from "../../shared/auth/format";
+import { displayName } from "../../shared/auth/format";
+import { relativeTime } from "../../shared/i18n/format";
 import { UserAvatar } from "../../shared/ui/panels";
 import { ADMIN_ROLE, UserStatusBadge } from "./adminShared";
 
 // Быстрые фильтры по статусу — со счётчиками, в одну строку
 const FILTERS = [
-    { key: "all", label: "All", test: () => true },
-    { key: "active", label: "Active", test: (u) => u.isActive },
-    { key: "admins", label: "Admins", test: (u) => u.roles.includes(ADMIN_ROLE) },
-    { key: "noAccess", label: "No access", test: (u) => u.isActive && u.permissions.length === 0, tone: "warning" },
-    { key: "disabled", label: "Disabled", test: (u) => !u.isActive }
+    { key: "all", label: "admin.all", test: () => true },
+    { key: "active", label: "admin.activeUsers", test: (u) => u.isActive },
+    { key: "admins", label: "admin.admins", test: (u) => u.roles.includes(ADMIN_ROLE) },
+    { key: "noAccess", label: "admin.noAccess", test: (u) => u.isActive && u.permissions.length === 0, tone: "warning" },
+    { key: "disabled", label: "admin.disabledUsers", test: (u) => !u.isActive }
 ];
 
 const FilterChip = ({ label, count, active, tone, onClick }) => (
@@ -75,6 +77,7 @@ const hideOnMobile = { display: { xs: "none", md: "table-cell" } };
 const hideOnPhone = { display: { xs: "none", sm: "table-cell" } };
 
 export default function UsersPanel({ users, roles, meId, onOpen }) {
+    const { t } = useTranslation();
     const [search, setSearch] = useState("");
     const [role, setRole] = useState("");
     const [status, setStatus] = useState("all");
@@ -96,7 +99,7 @@ export default function UsersPanel({ users, roles, meId, onOpen }) {
             <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, mb: 1.25 }}>
                 <TextField
                     size="small"
-                    placeholder="Search name or email"
+                    placeholder={t("admin.searchUsers")}
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     sx={{ flex: "1 1 160px", maxWidth: 300, "& .MuiInputBase-root": { height: 34 } }}
@@ -105,14 +108,14 @@ export default function UsersPanel({ users, roles, meId, onOpen }) {
                 <TextField select size="small" value={role} onChange={(e) => setRole(e.target.value)}
                     sx={{ minWidth: 124, "& .MuiInputBase-root": { height: 34, fontSize: "0.875rem" } }}
                     slotProps={{ select: { displayEmpty: true } }}>
-                    <MenuItem value="">All roles</MenuItem>
+                    <MenuItem value="">{t("admin.allRoles")}</MenuItem>
                     {roles.map((r) => <MenuItem key={r.key} value={r.key}>{r.name}</MenuItem>)}
                 </TextField>
                 <Box sx={{ display: "flex", gap: 0.5, alignItems: "center", maxWidth: "100%", overflowX: "auto", scrollbarWidth: "none" }}>
                     {FILTERS.map((f) => (
                         <FilterChip
                             key={f.key}
-                            label={f.label}
+                            label={t(f.label)}
                             count={users.filter(f.test).length}
                             tone={f.tone}
                             active={status === f.key}
@@ -126,11 +129,11 @@ export default function UsersPanel({ users, roles, meId, onOpen }) {
                 <Table size="small">
                     <TableHead>
                         <TableRow>
-                            <TableCell sx={headSx}>User</TableCell>
-                            <TableCell sx={{ ...headSx, ...hideOnPhone }}>Roles</TableCell>
-                            <TableCell sx={{ ...headSx, ...hideOnMobile }}>Sign-in</TableCell>
-                            <TableCell sx={{ ...headSx, ...hideOnMobile }}>Last sign-in</TableCell>
-                            <TableCell sx={headSx} align="right">Status</TableCell>
+                            <TableCell sx={headSx}>{t("common.user")}</TableCell>
+                            <TableCell sx={{ ...headSx, ...hideOnPhone }}>{t("admin.roles")}</TableCell>
+                            <TableCell sx={{ ...headSx, ...hideOnMobile }}>{t("admin.signInMethod")}</TableCell>
+                            <TableCell sx={{ ...headSx, ...hideOnMobile }}>{t("common.lastSignIn")}</TableCell>
+                            <TableCell sx={headSx} align="right">{t("admin.status")}</TableCell>
                         </TableRow>
                     </TableHead>
                     <TableBody>
@@ -147,7 +150,7 @@ export default function UsersPanel({ users, roles, meId, onOpen }) {
                                         <Box sx={{ minWidth: 0 }}>
                                             <Typography sx={{ fontSize: "0.875rem", fontWeight: 600 }} noWrap>
                                                 {displayName(user)}
-                                                {user.id === meId && <Typography component="span" sx={{ fontSize: "0.75rem", color: "text.secondary", fontWeight: 400 }}> · you</Typography>}
+                                                {user.id === meId && <Typography component="span" sx={{ fontSize: "0.75rem", color: "text.secondary", fontWeight: 400 }}> · {t("admin.you")}</Typography>}
                                             </Typography>
                                             {user.name && <Typography sx={{ fontSize: "0.78rem", color: "text.secondary" }} noWrap>{user.email}</Typography>}
                                             <Typography sx={{ display: { sm: "none" }, fontSize: "0.75rem", color: "text.secondary" }} noWrap>
@@ -163,13 +166,13 @@ export default function UsersPanel({ users, roles, meId, onOpen }) {
                                 </TableCell>
                                 <TableCell sx={hideOnMobile}>
                                     <Box sx={{ display: "flex", gap: 0.75, color: "text.secondary" }}>
-                                        {user.hasPassword && <Tooltip title="Password"><KeyIcon sx={{ fontSize: 18 }} /></Tooltip>}
+                                        {user.hasPassword && <Tooltip title={t("common.password")}><KeyIcon sx={{ fontSize: 18 }} /></Tooltip>}
                                         {user.googleLinked && <Tooltip title="Google"><GoogleIcon sx={{ fontSize: 18 }} /></Tooltip>}
                                     </Box>
                                 </TableCell>
                                 <TableCell sx={{ ...hideOnMobile, fontSize: "0.82rem", color: "text.secondary", whiteSpace: "nowrap" }}>
                                     {relativeTime(user.lastLoginAt)}
-                                    {user.sessionCount > 0 && ` · ${user.sessionCount} device${user.sessionCount === 1 ? "" : "s"}`}
+                                    {user.sessionCount > 0 && ` · ${t("admin.devicesCount", { count: user.sessionCount })}`}
                                 </TableCell>
                                 <TableCell align="right"><UserStatusBadge user={user} /></TableCell>
                             </TableRow>
@@ -177,7 +180,7 @@ export default function UsersPanel({ users, roles, meId, onOpen }) {
                         {visible.length === 0 && (
                             <TableRow>
                                 <TableCell colSpan={5} sx={{ py: 4, textAlign: "center", color: "text.secondary", borderBottom: 0 }}>
-                                    No users match the filters
+                                    {t("admin.noMatches")}
                                 </TableCell>
                             </TableRow>
                         )}

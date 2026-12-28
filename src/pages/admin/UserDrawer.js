@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
     Alert, Box, Button, Divider, Drawer, IconButton, Switch, Tooltip, Typography
 } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
 import AutorenewIcon from "@mui/icons-material/Autorenew";
-import { displayName, formatDate, relativeTime } from "../../shared/auth/format";
+import { displayName } from "../../shared/auth/format";
+import { formatDate, relativeTime } from "../../shared/i18n/format";
 import { ConfirmDialog, MetaRow, SectionTitle, UserAvatar } from "../../shared/ui/panels";
 import PasswordField, { PASSWORD_MIN_LENGTH } from "../../shared/ui/PasswordField";
 import { generatePassword, RoleChecklist, sameSet, UserStatusBadge } from "./adminShared";
@@ -17,37 +19,38 @@ const Section = ({ title, children, action }) => (
 );
 
 function PasswordSection({ user, actions }) {
+    const { t } = useTranslation();
     const [password, setPassword] = useState("");
     const [result, setResult] = useState(null);
 
     const save = async () => {
-        if (password.length < PASSWORD_MIN_LENGTH) return setResult({ type: "error", text: `At least ${PASSWORD_MIN_LENGTH} characters` });
+        if (password.length < PASSWORD_MIN_LENGTH) return setResult({ type: "error", text: t("common.minChars", { count: PASSWORD_MIN_LENGTH }) });
         const ok = await actions.setPassword(user, password);
         if (ok) {
-            setResult({ type: "success", text: "Password set. Give it to the user; their sessions were ended." });
+            setResult({ type: "success", text: t("admin.passwordSetNote") });
             setPassword("");
         }
     };
 
     return (
-        <Section title="Password">
+        <Section title={t("common.password")}>
             <Typography sx={{ fontSize: "0.8rem", color: "text.secondary", mb: 1.25 }}>
-                {user.hasPassword ? "The user has a password." : "The user has no password (signs in with Google)."}
+                {user.hasPassword ? t("admin.hasPassword") : t("admin.noPassword")}
             </Typography>
             <Box sx={{ display: "flex", gap: 1, alignItems: "flex-start" }}>
                 <PasswordField
-                    label="New password"
+                    label={t("account.newPassword")}
                     value={password}
                     onChange={(e) => { setPassword(e.target.value); setResult(null); }}
                     autoComplete="new-password"
                     sx={{ flex: 1 }}
                 />
-                <Tooltip title="Generate">
+                <Tooltip title={t("admin.generate")}>
                     <IconButton onClick={() => { setPassword(generatePassword()); setResult(null); }} sx={{ mt: 0.25 }}>
                         <AutorenewIcon fontSize="small" />
                     </IconButton>
                 </Tooltip>
-                <Button variant="outlined" onClick={save} disabled={!password} sx={{ textTransform: "none", height: 40 }}>Set</Button>
+                <Button variant="outlined" onClick={save} disabled={!password} sx={{ textTransform: "none", height: 40 }}>{t("admin.setButton")}</Button>
             </Box>
             {result && <Alert severity={result.type} sx={{ mt: 1, py: 0 }}>{result.text}</Alert>}
         </Section>
@@ -55,6 +58,7 @@ function PasswordSection({ user, actions }) {
 }
 
 export default function UserDrawer({ user, roles, isMe, actions, onClose }) {
+    const { t } = useTranslation();
     const [selectedRoles, setSelectedRoles] = useState(user?.roles ?? []);
     const [confirm, setConfirm] = useState(null);
 
@@ -78,21 +82,21 @@ export default function UserDrawer({ user, roles, isMe, actions, onClose }) {
                         <UserStatusBadge user={user} />
                     </Box>
                     <Typography sx={{ fontSize: "0.82rem", color: "text.secondary" }} noWrap>
-                        {user.email}{isMe ? " · you" : ""}
+                        {user.email}{isMe ? ` · ${t("admin.you")}` : ""}
                     </Typography>
                 </Box>
-                <IconButton onClick={onClose} aria-label="Close"><CloseIcon /></IconButton>
+                <IconButton onClick={onClose} aria-label={t("common.close")}><CloseIcon /></IconButton>
             </Box>
             <Divider />
 
             <Box sx={{ overflowY: "auto", flex: 1 }}>
                 <Section
-                    title="Roles"
+                    title={t("admin.roles")}
                     action={rolesChanged && (
                         <Box sx={{ display: "flex", gap: 0.5 }}>
-                            <Button size="small" onClick={() => setSelectedRoles(user.roles)} sx={{ textTransform: "none" }}>Reset</Button>
+                            <Button size="small" onClick={() => setSelectedRoles(user.roles)} sx={{ textTransform: "none" }}>{t("common.reset")}</Button>
                             <Button size="small" variant="contained" onClick={() => actions.update(user, { roles: selectedRoles })} sx={{ textTransform: "none" }}>
-                                Save
+                                {t("common.save")}
                             </Button>
                         </Box>
                     )}
@@ -100,26 +104,26 @@ export default function UserDrawer({ user, roles, isMe, actions, onClose }) {
                     <RoleChecklist roles={roles} value={selectedRoles} onChange={setSelectedRoles} />
                 </Section>
 
-                <Section title="Account">
+                <Section title={t("admin.account")}>
                     <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 2 }}>
                         <Box>
-                            <Typography sx={{ fontSize: "0.875rem", fontWeight: 600 }}>Account enabled</Typography>
+                            <Typography sx={{ fontSize: "0.875rem", fontWeight: 600 }}>{t("admin.enabled")}</Typography>
                             <Typography sx={{ fontSize: "0.78rem", color: "text.secondary" }}>
-                                {isMe ? "You cannot disable your own account." : "A disabled user is signed out and cannot sign in."}
+                                {isMe ? t("admin.cannotDisableSelf") : t("admin.disabledHint")}
                             </Typography>
                         </Box>
                         <Switch
                             checked={user.isActive}
                             disabled={isMe}
                             onChange={(e) => actions.update(user, { isActive: e.target.checked })}
-                            slotProps={{ input: { "aria-label": "Account enabled" } }}
+                            slotProps={{ input: { "aria-label": t("admin.enabled") } }}
                         />
                     </Box>
                     <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 2, mt: 1.5 }}>
                         <Box>
-                            <Typography sx={{ fontSize: "0.875rem", fontWeight: 600 }}>Signed in on {user.sessionCount} device{user.sessionCount === 1 ? "" : "s"}</Typography>
+                            <Typography sx={{ fontSize: "0.875rem", fontWeight: 600 }}>{t("admin.signedInOn", { count: user.sessionCount })}</Typography>
                             <Typography sx={{ fontSize: "0.78rem", color: "text.secondary" }}>
-                                {isMe ? "Your other devices will be signed out." : "The user will have to sign in again."}
+                                {isMe ? t("admin.signOutOwn") : t("admin.signOutUser")}
                             </Typography>
                         </Box>
                         <Button
@@ -129,31 +133,31 @@ export default function UserDrawer({ user, roles, isMe, actions, onClose }) {
                             onClick={() => actions.revokeSessions(user)}
                             sx={{ textTransform: "none", whiteSpace: "nowrap" }}
                         >
-                            Sign out everywhere
+                            {t("admin.signOutEverywhere")}
                         </Button>
                     </Box>
                 </Section>
 
                 <PasswordSection key={user.id} user={user} actions={actions} />
 
-                <Section title="Details">
-                    <MetaRow label="Member since">{formatDate(user.createdAt)}</MetaRow>
-                    <MetaRow label="Last sign-in">{relativeTime(user.lastLoginAt)}</MetaRow>
-                    <MetaRow label="Email">{user.emailVerified ? "Verified" : "Not verified"}</MetaRow>
-                    <MetaRow label="Sign-in">
-                        {[user.hasPassword && "Password", user.googleLinked && "Google"].filter(Boolean).join(", ") || "None"}
+                <Section title={t("admin.details")}>
+                    <MetaRow label={t("common.memberSince")}>{formatDate(user.createdAt)}</MetaRow>
+                    <MetaRow label={t("common.lastSignIn")}>{relativeTime(user.lastLoginAt)}</MetaRow>
+                    <MetaRow label={t("common.email")}>{user.emailVerified ? t("common.verified") : t("common.notVerified")}</MetaRow>
+                    <MetaRow label={t("admin.signInMethod")}>
+                        {[user.hasPassword && t("common.password"), user.googleLinked && "Google"].filter(Boolean).join(", ") || t("admin.none")}
                     </MetaRow>
-                    <MetaRow label="Permissions">{user.permissions.length}</MetaRow>
+                    <MetaRow label={t("admin.permissions")}>{user.permissions.length}</MetaRow>
                 </Section>
 
                 {!isMe && (
-                    <Section title="Danger zone">
+                    <Section title={t("admin.danger")}>
                         <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 2 }}>
                             <Typography sx={{ fontSize: "0.8rem", color: "text.secondary" }}>
-                                Deleting removes the account and its sessions. This cannot be undone.
+                                {t("admin.deleteHint")}
                             </Typography>
                             <Button color="error" variant="outlined" size="small" onClick={() => setConfirm("delete")} sx={{ textTransform: "none", whiteSpace: "nowrap" }}>
-                                Delete user
+                                {t("admin.deleteUser")}
                             </Button>
                         </Box>
                     </Section>
@@ -162,9 +166,9 @@ export default function UserDrawer({ user, roles, isMe, actions, onClose }) {
 
             <ConfirmDialog
                 open={confirm === "delete"}
-                title="Delete user?"
-                text={`${user.email} will be deleted permanently.`}
-                confirmLabel="Delete"
+                title={t("admin.deleteUserTitle")}
+                text={t("admin.deleteUserText", { email: user.email })}
+                confirmLabel={t("common.delete")}
                 onClose={() => setConfirm(null)}
                 onConfirm={async () => {
                     setConfirm(null);

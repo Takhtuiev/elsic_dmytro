@@ -71,12 +71,12 @@ export function savedSimulation(simulation, previous = {}) {
 
 // Чем условия расчёта отличаются от стандартных: от них зависит результат, и у другого пользователя он будет другим
 const COMPARED = [
-    { path: ["cooling", "timeSeconds"], label: "pause", unit: "s" },
-    { path: ["cooling", "convectiveHeatTransferCoefficient"], label: "convection", unit: "W/(m²·K)" },
-    { path: ["temperatures", "ambientC"], label: "air", unit: "°C" },
-    { path: ["temperatures", "ambientRadiationC"], label: "surroundings", unit: "°C" },
-    { path: ["temperatures", "initialC"], label: "sheet", unit: "°C" }
+    { path: ["cooling", "timeSeconds"], label: "sim.condPause", unit: "s" },
+    { path: ["cooling", "convectiveHeatTransferCoefficient"], label: "sim.condConvection", unit: "W/(m²·K)" },
+    { path: ["temperatures", "ambientC"], label: "sim.condAir", unit: "°C" },
+    { path: ["temperatures", "ambientRadiationC"], label: "sim.condSurroundings", unit: "°C" },
+    { path: ["temperatures", "initialC"], label: "sim.condSheet", unit: "°C" }
 ];
 export const changedConditions = (simulation) => COMPARED
-    .map(({ path: [group, key], label, unit }) => ({ label, unit, value: simulation?.[group]?.[key], standard: DEFAULT_SIMULATION[group][key] }))
+    .map(({ path: [group, key], label, unit }) => ({ key, label, unit, value: simulation?.[group]?.[key], standard: DEFAULT_SIMULATION[group][key] }))
     .filter((c) => c.value !== c.standard);

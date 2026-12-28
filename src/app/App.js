@@ -1,6 +1,7 @@
 import React,{lazy} from "react";
 import {
     BrowserRouter,
+    Navigate,
     Route,
     Routes,
     useLocation
@@ -26,10 +27,12 @@ import AccessDenied from "../shared/auth/AccessDenied";
 import Administration from "../pages/admin/Administration";
 import SignIn from "../pages/SignIn";
 import Datenschutz from "../pages/Datenschutz";
-import HeatingMethodologyPage from "../features/bending/docs/HeatingMethodologyPage";
-import HeatingMethodologyPageDe from "../features/bending/docs/HeatingMethodologyPageDe";
 import DialogManager from "./dialogs/DialogManager";
 import IngenieurBerechnungen from "../pages/IngenieurBerechnungen";
+
+const HeatingMethodology=lazy(
+    ()=>import("../features/bending/docs/HeatingMethodology")
+);
 
 const Home=lazy(
     ()=>import("../pages/Home")
@@ -125,14 +128,15 @@ function AppLayout(){
                         <Route
                             path="/heating-methodology"
                             element={
-                                <HeatingMethodologyPage/>
+                                <HeatingMethodology/>
                             }
                         />
 
+                        {/* прежний адрес немецкой страницы */}
                         <Route
                             path="/heating-methodology_de"
                             element={
-                                <HeatingMethodologyPageDe/>
+                                <Navigate to="/heating-methodology?lang=de" replace/>
                             }
                         />
 

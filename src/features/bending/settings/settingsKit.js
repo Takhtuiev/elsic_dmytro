@@ -2,8 +2,13 @@
 // секции с заголовком мелкими прописными и рамкой, строки «подпись — значение — единица»,
 // числа моноширинным, единицы обычным серым текстом.
 import React, { memo } from "react";
+import { useTranslation } from "react-i18next";
 import { Box, List, ListItemButton, Switch, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { NUMERIC_SX } from "../ui/uiKit";
+import { formatNumber, unitText } from "../../../shared/i18n/format";
+
+// Описания свойств (MATERIAL_SECTIONS, HEATER_GROUPS, BOX_GROUPS) хранят ключи словаря: здесь — подпись и пояснение
+export const fieldText = (t, { label, hint }) => ({ label: t(label), hint: hint ? t(hint) : undefined });
 
 // Секция: заголовок цветом акцента с линией под ним, справа — действие (переключатель, пояснение)
 export const SettingsSection = memo(({ title, action, children }) => (
@@ -47,7 +52,7 @@ const Label = ({ children, hint, disabled }) => (
 );
 
 const Unit = ({ children }) => (
-    <Typography sx={{ fontSize: "0.75rem", lineHeight: 1.25, color: "text.secondary", whiteSpace: "nowrap" }}>{children || ""}</Typography>
+    <Typography sx={{ fontSize: "0.75rem", lineHeight: 1.25, color: "text.secondary", whiteSpace: "nowrap" }}>{unitText(children) || ""}</Typography>
 );
 
 // Компактное числовое поле: цифры моноширинным, по правому краю
@@ -173,6 +178,7 @@ const INPUT_PAD_RIGHT = "9px";
 // Таблица свойств «только чтение»: подпись | значение(я) | единица.
 // inherited[колонка] — значение унаследовано (серым)
 export const PropertyTable = memo(({ title, rows, columns }) => {
+    const { t } = useTranslation();
     const cols = (columns || [{ key: "value", label: "" }]).map((c) => ({ ...c, inputPad: true }));
     return (
         <Box sx={{ display: "grid", gridTemplateColumns: tableTemplate(cols.length), ...TABLE_GAPS, alignItems: "center", minWidth: 0 }}>
@@ -187,10 +193,10 @@ export const PropertyTable = memo(({ title, rows, columns }) => {
                             <Typography
                                 key={c.key}
                                 noWrap
-                                title={inherited ? "Same as top heater" : undefined}
+                                title={inherited ? t("library.sameAsTopHeater") : undefined}
                                 sx={{ ...NUMERIC_SX, fontSize: "0.8rem", lineHeight: INPUT_HEIGHT, pr: INPUT_PAD_RIGHT, fontWeight: inherited ? 400 : 600, color: inherited ? "text.disabled" : "text.primary", textAlign: "right" }}
                             >
-                                {v === undefined || v === null || v === "" ? "—" : v}
+                                {v === undefined || v === null || v === "" ? "—" : formatNumber(v)}
                             </Typography>
                         );
                     })}
@@ -215,7 +221,7 @@ export const PropertyEditTable = memo(({ title, rows, columns, onChange }) => {
                         <NumberInput
                             key={c.key}
                             value={columns ? r.values?.[c.key] : r.value}
-                            placeholder={r.placeholders?.[c.key] != null ? Number(r.placeholders[c.key]).toLocaleString() : undefined}
+                            placeholder={r.placeholders?.[c.key] != null ? formatNumber(r.placeholders[c.key]) : undefined}
                             onChange={(v) => onChange?.(r.key, c.key, v)}
                             step={r.step}
                             min={r.min}

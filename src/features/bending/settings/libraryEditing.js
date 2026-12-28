@@ -1,6 +1,7 @@
 // Общее для окон справочников материалов, станков и профилей коробов: список из базы, правка, новая запись, удаление.
 // Править может только пользователь с правом catalog:manage; «Save» в окне правки сразу пишет в базу.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Alert, Box, Button, MenuItem, TextField } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
@@ -11,11 +12,18 @@ import {
     createCatalogItem, deleteCatalogItem, loadCatalog, sameCatalogItem, saveCatalogItem, useCatalog
 } from "../data/catalog";
 import ConfirmDialog from "../../../shared/ui/ConfirmDialog";
+import { errorText } from "../../../shared/i18n/errorText";
 
 const LIST = { material: "materials", machine: "machines", box: "boxProfiles" };
-const TITLE = { material: "material", machine: "machine", box: "box profile" };
+// ключи словаря для заголовков окон
+const TITLES = {
+    material: { edit: "library.editMaterial", new: "library.newMaterial", delete: "library.deleteMaterial" },
+    machine: { edit: "library.editMachine", new: "library.newMachine", delete: "library.deleteMachine" },
+    box: { edit: "library.editBox", new: "library.newBox", delete: "library.deleteBox" }
+};
 
 export function useLibraryEditing(kind, value, onChange) {
+    const { t } = useTranslation();
     const dispatch = useDispatch();
     const catalog = useCatalog();
     const lastReturnedData = useSelector(selectLastReturnedData);
@@ -38,7 +46,7 @@ export function useLibraryEditing(kind, value, onChange) {
         try {
             return await action();
         } catch (e) {
-            setError(e.message || "Request failed");
+            setError(errorText(e));
             return null;
         } finally {
             setBusy(false);
@@ -71,13 +79,13 @@ export function useLibraryEditing(kind, value, onChange) {
 
     // Правка начинается с записи справочника (с её версией), а не с копии в расчёте
     const edit = () => dispatch(openDialog({
-        id: `${kind}-edit`, dialogType: `${kind}-edit`, title: `Edit ${TITLE[kind]}`, data: { value: libraryItem }
+        id: `${kind}-edit`, dialogType: `${kind}-edit`, title: t(TITLES[kind].edit), data: { value: libraryItem }
     }));
     const createCopy = () => dispatch(openDialog({
         id: `${kind}-new`,
         dialogType: `${kind}-new`,
-        title: `New ${TITLE[kind]}`,
-        data: { value: { ...(libraryItem || value), id: undefined, version: undefined, name: value?.name ? `${value.name} (copy)` : "" } }
+        title: t(TITLES[kind].new),
+        data: { value: { ...(libraryItem || value), id: undefined, version: undefined, name: value?.name ? `${value.name} (${t("part.copy")})` : "" } }
     }));
     const remove = () => setDeleting({ open: true, busy: false, error: null });
     const cancelRemove = () => setDeleting({ open: false, busy: false, error: null });
@@ -90,7 +98,7 @@ export function useLibraryEditing(kind, value, onChange) {
             const next = items.find((item) => item.id !== id);
             if (next) onChange?.(next);
         } catch (e) {
-            setDeleting({ open: true, busy: false, error: e.message || "Request failed" });
+            setDeleting({ open: true, busy: false, error: errorText(e) });
         }
     };
     // Последствия удаления: материал — у скольких сохранённых деталей он пропадёт; профиль короба —
@@ -116,6 +124,7 @@ export function useLibraryEditing(kind, value, onChange) {
 // Выбор из справочника — на месте поля названия в окне правки, рядом действия (только с правом правки),
 // под ними — ошибка сохранения. На телефоне действия переходят под поле
 export function LibraryPicker({ label, value, selectedIndex, onSelect, editing }) {
+    const { t } = useTranslation();
     const { entries, canManage, busy, error, clearError, libraryItem, kind, deleting, usedByParts, usedByMachines, actions } = editing;
     const btn = { textTransform: "none", whiteSpace: "nowrap" };
     return (
@@ -136,7 +145,7 @@ export function LibraryPicker({ label, value, selectedIndex, onSelect, editing }
                         select: {
                             displayEmpty: true,
                             // элемента может уже не быть в справочнике — показываем его имя
-                            renderValue: () => value?.name || "Choose…",
+                            renderValue: () => value?.name || t("common.choose"),
                             sx: { fontWeight: 600 }
                         }
                     }}
@@ -145,12 +154,12 @@ export function LibraryPicker({ label, value, selectedIndex, onSelect, editing }
                 </TextField>
                 {canManage && libraryItem && (
                     <Button size="small" variant="outlined" startIcon={<EditIcon fontSize="small" />} onClick={actions.edit} disabled={busy} sx={btn}>
-                        Edit
+                        {t("common.edit")}
                     </Button>
                 )}
                 {canManage && (
                     <Button size="small" variant="outlined" startIcon={<AddIcon fontSize="small" />} onClick={actions.createCopy} disabled={busy} sx={btn}>
-                        Copy as new
+                        {t("library.copyAsNew")}
                     </Button>
                 )}
                 {canManage && libraryItem && (
@@ -163,7 +172,7 @@ export function LibraryPicker({ label, value, selectedIndex, onSelect, editing }
                         disabled={busy}
                         sx={btn}
                     >
-                        Delete
+                        {t("common.delete")}
                     </Button>
                 )}
             </Box>
@@ -171,15 +180,15 @@ export function LibraryPicker({ label, value, selectedIndex, onSelect, editing }
             {libraryItem && (
                 <ConfirmDialog
                     open={deleting.open}
-                    title={`Delete ${TITLE[kind]} “${libraryItem.name}”?`}
+                    title={t(TITLES[kind].delete, { name: libraryItem.name })}
                     busy={deleting.busy}
                     error={deleting.error}
                     onConfirm={actions.confirmRemove}
                     onClose={actions.cancelRemove}
                 >
-                    It will be removed from the library for all users.
-                    {usedByParts > 0 && ` ${usedByParts} saved ${usedByParts === 1 ? "part uses" : "parts use"} it — they will have no material.`}
-                    {usedByMachines > 0 && ` ${usedByMachines} ${usedByMachines === 1 ? "machine uses" : "machines use"} it — choose another box profile for them first.`}
+                    {t("library.deleteText")}
+                    {usedByParts > 0 && ` ${t("library.usedByParts", { count: usedByParts })}`}
+                    {usedByMachines > 0 && ` ${t("library.usedByMachines", { count: usedByMachines })}`}
                 </ConfirmDialog>
             )}
         </Box>

@@ -1,6 +1,7 @@
 // Список сохранённых деталей: поиск и список слева, геометрия выбранной справа. «Open» загружает деталь в расчёт.
 // Детали приходят с сервера порциями (по PAGE) с поиском по имени на сервере; «Show more» — следующая порция
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Box, Button, CircularProgress, InputAdornment, TextField, Typography } from "@mui/material";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import SearchIcon from "@mui/icons-material/Search";
@@ -8,7 +9,8 @@ import { useSelector } from "react-redux";
 import { selectCurrentDialog } from "../../../app/store/dialogSlice";
 import { deleteCatalogItem, fetchParts, useCatalog } from "../data/catalog";
 import { LibraryLayout, PropertyTable, useListKeyboardNav } from "./settingsKit";
-import { relativeTime } from "../../../shared/auth/format";
+import { errorText } from "../../../shared/i18n/errorText";
+import { formatNumber, relativeTime } from "../../../shared/i18n/format";
 import PartSketch from "./PartSketch";
 import ConfirmDialog from "../../../shared/ui/ConfirmDialog";
 
@@ -17,6 +19,7 @@ const PAGE = 50;
 const SEARCH_DELAY_MS = 250;   // поиск — когда пользователь перестал печатать
 
 export default function PartsContent({ value, onChange }) {
+    const { t } = useTranslation();
     const currentDialog = useSelector(selectCurrentDialog);
     const catalog = useCatalog({ autoload: false });
     const [query, setQuery] = useState("");
@@ -36,7 +39,7 @@ export default function PartsContent({ value, onChange }) {
             if (id !== requestId.current) return;
             setFound((prev) => ({ parts: append ? [...prev.parts, ...page.parts] : page.parts, hasMore: page.hasMore, loading: false, error: null }));
         } catch (e) {
-            if (id === requestId.current) setFound((prev) => ({ ...prev, loading: false, error: e.message || "Request failed" }));
+            if (id === requestId.current) setFound((prev) => ({ ...prev, loading: false, error: errorText(e) }));
         }
     }, []);
 
@@ -65,15 +68,15 @@ export default function PartsContent({ value, onChange }) {
             setDeleting({ open: false, busy: false, error: null });
             onChange?.(null);
         } catch (e) {
-            setDeleting({ open: true, busy: false, error: e.message || "Request failed" });
+            setDeleting({ open: true, busy: false, error: errorText(e) });
         }
     };
 
     const material = selected?.materialId ? catalog.materials.find((m) => m.id === selected.materialId) : null;
     const profileText = selected
-        ? selected.shelves.map((s, i) => `${s.length}${SIDE[s.side] ?? ""}${selected.bends[i] ? ` ∠${selected.bends[i].angle}°${SIDE[selected.bends[i].direction] ?? ""}` : ""}`).join("  ")
+        ? selected.shelves.map((s, i) => `${formatNumber(s.length)}${SIDE[s.side] ?? ""}${selected.bends[i] ? ` ∠${formatNumber(selected.bends[i].angle)}°${SIDE[selected.bends[i].direction] ?? ""}` : ""}`).join("  ")
         : "";
-    const author = selected?.createdBy ? (selected.createdBy.name || "Another user") : "—";
+    const author = selected?.createdBy ? (selected.createdBy.name || t("parts.unknownAuthor")) : "—";
 
     return (
         <Box sx={{ display: "flex", flexDirection: "column" }}>
@@ -81,14 +84,14 @@ export default function PartsContent({ value, onChange }) {
                 <TextField
                     size="small"
                     fullWidth
-                    placeholder="Search parts"
+                    placeholder={t("parts.search")}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
                 />
             </Box>
             <LibraryLayout
-                title="Parts"
+                title={t("parts.title")}
                 items={entries}
                 isSelected={(e) => e.item.id === selected?.id}
                 onSelect={select}
@@ -96,8 +99,8 @@ export default function PartsContent({ value, onChange }) {
                 getLabel={(e) => e.item.name}
                 getIcon={(e) => <PartSketch part={e.item} compact width={36} height={22} />}
                 empty={found.loading || entries.length
-                    ? "Choose a part in the list"
-                    : query.trim() ? `No parts match “${query.trim()}”` : "No saved parts yet. Use Save next to the part name."}
+                    ? t("parts.chooseInList")
+                    : query.trim() ? t("parts.noMatch", { query: query.trim() }) : t("parts.empty")}
                 footer={(
                     <Box sx={{ px: 0.75, pt: 1, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 0.5 }}>
                         {found.loading && <CircularProgress size={18} />}
@@ -108,7 +111,7 @@ export default function PartsContent({ value, onChange }) {
                                 onClick={() => load(query.trim(), found.error ? 0 : found.parts.length, !found.error)}
                                 sx={{ textTransform: "none", px: 0.5 }}
                             >
-                                {found.error ? "Try again" : "Show more"}
+                                {found.error ? t("common.tryAgain") : t("common.showMore")}
                             </Button>
                         )}
                     </Box>
@@ -127,30 +130,30 @@ export default function PartsContent({ value, onChange }) {
                                     onClick={() => setDeleting({ open: true, busy: false, error: null })}
                                     sx={{ textTransform: "none", whiteSpace: "nowrap" }}
                                 >
-                                    Delete
+                                    {t("common.delete")}
                                 </Button>
                             )}
                         </Box>
                         <PartSketch part={selected} />
                         <PropertyTable
-                            title="Part"
+                            title={t("parts.part")}
                             rows={[
-                                { key: "thickness", label: "Thickness", unit: "mm", value: selected.thickness },
-                                { key: "width", label: "Part width", unit: "mm", value: selected.width },
+                                { key: "thickness", label: t("profile.thickness"), unit: "mm", value: selected.thickness },
+                                { key: "width", label: t("parts.width"), unit: "mm", value: selected.width },
                             ]}
                         />
                         <Box>
-                            <Typography sx={{ fontSize: "0.74rem", fontWeight: 700, color: "primary.main", mb: 0.25 }}>Material</Typography>
+                            <Typography sx={{ fontSize: "0.74rem", fontWeight: 700, color: "primary.main", mb: 0.25 }}>{t("profile.material")}</Typography>
                             <Typography sx={{ fontSize: "0.8rem", fontWeight: 600, overflowWrap: "anywhere" }}>
-                                {material?.name ?? (selected.materialId ? "deleted from the library" : "—")}
+                                {material?.name ?? (selected.materialId ? t("parts.materialDeleted") : "—")}
                             </Typography>
                         </Box>
                         <Box>
-                            <Typography sx={{ fontSize: "0.74rem", fontWeight: 700, color: "primary.main", mb: 0.5 }}>Profile</Typography>
+                            <Typography sx={{ fontSize: "0.74rem", fontWeight: 700, color: "primary.main", mb: 0.5 }}>{t("profile.title")}</Typography>
                             <Typography sx={{ fontFamily: "monospace", fontSize: "0.78rem", wordBreak: "break-word" }}>{profileText}</Typography>
                         </Box>
                         <Typography sx={{ fontSize: "0.7rem", color: "text.disabled" }}>
-                            Created by {author} · updated {relativeTime(selected.updatedAt)}{selected.canEdit ? "" : " · read-only"}
+                            {t("parts.createdBy", { author, when: relativeTime(selected.updatedAt) })}{selected.canEdit ? "" : ` · ${t("part.readOnly")}`}
                         </Typography>
                     </Box>
                 )}
@@ -158,13 +161,13 @@ export default function PartsContent({ value, onChange }) {
             {selected && (
                 <ConfirmDialog
                     open={deleting.open}
-                    title={`Delete part “${selected.name}”?`}
+                    title={t("parts.deleteTitle", { name: selected.name })}
                     busy={deleting.busy}
                     error={deleting.error}
                     onConfirm={confirmRemove}
                     onClose={() => setDeleting({ open: false, busy: false, error: null })}
                 >
-                    It will be removed from the part list for all users.
+                    {t("parts.deleteText")}
                 </ConfirmDialog>
             )}
         </Box>

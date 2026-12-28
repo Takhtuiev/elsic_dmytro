@@ -10,7 +10,8 @@ export const CAPTION_SX = { fontSize: "0.7rem", color: "text.secondary", lineHei
 export default function Figure({ label, value, onClick, isOpen, className, title }) {
     const content = (
         <>
-            <Typography noWrap sx={CAPTION_SX}>{label}</Typography>
+            {/* в тесной строке переносится единица: «Ширина, / мм» */}
+            <Typography sx={{ ...CAPTION_SX, textAlign: "left" }}>{label}</Typography>
             <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.875rem", fontWeight: 700, lineHeight: 1.3, color: "text.primary", display: "flex", alignItems: "center" }}>
                 {value}
                 {onClick && <ArrowDropDownIcon className="no-print" sx={{ fontSize: "1.1rem", color: "primary.main" }} />}

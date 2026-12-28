@@ -560,7 +560,7 @@ const sections = [
     }
 ];
 
-export default function HeatingMethodologyPage() {
+export default function HeatingMethodologyPageRu() {
     return (
         <MethodologyPage
             chip="МЕТОДИКА"

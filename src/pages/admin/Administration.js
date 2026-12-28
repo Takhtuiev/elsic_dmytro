@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Alert, Box, CircularProgress, Snackbar, Tab, Tabs } from "@mui/material";
 import { apiFetch } from "../../shared/auth/api";
+import { errorText } from "../../shared/i18n/errorText";
 import { useAuth } from "../../shared/auth/AuthProvider";
 import { PageHeader } from "../../shared/ui/panels";
 import UsersPanel from "./UsersPanel";
@@ -10,6 +12,7 @@ import RolesPanel from "./RolesPanel";
 const tabSx = { textTransform: "none", minHeight: 36, py: 0.75, px: 1.5, minWidth: 0 };
 
 export default function Administration() {
+    const { t } = useTranslation();
     const { user: me, hasPermission, refresh } = useAuth();
     const canManageUsers = hasPermission("users:manage");
     const canManageRoles = hasPermission("roles:manage");
@@ -35,7 +38,7 @@ export default function Administration() {
 
     useEffect(() => {
         Promise.all([loadRoles(), canManageUsers ? loadUsers() : setUsers([])])
-            .catch((e) => notify(e.message, "error"));
+            .catch((e) => notify(errorText(e), "error"));
     }, [loadRoles, loadUsers, canManageUsers, notify]);
 
     // Действия: при ошибке — сообщение, результат true/false
@@ -45,7 +48,7 @@ export default function Administration() {
             if (success) notify(success);
             return true;
         } catch (e) {
-            notify(e.message, "error");
+            notify(errorText(e), "error");
             return false;
         }
     }, [notify]);
@@ -60,7 +63,7 @@ export default function Administration() {
             const { user: updated } = await apiFetch(`/admin/users/${user.id}`, { method: "PATCH", body: changes });
             replaceUser(updated);
             if (changes.roles) await loadRoles();
-        }, "Saved"),
+        }, t("admin.saved")),
         setPassword: (user, password) => attempt(async () => {
             await apiFetch(`/admin/users/${user.id}/password`, { method: "POST", body: { password } });
             await loadUsers();
@@ -68,44 +71,44 @@ export default function Administration() {
         revokeSessions: (user) => attempt(async () => {
             const { user: updated } = await apiFetch(`/admin/users/${user.id}/sessions/revoke`, { method: "POST" });
             replaceUser(updated);
-        }, `${user.email} signed out everywhere`),
+        }, t("admin.signedOutEverywhere", { email: user.email })),
         remove: (user) => attempt(async () => {
             await apiFetch(`/admin/users/${user.id}`, { method: "DELETE" });
             setUsers((list) => list.filter((u) => u.id !== user.id));
             await loadRoles();
-        }, `${user.email} deleted`),
+        }, t("admin.userDeleted", { email: user.email })),
         createRole: async (form) => {
             await apiFetch("/admin/roles", {
                 method: "POST",
                 body: { key: form.key, name: form.name, description: form.description, permissions: form.permissions }
             });
             await loadRoles();
-            notify(`Role “${form.name || form.key}” created`);
+            notify(t("admin.roleCreated", { name: form.name || form.key }));
         },
         updateRole: (role, changes) => attempt(async () => {
             await apiFetch(`/admin/roles/${role.key}`, { method: "PATCH", body: changes });
             await loadRoles();
             if (canManageUsers) await loadUsers();
             refresh();
-        }, "Role saved"),
+        }, t("admin.roleSaved")),
         deleteRole: (role) => attempt(async () => {
             await apiFetch(`/admin/roles/${role.key}`, { method: "DELETE" });
             await loadRoles();
             if (canManageUsers) await loadUsers();
-        }, `Role “${role.name}” deleted`),
+        }, t("admin.roleDeleted", { name: role.name })),
         openUser: (id) => { setTab("users"); setOpenUserId(id); }
-    }), [attempt, replaceUser, loadRoles, loadUsers, notify, refresh, canManageUsers]);
+    }), [attempt, replaceUser, loadRoles, loadUsers, notify, refresh, canManageUsers, t]);
 
     const activeTab = canManageUsers ? tab : "roles";
     const openUser = users?.find((u) => u.id === openUserId) || null;
 
     return (
         <Box sx={{ px: 2, py: { xs: 2, sm: 3 } }}>
-            <PageHeader title="Administration" />
+            <PageHeader title={t("nav.administration")} />
 
             <Tabs value={activeTab} onChange={(e, value) => setTab(value)} sx={{ mb: 1.5, borderBottom: 1, borderColor: "divider", minHeight: 36 }}>
-                {canManageUsers && <Tab value="users" label={`Users${users ? ` · ${users.length}` : ""}`} sx={tabSx} />}
-                <Tab value="roles" label={`Roles${roles.length ? ` · ${roles.length}` : ""}`} sx={tabSx} />
+                {canManageUsers && <Tab value="users" label={`${t("admin.users")}${users ? ` · ${users.length}` : ""}`} sx={tabSx} />}
+                <Tab value="roles" label={`${t("admin.roles")}${roles.length ? ` · ${roles.length}` : ""}`} sx={tabSx} />
             </Tabs>
 
             {!users ? (

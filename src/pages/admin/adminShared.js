@@ -1,5 +1,6 @@
 // Общее для страниц администрирования
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { Box, Checkbox, Typography } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import { permissionTitle } from "../../shared/auth/format";
@@ -9,15 +10,16 @@ export const ADMIN_ROLE = "admin";
 
 // Статус пользователя для таблицы и панели
 export function userStatus(user) {
-    if (!user.isActive) return { label: "Disabled", tone: "default" };
-    if (user.roles.includes(ADMIN_ROLE)) return { label: "Admin", tone: "primary" };
-    if (user.permissions.length === 0) return { label: "No access", tone: "warning" };
-    return { label: "Active", tone: "success" };
+    if (!user.isActive) return { label: "admin.statusDisabled", tone: "default" };
+    if (user.roles.includes(ADMIN_ROLE)) return { label: "admin.statusAdmin", tone: "primary" };
+    if (user.permissions.length === 0) return { label: "admin.noAccess", tone: "warning" };
+    return { label: "admin.statusActive", tone: "success" };
 }
 
 export const UserStatusBadge = ({ user }) => {
+    const { t } = useTranslation();
     const status = userStatus(user);
-    return <StatusBadge tone={status.tone}>{status.label}</StatusBadge>;
+    return <StatusBadge tone={status.tone}>{t(status.label)}</StatusBadge>;
 };
 
 // Пароль для выдачи пользователю: без похожих символов (0/O, 1/l)
@@ -30,6 +32,7 @@ export function generatePassword(length = 14) {
 
 // Список ролей с галочками: название, пояснение и права роли
 export function RoleChecklist({ roles, value, onChange, disabled }) {
+    const { t } = useTranslation();
     const toggle = (key) => onChange(value.includes(key) ? value.filter((k) => k !== key) : [...value, key]);
     return (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 0.75 }}>
@@ -64,7 +67,7 @@ export function RoleChecklist({ roles, value, onChange, disabled }) {
                             <Typography sx={{ fontSize: "0.76rem", color: "text.secondary", lineHeight: 1.4 }}>
                                 {role.permissions.length
                                     ? role.permissions.map((p) => permissionTitle(p)).join(" · ")
-                                    : "No permissions"}
+                                    : t("admin.noPermissions")}
                             </Typography>
                         </Box>
                     </Box>

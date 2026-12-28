@@ -1,4 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import {
     Box,
@@ -18,8 +19,10 @@ import { TOP_MENU } from './topMenu';
 import { useAuth } from '../../auth/AuthProvider';
 import UserBar from './UserBar';
 import ThemeSwitch from './ThemeSwitch';
+import LanguageSwitch, { LanguageToggle } from './LanguageSwitch';
 
 export default function NavigationMenu() {
+    const { t } = useTranslation();
     const theme = useTheme();
     const location = useLocation();
     const [drawerOpen, setDrawerOpen] = useState(false);
@@ -98,14 +101,14 @@ export default function NavigationMenu() {
                 },
             }}
         >
-            Startseite
+            {t("nav.home")}
         </Box>
-    ), [theme]);
+    ), [theme, t]);
 
     // Мемоизируем рендер пунктов меню (зависит от routePath, т.к. влияет на isActive)
     const menuItems = useMemo(() =>
-            menu.map(({ name, href }) => renderNavLink(name, href)),
-        [menu, renderNavLink]
+            menu.map(({ name, href }) => renderNavLink(t(name), href)),
+        [menu, renderNavLink, t]
     );
 
     return (
@@ -140,7 +143,8 @@ export default function NavigationMenu() {
                     {menuItems}
                 </Box>
 
-                <Box sx={{ display: 'flex', gap: 1 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <LanguageSwitch />
                     <ThemeSwitch />
                     <UserBar />
                 </Box>
@@ -162,7 +166,7 @@ export default function NavigationMenu() {
                     size="large"
                     onClick={() => setDrawerOpen(true)}
                     sx={{ color: theme.palette.text.primary }}
-                    aria-label="Menü öffnen"
+                    aria-label={t("nav.openMenu")}
                 >
                     <MenuIcon />
                 </IconButton>
@@ -198,7 +202,7 @@ export default function NavigationMenu() {
                         sx={{ px: 1, py: 1, color: "primary.main" }}
                     >
                         <ChevronLeftIcon sx={{ mr: 1 }} />
-                        <Typography variant="h6" color="primary">Menü</Typography>
+                        <Typography variant="h6" color="primary">{t("nav.menu")}</Typography>
                     </ListItemButton>
 
                     {/* Список пунктов */}
@@ -212,11 +216,14 @@ export default function NavigationMenu() {
                                     onClick={() => setDrawerOpen(false)}
                                     sx={{ px: 2, py: 1.2 }}
                                 >
-                                    <ListItemText primary={name} />
+                                    <ListItemText primary={t(name)} />
                                 </ListItemButton>
                             ))}
                         </List>
                     </Box>
+
+                    {/* Язык: в шапке телефона для него нет места */}
+                    <LanguageToggle />
 
                     {/* Кнопка закрытия */}
                     <Box sx={{ p: 2 }}>
@@ -227,7 +234,7 @@ export default function NavigationMenu() {
                             fullWidth
                             onClick={() => setDrawerOpen(false)}
                         >
-                            Schließen
+                            {t("common.close")}
                         </Button>
                     </Box>
                 </Drawer>

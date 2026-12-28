@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import {
     Button,
     Dialog,
@@ -21,8 +22,9 @@ export default function MyDialog({
     onApply,
     onClose,
     saveDisabled = false,
-    applyLabel = "Save"
+    applyLabel
 }) {
+    const { t } = useTranslation();
     const theme = useTheme();
     const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
     const pxSize = isMobile ? 2 : 2.5;
@@ -132,7 +134,7 @@ export default function MyDialog({
                 </Box>
 
                 <IconButton
-                    aria-label="close"
+                    aria-label={t("common.close")}
                     onClick={onClose}
                     sx={{
                         p: 0.5,
@@ -201,7 +203,7 @@ export default function MyDialog({
                         flex: isMobile ? 1 : "none"
                     }}
                 >
-                    Cancel
+                    {t("common.cancel")}
                 </Button>
 
                 <Button

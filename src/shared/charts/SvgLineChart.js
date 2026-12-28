@@ -1,4 +1,5 @@
 import React, { memo, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Paper, useTheme } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import {
@@ -17,6 +18,7 @@ import {
     valueAtX
 } from "./chartMath";
 import { placeAxisMarks, placeLabels } from "./labelPlacement";
+import { unitText } from "../i18n/format";
 import {
     LEGEND_ROW_HEIGHT,
     MARKER_MIN_RADIUS,
@@ -55,7 +57,7 @@ const DECIMATE_POINTS_PER_PX = 1.5;      // прореживать, если г�
 
 const textWidth = (text, fontSize) => String(text).length * fontSize * CHAR_WIDTH;
 // Единица после числа — всегда слитно («180°», «12mm», «111.6s»)
-const unitSuffix = (unit) => unit || "";
+const unitSuffix = (unit) => unitText(unit) || "";
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 
 // Значение предела: как у делений, а если оно не «круглое» — на один знак точнее
@@ -812,6 +814,7 @@ function ViewSwitch({ views, active, onSelect, width, palette }) {
 // ============================================================================
 // framed=false — без собственной рамки (когда график уже в карточке)
 const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
+    const { i18n } = useTranslation(); // при смене языка — новые подписи делений
     const theme = useTheme();
     const palette = theme.palette;
     const containerRef = useRef(null);
@@ -856,10 +859,10 @@ const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
     const headerReserve = views ? viewSegmentWidths(views).reduce((a, b) => a + b, 0) + 12 : 0;
 
     const model = useMemo(
-        () => (effectiveChart && size.width > 40 && size.height > 30
+        () => (i18n.language && effectiveChart && size.width > 40 && size.height > 30
             ? buildChartModel(effectiveChart, size.width, size.height, palette, { headerReserve })
             : null),
-        [effectiveChart, size.width, size.height, palette, headerReserve]
+        [effectiveChart, size.width, size.height, palette, headerReserve, i18n.language]
     );
 
     const height = maxHeight || 150;

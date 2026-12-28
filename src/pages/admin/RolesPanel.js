@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
     Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Paper, Switch, TextField, Tooltip, Typography
 } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import AddIcon from "@mui/icons-material/Add";
 import { displayName, permissionHint, permissionTitle } from "../../shared/auth/format";
+import { errorText } from "../../shared/i18n/errorText";
 import { ConfirmDialog, ListRow, Panel, StatusBadge, UserAvatar } from "../../shared/ui/panels";
 
 const KEY_RE = /^[a-z][a-z0-9_-]{1,39}$/;
@@ -30,29 +32,30 @@ function PermissionSwitches({ permissions, value, onToggle, disabled }) {
 }
 
 function NewRoleDialog({ permissions, onClose, onCreate }) {
+    const { t } = useTranslation();
     const [form, setForm] = useState({ key: "", name: "", description: "", permissions: [] });
     const [error, setError] = useState("");
     const set = (field, value) => { setForm((f) => ({ ...f, [field]: value })); setError(""); };
 
     const submit = async (event) => {
         event.preventDefault();
-        if (!KEY_RE.test(form.key)) return setError("Key: 2–40 characters a–z, 0–9, '-' or '_', starting with a letter");
+        if (!KEY_RE.test(form.key)) return setError(t("errors.role_key"));
         try {
             await onCreate(form);
             onClose();
         } catch (e) {
-            setError(e.message);
+            setError(errorText(e));
         }
     };
 
     return (
         <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
             <Box component="form" onSubmit={submit} noValidate>
-                <DialogTitle sx={{ fontSize: "1.1rem", fontWeight: 700 }}>New role</DialogTitle>
+                <DialogTitle sx={{ fontSize: "1.1rem", fontWeight: 700 }}>{t("admin.newRole")}</DialogTitle>
                 <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
                     <Box sx={{ display: "grid", gridTemplateColumns: { sm: "1fr 1fr" }, gap: 1.5, pt: 0.75 }}>
                         <TextField
-                            label="Name" size="small" autoFocus value={form.name}
+                            label={t("admin.roleName")} size="small" autoFocus value={form.name}
                             onChange={(e) => {
                                 const name = e.target.value;
                                 const auto = name.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
@@ -61,13 +64,13 @@ function NewRoleDialog({ permissions, onClose, onCreate }) {
                             }}
                         />
                         <TextField
-                            label="Key" size="small" value={form.key}
+                            label={t("admin.key")} size="small" value={form.key}
                             onChange={(e) => set("key", e.target.value.toLowerCase())}
-                            helperText="Used in code, cannot be changed later"
+                            helperText={t("admin.keyHint")}
                             slotProps={{ htmlInput: { style: { fontFamily: "monospace" } } }}
                         />
                     </Box>
-                    <TextField label="Description" size="small" value={form.description} onChange={(e) => set("description", e.target.value)} />
+                    <TextField label={t("admin.description")} size="small" value={form.description} onChange={(e) => set("description", e.target.value)} />
                     <Box>
                         <PermissionSwitches
                             permissions={permissions}
@@ -78,8 +81,8 @@ function NewRoleDialog({ permissions, onClose, onCreate }) {
                     {error && <Alert severity="error" sx={{ py: 0 }}>{error}</Alert>}
                 </DialogContent>
                 <DialogActions sx={{ px: 3, pb: 2 }}>
-                    <Button onClick={onClose} sx={{ textTransform: "none" }}>Cancel</Button>
-                    <Button type="submit" variant="contained" disabled={!form.key} sx={{ textTransform: "none" }}>Create role</Button>
+                    <Button onClick={onClose} sx={{ textTransform: "none" }}>{t("common.cancel")}</Button>
+                    <Button type="submit" variant="contained" disabled={!form.key} sx={{ textTransform: "none" }}>{t("admin.createRole")}</Button>
                 </DialogActions>
             </Box>
         </Dialog>
@@ -87,6 +90,7 @@ function NewRoleDialog({ permissions, onClose, onCreate }) {
 }
 
 function RoleEditor({ role, permissions, members, canManage, actions }) {
+    const { t } = useTranslation();
     const [form, setForm] = useState({ name: role.name, description: role.description });
     const [confirmDelete, setConfirmDelete] = useState(false);
     useEffect(() => setForm({ name: role.name, description: role.description }), [role.key, role.name, role.description]);
@@ -96,33 +100,33 @@ function RoleEditor({ role, permissions, members, canManage, actions }) {
     return (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
             <Panel
-                title="Role"
+                title={t("admin.role")}
                 action={editable && !role.isSystem && !role.isDefault && (
-                    <Button size="small" color="error" onClick={() => setConfirmDelete(true)} sx={{ textTransform: "none" }}>Delete role</Button>
+                    <Button size="small" color="error" onClick={() => setConfirmDelete(true)} sx={{ textTransform: "none" }}>{t("admin.deleteRole")}</Button>
                 )}
             >
                 <Box sx={{ display: "grid", gridTemplateColumns: { sm: "1fr 1fr" }, gap: 1.5 }}>
-                    <TextField label="Name" size="small" value={form.name} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
-                    <TextField label="Key" size="small" value={role.key} disabled slotProps={{ htmlInput: { style: { fontFamily: "monospace" } } }} />
+                    <TextField label={t("admin.roleName")} size="small" value={form.name} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
+                    <TextField label={t("admin.key")} size="small" value={role.key} disabled slotProps={{ htmlInput: { style: { fontFamily: "monospace" } } }} />
                     <TextField
-                        label="Description" size="small" value={form.description} disabled={!editable}
+                        label={t("admin.description")} size="small" value={form.description} disabled={!editable}
                         onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
                         sx={{ gridColumn: { sm: "1 / -1" } }}
                     />
                 </Box>
                 {changed && (
                     <Box sx={{ display: "flex", gap: 1, mt: 1.5 }}>
-                        <Button variant="contained" size="small" onClick={() => actions.updateRole(role, form)} sx={{ textTransform: "none" }}>Save</Button>
-                        <Button size="small" onClick={() => setForm({ name: role.name, description: role.description })} sx={{ textTransform: "none" }}>Reset</Button>
+                        <Button variant="contained" size="small" onClick={() => actions.updateRole(role, form)} sx={{ textTransform: "none" }}>{t("common.save")}</Button>
+                        <Button size="small" onClick={() => setForm({ name: role.name, description: role.description })} sx={{ textTransform: "none" }}>{t("common.reset")}</Button>
                     </Box>
                 )}
             </Panel>
 
             <Panel
-                title="Permissions"
+                title={t("admin.permissions")}
                 description={role.locked
-                    ? "Administrators always have every permission."
-                    : role.isDefault ? "New users get this role automatically." : undefined}
+                    ? t("admin.adminsHaveAll")
+                    : role.isDefault ? t("admin.defaultRole") : undefined}
             >
                 <PermissionSwitches
                     permissions={permissions}
@@ -134,9 +138,9 @@ function RoleEditor({ role, permissions, members, canManage, actions }) {
                 />
             </Panel>
 
-            <Panel title={`Members · ${members.length}`}>
+            <Panel title={t("admin.members", { n: members.length })}>
                 {members.length === 0 ? (
-                    <Typography sx={{ fontSize: "0.85rem", color: "text.secondary" }}>No users have this role.</Typography>
+                    <Typography sx={{ fontSize: "0.85rem", color: "text.secondary" }}>{t("admin.noMembers")}</Typography>
                 ) : (
                     <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
                         {members.map((u) => (
@@ -163,9 +167,9 @@ function RoleEditor({ role, permissions, members, canManage, actions }) {
 
             <ConfirmDialog
                 open={confirmDelete}
-                title={`Delete role “${role.name}”?`}
-                text={`${role.userCount} user(s) will lose this role and its permissions.`}
-                confirmLabel="Delete role"
+                title={t("admin.deleteRoleTitle", { name: role.name })}
+                text={t("admin.deleteRoleText", { count: role.userCount })}
+                confirmLabel={t("admin.deleteRole")}
                 onClose={() => setConfirmDelete(false)}
                 onConfirm={async () => { setConfirmDelete(false); await actions.deleteRole(role); }}
             />
@@ -174,6 +178,7 @@ function RoleEditor({ role, permissions, members, canManage, actions }) {
 }
 
 export default function RolesPanel({ roles, permissions, users, canManage, actions }) {
+    const { t } = useTranslation();
     const [selectedKey, setSelectedKey] = useState(roles[0]?.key);
     const [creating, setCreating] = useState(false);
     const selected = roles.find((r) => r.key === selectedKey) || roles[0];
@@ -199,11 +204,11 @@ export default function RolesPanel({ roles, permissions, users, canManage, actio
                         >
                             <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
                                 <Typography sx={{ fontSize: "0.9rem", fontWeight: 600 }}>{role.name}</Typography>
-                                {role.isDefault && <StatusBadge>default</StatusBadge>}
-                                {role.locked && <StatusBadge tone="primary">full access</StatusBadge>}
+                                {role.isDefault && <StatusBadge>{t("admin.default")}</StatusBadge>}
+                                {role.locked && <StatusBadge tone="primary">{t("admin.fullAccess")}</StatusBadge>}
                             </Box>
                             <Typography sx={{ fontSize: "0.76rem", color: "text.secondary" }}>
-                                {role.userCount} user{role.userCount === 1 ? "" : "s"} · {role.permissions.length} permission{role.permissions.length === 1 ? "" : "s"}
+                                {t("admin.usersCount", { count: role.userCount })} · {t("admin.permissionsCount", { count: role.permissions.length })}
                             </Typography>
                         </Box>
                     );
@@ -211,7 +216,7 @@ export default function RolesPanel({ roles, permissions, users, canManage, actio
                 {canManage && (
                     <Box sx={{ p: 1.25 }}>
                         <Button fullWidth startIcon={<AddIcon />} onClick={() => setCreating(true)} sx={{ textTransform: "none", justifyContent: "flex-start" }}>
-                            New role
+                            {t("admin.newRole")}
                         </Button>
                     </Box>
                 )}

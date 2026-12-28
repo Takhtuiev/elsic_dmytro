@@ -2,6 +2,7 @@
 // Координаты профиля: y — по ширине от оси щели, x — вверх в короб от концов губок (мм).
 // numbered — подписать точки контура номерами (как строки таблицы)
 import React, { memo } from "react";
+import { useTranslation } from "react-i18next";
 import { Box, useTheme } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 
@@ -11,6 +12,7 @@ const DEFAULT_SIZE = 20; // мм, если контур пустой
 const isPoint = (p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]);
 
 function BoxProfileSketch({ profile, numbered = false, maxHeight = 260 }) {
+    const { t } = useTranslation();
     const theme = useTheme();
     const contour = (profile?.wallContour || []).filter(isPoint);
     const w = Number(profile?.heaterWidthMm), H = Math.max(Number(profile?.heaterHeightMm), w), off = Number(profile?.heaterOffsetMm);
@@ -24,7 +26,7 @@ function BoxProfileSketch({ profile, numbered = false, maxHeight = 260 }) {
     const wall = theme.palette.text.secondary, hot = theme.palette.error.main, muted = theme.palette.text.disabled;
     const font = { fontSize: 11 * mm, fill: theme.palette.text.secondary, fontFamily: theme.typography.fontFamily };
     return (
-        <Box component="svg" viewBox={vb} role="img" aria-label="Box profile section"
+        <Box component="svg" viewBox={vb} role="img" aria-label={t("box.section")}
             sx={{ width: "100%", maxHeight, display: "block", bgcolor: alpha(theme.palette.text.primary, 0.03), borderRadius: 1 }}>
             <line x1={0} y1={-xMax} x2={0} y2={-xMin} stroke={muted} strokeWidth={mm} strokeDasharray={`${3 * mm} ${2 * mm}`} />
             <line x1={-yMax} y1={0} x2={yMax} y2={0} stroke={muted} strokeWidth={mm * 0.8} strokeDasharray={`${1.5 * mm} ${1.5 * mm}`} />

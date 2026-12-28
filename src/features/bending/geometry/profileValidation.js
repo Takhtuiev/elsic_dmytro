@@ -1,13 +1,12 @@
-// Pure validation for a bending profile.
-
-export const validateProfile = (profile) => {
-    if (!profile) return "Profile is missing";
+// Что не так с профилем — текстом на языке интерфейса (t — перевод); null — всё в порядке
+export const validateProfile = (t, profile) => {
+    if (!profile) return t("validation.missing");
 
     const thickness = Number(profile.thickness);
-    if (!Number.isFinite(thickness) || thickness <= 0) return "Thickness must be greater than 0 mm";
-    if (!Array.isArray(profile.shelves) || !profile.shelves.length) return "At least one leg is required";
-    if (!Array.isArray(profile.bends)) return "Bends are missing";
-    if (profile.shelves.length !== profile.bends.length + 1) return "Invalid profile geometry";
+    if (!Number.isFinite(thickness) || thickness <= 0) return t("validation.thickness");
+    if (!Array.isArray(profile.shelves) || !profile.shelves.length) return t("validation.noLegs");
+    if (!Array.isArray(profile.bends)) return t("validation.noBends");
+    if (profile.shelves.length !== profile.bends.length + 1) return t("validation.geometry");
 
     const invalidShelfIndex = profile.shelves.findIndex(({ length }) => {
         const value = Number(length);
@@ -15,7 +14,7 @@ export const validateProfile = (profile) => {
     });
     if (invalidShelfIndex >= 0) {
         const length = profile.shelves[invalidShelfIndex]?.length;
-        return `Leg ${invalidShelfIndex + 1}: ${length} mm — must be at least ${thickness} mm`;
+        return t("validation.leg", { n: invalidShelfIndex + 1, length, min: thickness });
     }
 
     const invalidAngleIndex = profile.bends.findIndex(({ angle }) => {
@@ -24,7 +23,7 @@ export const validateProfile = (profile) => {
     });
     if (invalidAngleIndex >= 0) {
         const angle = profile.bends[invalidAngleIndex]?.angle;
-        return `Angle ${invalidAngleIndex + 1}: ${angle}° — allowed range is 90°–180°`;
+        return t("validation.angle", { n: invalidAngleIndex + 1, angle });
     }
 
     return null;

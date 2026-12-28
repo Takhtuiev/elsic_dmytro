@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Box, Button, ButtonBase, Checkbox, IconButton, LinearProgress, ListItemText, Menu, MenuItem, Typography, useTheme } from "@mui/material";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
@@ -11,14 +12,15 @@ import { DrawingGrid, useDrawingGrid } from "./DrawingGrid";
 import { prepareSvgLayers } from "./prepareSvgLayers";
 import SvgLineChart from "../../../shared/charts/SvgLineChart";
 import { validateProfile } from "../geometry/profileValidation";
-import { formatTime } from "../ui/formatters";
+import { modelMessage } from "../simulation/modelMessage";
+import { formatDuration, formatNumber, unitText } from "../../../shared/i18n/format";
 import { calculatePlasticZoneWidth, calculateRequiredZoneWidth, findGoverningBend, formingFractionWithin } from "../simulation/bendingMetrics";
 import { useAuth } from "../../../shared/auth/AuthProvider";
 import { useHeatingSimulation } from "../simulation/useHeatingSimulation";
 import { physicsProfileOf } from "../simulation/physicsProfile";
 import { resolveMachine, useCatalog } from "../data/catalog";
 import { ChartCard, NUMERIC_SX, SectionHeader, TOUCH, TOUCH_SIZE } from "../ui/uiKit";
-import { FORMING_CENTER_TARGET, HEATING_TIME_SENSITIVITY_WARNING_S_PER_K } from "../simulation/heating2DModel";
+import { ACCURACY_MODES, FORMING_CENTER_TARGET, HEATING_TIME_SENSITIVITY_WARNING_S_PER_K } from "../simulation/heating2DModel";
 import {
     extractThemeColors,
     getLayerColors,
@@ -38,16 +40,17 @@ const NEARLY_FULL_THICKNESS = 0.8;
 
 // Графики в порядке показа; needs2D — в 1D-модели данных по ширине нет
 const CHARTS = [
-    { key: "slice", title: "Temperature through thickness" },
-    { key: "contours", title: "Cross-section isotherms", needs2D: true },
-    { key: "heaters", title: "Heater temperatures" },
-    { key: "time", title: "Temperature vs. time" },
-    { key: "width", title: "Temperature across width", needs2D: true }
+    { key: "slice", title: "charts.slice" },
+    { key: "contours", title: "charts.contours", needs2D: true },
+    { key: "heaters", title: "charts.heaters" },
+    { key: "time", title: "charts.time" },
+    { key: "width", title: "charts.width", needs2D: true }
 ];
 const NO_CHARTS = [];
 
 // Меню «Charts»: какие графики показывать; не закрывается после каждой галочки
 const ChartsMenu = ({ hidden, has2D, onToggle, saveError }) => {
+    const { t } = useTranslation();
     const [anchor, setAnchor] = useState(null);
     const available = CHARTS.filter((c) => has2D || !c.needs2D);
     const shown = available.filter((c) => !hidden.includes(c.key)).length;
@@ -61,7 +64,7 @@ const ChartsMenu = ({ hidden, has2D, onToggle, saveError }) => {
                 onClick={(e) => setAnchor(e.currentTarget)}
                 sx={{ textTransform: "none", py: 0, minHeight: 0, fontSize: "0.78rem", [TOUCH]: { minHeight: TOUCH_SIZE } }}
             >
-                Charts {shown}/{available.length}
+                {t("charts.menu", { shown, all: available.length })}
             </Button>
             <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)}
                   anchorOrigin={{ vertical: "bottom", horizontal: "right" }} transformOrigin={{ vertical: "top", horizontal: "right" }}>
@@ -71,13 +74,13 @@ const ChartsMenu = ({ hidden, has2D, onToggle, saveError }) => {
                     return (
                         <MenuItem key={c.key} dense role="menuitemcheckbox" aria-checked={checked} disabled={unavailable} onClick={() => onToggle(c.key)}>
                             <Checkbox size="small" checked={checked} tabIndex={-1} disableRipple sx={{ p: 0.5, mr: 0.5 }} />
-                            <ListItemText primary={c.title} secondary={unavailable ? "needs the 2D model" : undefined} />
+                            <ListItemText primary={t(c.title)} secondary={unavailable ? t("heating.needs2D") : undefined} />
                         </MenuItem>
                     );
                 })}
                 {saveError && (
                     <Typography component="li" sx={{ px: 2, py: 0.75, fontSize: "0.75rem", color: "warning.main", maxWidth: 260 }}>
-                        Not saved to your account — applies until the page is reloaded.
+                        {t("common.notSavedToAccount")}
                     </Typography>
                 )}
             </Menu>
@@ -86,19 +89,20 @@ const ChartsMenu = ({ hidden, has2D, onToggle, saveError }) => {
 };
 
 // Одна оценка зоны — у показателя и у требуемой ширины на графике
-const ZONE_VERDICT = { success: "OK", warning: "At the limit", error: "Too narrow" };
+const ZONE_VERDICT = { success: "heating.zoneOk", warning: "heating.zoneLimit", error: "heating.zoneNarrow" };
 
 const CHART_HEIGHT = 200;
 
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
-const fixed = (v, digits) => (isNum(v) ? v.toFixed(digits) : null);
+const fixed = (v, digits) => (isNum(v) ? formatNumber(v, digits) : null);
 
 
 // --- Шапка: деталь, материал и состояние расчёта ------------------------------
 
 const StatusBadge = ({ isCalculating, progress, status }) => {
+    const { t } = useTranslation();
     const tone = isCalculating ? "info" : status?.type === "error" ? "error" : status?.type === "warn" ? "warning" : "success";
-    const text = isCalculating ? `${progress}%` : status?.type === "error" ? "Error" : status?.type === "warn" ? "Warning" : status ? "Ready" : "—";
+    const text = isCalculating ? `${progress}%` : status?.type === "error" ? t("view.error") : status?.type === "warn" ? t("view.warning") : status ? t("view.ready") : "—";
     return (
         <Box
             sx={(theme) => ({
@@ -122,18 +126,21 @@ const StatusBadge = ({ isCalculating, progress, status }) => {
 };
 
 // Одна строка на любом экране: длинные имена обрезаются. Нажатие — правка
-const PartHeader = React.memo(({ partName, materialName, isCalculating, progress, status, onEditField, onEditMaterial }) => (
-    <Box
-        className="bend-preview-header"
-        sx={{ px: 1.5, py: 0.75, display: "flex", alignItems: "center", gap: 1.5, borderBottom: "1px solid", borderColor: "divider", flexShrink: 0 }}
-    >
-        <Typography noWrap title={partName} onClick={() => onEditField("name")} sx={{ fontSize: "0.95rem", fontWeight: 700, cursor: "pointer" }}>{partName || "Untitled part"}</Typography>
-        <Typography noWrap title={materialName} onClick={onEditMaterial} sx={{ fontSize: "0.8rem", fontWeight: 600, cursor: "pointer" }}>{materialName || "—"}</Typography>
-        <Box sx={{ ml: "auto", flexShrink: 0 }}>
-            <StatusBadge isCalculating={isCalculating} progress={progress} status={status} />
+const PartHeader = React.memo(({ partName, materialName, isCalculating, progress, status, onEditField, onEditMaterial }) => {
+    const { t } = useTranslation();
+    return (
+        <Box
+            className="bend-preview-header"
+            sx={{ px: 1.5, py: 0.75, display: "flex", alignItems: "center", gap: 1.5, borderBottom: "1px solid", borderColor: "divider", flexShrink: 0 }}
+        >
+            <Typography noWrap title={partName} onClick={() => onEditField("name")} sx={{ fontSize: "0.95rem", fontWeight: 700, cursor: "pointer" }}>{partName || t("part.untitled")}</Typography>
+            <Typography noWrap title={materialName} onClick={onEditMaterial} sx={{ fontSize: "0.8rem", fontWeight: 600, cursor: "pointer" }}>{materialName || "—"}</Typography>
+            <Box sx={{ ml: "auto", flexShrink: 0 }}>
+                <StatusBadge isCalculating={isCalculating} progress={progress} status={status} />
+            </Box>
         </Box>
-    </Box>
-));
+    );
+});
 PartHeader.displayName = "PartHeader";
 
 // --- Сообщение о проблеме -----------------------------------------------------
@@ -171,10 +178,10 @@ const Notice = ({ type, children }) => {
 
 // Части оценки ошибки
 const ERROR_PARTS = [
-    { key: "timeC", label: "time" },
-    { key: "thicknessC", label: "thickness" },
-    { key: "widthC", label: "width" },
-    { key: "picardC", label: "iterations" }
+    { key: "timeC", label: "solution.errTime" },
+    { key: "thicknessC", label: "solution.errThickness" },
+    { key: "widthC", label: "solution.errWidth" },
+    { key: "picardC", label: "solution.errIterations" }
 ];
 
 // Целое с разделением разрядов узким пробелом: 20 368 581
@@ -220,17 +227,18 @@ const Chip = ({ tone, children }) => (
 );
 
 // Ошибка против допуска: значение и плашка «сколько процентов допуска»
-const ErrorValue = ({ value, unit, digits, tolerance }) => {
+const ErrorValue = ({ value, unit, unitNote, digits, tolerance }) => {
+    const { t } = useTranslation();
     const within = isNum(tolerance) ? value <= tolerance : null;
     return (
         <Box sx={{ display: "flex", alignItems: "baseline", gap: 0.75, flexWrap: "wrap" }}>
             <Typography sx={{ ...NUMERIC_SX, fontSize: "1.25rem", fontWeight: 700, lineHeight: 1.15 }}>
-                ±{value.toFixed(digits)}
-                <Box component="span" sx={{ fontSize: "0.78rem", fontWeight: 400, color: "text.secondary", ml: 0.5 }}>{unit}</Box>
+                ±{formatNumber(value, digits)}
+                <Box component="span" sx={{ fontSize: "0.78rem", fontWeight: 400, color: "text.secondary", ml: 0.5 }}>{unitNote ?? unitText(unit)}</Box>
             </Typography>
             {within != null && (
                 <Chip tone={within ? "success" : "warning"}>
-                    {within ? "✓" : "▲"} {Math.round((100 * value) / tolerance)}% of {+tolerance.toFixed(3)} {unit.split(" ")[0]}
+                    {within ? "✓" : "▲"} {t("solution.ofTolerance", { p: Math.round((100 * value) / tolerance), tolerance: +tolerance.toFixed(3), unit: unitText(unit) })}
                 </Chip>
             )}
         </Box>
@@ -240,6 +248,7 @@ const ErrorValue = ({ value, unit, digits, tolerance }) => {
 // Точность: ошибка температуры и из чего она складывается в самой нагруженной точке (сумма частей там равна
 // оценке) — серой строкой в скобках; ошибка времени нагрева, если оно не задано; граница зоны — для справки
 const AccuracyPanel = ({ accuracy }) => {
+    const { t } = useTranslation();
     const bound = accuracy?.errorBoundC;
     if (!isNum(bound)) return null;
     const b = accuracy.errorBoundBreakdown;
@@ -248,31 +257,31 @@ const AccuracyPanel = ({ accuracy }) => {
 
     return (
         <Box sx={{ minWidth: 0 }}>
-            <PanelTitle>Accuracy</PanelTitle>
+            <PanelTitle>{t("solution.accuracy")}</PanelTitle>
             <ErrorValue value={bound} unit="K" digits={3} tolerance={accuracy.errorTargetK} />
             {shown.length > 0 && (
                 <Typography sx={{ ...NUMERIC_SX, fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.35, mt: 0.25 }}>
                     ({shown.map((p, i) => (
                         <React.Fragment key={p.key}>
                             {i > 0 && ", "}
-                            <Box component="span" sx={{ whiteSpace: "nowrap" }}>{`${p.label} ${p.value.toFixed(3)}`}</Box>
+                            <Box component="span" sx={{ whiteSpace: "nowrap" }}>{`${t(p.label)} ${formatNumber(p.value, 3)}`}</Box>
                         </React.Fragment>
                     ))})
                 </Typography>
             )}
             {isNum(accuracy.heatingTimeErrorS) && (
                 <Box sx={{ mt: 0.5 }}>
-                    <ErrorValue value={accuracy.heatingTimeErrorS} unit="s of heating time" digits={2} tolerance={accuracy.heatingTimeToleranceS} />
+                    <ErrorValue value={accuracy.heatingTimeErrorS} unit="s" unitNote={t("solution.sOfHeating")} digits={2} tolerance={accuracy.heatingTimeToleranceS} />
                 </Box>
             )}
             {isNum(accuracy.bendZoneBoundaryPosMm) && isNum(accuracy.bendingZoneBoundaryErrorMm) && (
                 <Typography sx={{ ...NUMERIC_SX, fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.35, mt: 0.25 }}>
-                    bending zone boundary ±{accuracy.bendingZoneBoundaryErrorMm.toFixed(3)} mm
+                    {t("solution.boundary", { w: formatNumber(accuracy.bendingZoneBoundaryErrorMm, 3) })}
                 </Typography>
             )}
             {isNum(perK) && perK > HEATING_TIME_SENSITIVITY_WARNING_S_PER_K && (
                 <Box sx={{ mt: 0.5 }}>
-                    <Chip tone="warning">▲ Near equilibrium: 1 K ≈ {Math.round(perK)} s of heating time</Chip>
+                    <Chip tone="warning">{t("solution.equilibrium", { s: Math.round(perK) })}</Chip>
                 </Box>
             )}
         </Box>
@@ -299,7 +308,7 @@ const Stat = ({ label, value, unit, note, sub, subTitle, tone, emphasis, hero, s
         >
             {value ?? "—"}
             {unit && value != null && (
-                <Box component="span" sx={{ fontWeight: 400, fontSize: "0.75rem", color: "text.secondary" }}>{` ${unit}`}</Box>
+                <Box component="span" sx={{ fontWeight: 400, fontSize: "0.75rem", color: "text.secondary" }}>{` ${unitText(unit)}`}</Box>
             )}
             {note && (
                 <Box component="span" sx={{ fontWeight: 400, fontSize: "0.75rem", color: "text.secondary" }}>{` (${note})`}</Box>
@@ -353,8 +362,9 @@ const PhaseCell = ({ value, selected, onClick, title, tone, big, stretch }) => (
 // разброс min – max по фазе регулятора. Все значения — кнопки: выбранный случай показывают графики и
 // показатели ниже; значения основного расчёта видны всегда. Пока идёт поиск по фазе — прогресс
 // Вторая строка — величина, которой задана цель нагрева (targetValueC); при заданном времени — холодная точка
-const TARGET_LABELS = { [FORMING_CENTER_TARGET]: "Mean at bending", surfaceTemperature: "Surface at end" };
+const TARGET_LABELS = { [FORMING_CENTER_TARGET]: "phase.meanAtBending", surfaceTemperature: "phase.surfaceAtEnd" };
 const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC, formingRangeC, targetType }) => {
+    const { t } = useTranslation();
     // wrap — на узком экране подпись переносится, а не обрезается
     const caption = (text, sx, wrap) => (
         <Typography noWrap={!wrap} sx={{ fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.3, ...(wrap && { whiteSpace: { xs: "normal", sm: "nowrap" } }), ...sx }}>{text}</Typography>
@@ -368,25 +378,25 @@ const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC, form
     const r = status === "done" ? phaseRange.range : null;
     const showPhase = status === "running" || (r && r.peakSurface?.min && r.peakSurface?.max);
     const rows = [
-        { label: "Hot surface", fmt: (v) => `${v.toFixed(1)} °C`, mean: mean?.peakC, min: r?.peakSurface?.min, max: r?.peakSurface?.max, kMin: "pmin", kMax: "pmax", checkLimit: true },
-        { label: TARGET_LABELS[targetType] ?? "Cold point", fmt: (v) => `${v.toFixed(1)} °C`, mean: mean?.targetC, min: r?.targetValue?.min, max: r?.targetValue?.max, kMin: "tmin", kMax: "tmax", checkUnder: true }
+        { label: t("phase.hotSurface"), fmt: (v) => `${formatNumber(v, 1)} °C`, mean: mean?.peakC, min: r?.peakSurface?.min, max: r?.peakSurface?.max, kMin: "pmin", kMax: "pmax", checkLimit: true },
+        { label: t(TARGET_LABELS[targetType] ?? "phase.coldPoint"), fmt: (v) => `${formatNumber(v, 1)} °C`, mean: mean?.targetC, min: r?.targetValue?.min, max: r?.targetValue?.max, kMin: "tmin", kMax: "tmax", checkUnder: true }
     ];
     const toneOf = (row, v) => (row.checkLimit && over(v) ? "error" : row.checkUnder && under(v) ? "warning" : undefined);
-    const toneNote = (row, v) => (row.checkLimit && over(v) ? ` — above the decomposition temperature ${limit} °C`
+    const toneNote = (row, v) => (row.checkLimit && over(v) ? t("phase.aboveDecomposition", { t: limit })
         : row.checkUnder && under(v) ? (Number.isFinite(formMin) && v < formMin
-            ? ` — below the minimum forming temperature ${formMin} °C: the sheet is underheated`
-            : ` — above the maximum forming temperature ${formMax} °C`) : "");
-    const meanTitle = "Main result: heaters at the mean regulator temperature, without oscillation — practically the average over all phases. Click to show its charts.";
+            ? t("phase.underheated", { t: formMin })
+            : t("phase.overheated", { t: formMax })) : "");
+    const meanTitle = t("phase.meanHint");
     const extreme = (row, pt, k) => (pt
         ? <PhaseCell key={k} value={row.fmt(pt.value)} tone={toneOf(row, pt.value)}
                      selected={view === k} onClick={() => onChange(view === k ? null : k)}
-                     title={`Heated ${formatTime(r.heatingTimeS)} at PID phase ${formatTime(pt.phase)}${pt.side ? `, ${pt.side} surface` : ""}${toneNote(row, pt.value)}. Click to show all charts at this phase.`} />
+                     title={t("phase.pointHint", { time: formatDuration(r.heatingTimeS), phase: formatDuration(pt.phase), side: pt.side ? t(pt.side === "top" ? "phase.sideTop" : "phase.sideBottom") : "", note: toneNote(row, pt.value) })} />
         : <span key={k} />);
     const pct = status === "running" && phaseRange.total ? Math.min(100, (100 * (phaseRange.done || 0)) / phaseRange.total) : 0;
     return (
         // на очень узком экране — прокрутка по горизонтали вместо обрезки
         <Box sx={(theme) => ({ gridColumn: "1 / -1", minWidth: 0, overflowX: "auto", pt: 1, borderTop: "1px solid", borderColor: theme.palette.divider })}
-             title={r ? `PID phase range over the whole regulator cycle (${formatTime(r.period)}): ${r.runs} 2D simulations${r.runs1D ? ` + ${r.runs1D} through-thickness (1D) to locate the phases` : ""}` : undefined}>
+             title={r ? `${t("phase.rangeHint", { period: formatDuration(r.period), runs: r.runs })}${r.runs1D ? t("phase.rangeHint1D", { runs: r.runs1D }) : ""}` : undefined}>
             <Box sx={{
                 display: "grid", columnGap: { xs: 0.25, sm: 0.5 }, rowGap: 0.5, alignItems: "center", justifyContent: "start", minWidth: 0,
                 // на телефоне столбцы сжимаются до ширины значения (≈ 4.1rem), промежутки — меньше: вся таблица ≈ 270 px
@@ -395,10 +405,10 @@ const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC, form
                     : { xs: "auto minmax(4.1rem, 9rem)", sm: "auto 9rem" }
             }}>
                 <span />
-                {caption("Mean heaters", { px: { xs: 0.5, sm: 1 } }, true)}
+                {caption(t("phase.mean"), { px: { xs: 0.5, sm: 1 } }, true)}
                 {showPhase && <>
                     <span />
-                    {caption("By PID phase, same heating time: min – max", { gridColumn: "span 3", px: { xs: 0.5, sm: 1 } }, true)}
+                    {caption(t("phase.byPhase"), { gridColumn: "span 3", px: { xs: 0.5, sm: 1 } }, true)}
                 </>}
                 {rows.map((row, i) => (
                     <React.Fragment key={row.label}>
@@ -451,11 +461,12 @@ const SubNum = ({ children }) => (
 // одному. Нажатие открывает вид гиба на чертеже; повторное — другой конец у упора, затем закрыть.
 // На бумаге — таблица всех гибов. stopLeg — какой конец детали стоит у упора
 const SETUP_COLUMNS = [
-    { key: "stopPosition", label: "Stop position", unit: "mm", digits: 2, hero: true },
-    { key: "barLowering", label: "Bar lowering", unit: "mm", digits: 2 },
-    { key: "bendAngle", label: "Bend angle", unit: "°", digits: 1 }
+    { key: "stopPosition", label: "bends.stop", unit: "mm", digits: 2, hero: true },
+    { key: "barLowering", label: "bends.bar", unit: "mm", digits: 2 },
+    { key: "bendAngle", label: "bends.angle", unit: "°", digits: 1 }
 ];
 const BendSetupBar = ({ rows, onSelect }) => {
+    const { t } = useTranslation();
     const selected = rows.find((r) => r.selected);
     return (
         <Box className="no-print" sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 3, rowGap: 0.75, px: { xs: 0.75, sm: 1.5 }, pt: 1 }}>
@@ -465,7 +476,7 @@ const BendSetupBar = ({ rows, onSelect }) => {
                         key={r.index}
                         aria-pressed={r.selected}
                         onClick={() => onSelect(r.index)}
-                        title={r.selected ? "Click: other end at the stop, then close the bend view" : `Show bend ${r.index + 1} on the drawing and its machine setup`}
+                        title={r.selected ? t("bends.selectedHint") : t("bends.showHint", { n: r.index + 1 })}
                         sx={(theme) => ({
                             ...NUMERIC_SX, fontSize: "0.85rem", gap: 0.75, px: 1.25, minHeight: 32, [TOUCH]: { minHeight: TOUCH_SIZE },
                             borderRadius: 1, border: "1px solid", borderColor: r.selected ? "primary.main" : "divider",
@@ -474,20 +485,20 @@ const BendSetupBar = ({ rows, onSelect }) => {
                             "&:hover": { borderColor: "primary.main" }
                         })}
                     >
-                        <b>B{r.index + 1}</b>{r.angle}°
+                        <b>B{r.index + 1}</b>{formatNumber(r.angle)}°
                     </ButtonBase>
                 ))}
             </Box>
             {selected && (
                 <Box sx={{ display: "flex", columnGap: { xs: 1.75, sm: 3 } }}>
                     {[
-                        ...SETUP_COLUMNS.map((c) => ({ ...c, value: fixed(selected.params?.[c.key], c.digits) })),
-                        { key: "stopLeg", label: "At the stop", value: `L${selected.stopLeg} end` }
+                        ...SETUP_COLUMNS.map((c) => ({ ...c, label: t(c.label), value: fixed(selected.params?.[c.key], c.digits) })),
+                        { key: "stopLeg", label: t("bends.atStop"), value: t("bends.legEnd", { n: selected.stopLeg }) }
                     ].map((c) => (
                         <Box key={c.key}>
                             <Typography noWrap sx={{ fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.2 }}>{c.label}</Typography>
                             <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.9rem", fontWeight: c.hero ? 700 : 400, lineHeight: 1.3 }}>
-                                {c.value ?? "—"}{c.value && c.unit && (c.unit === "°" ? "°" : <Box component="span" sx={{ fontSize: "0.75rem", color: "text.secondary" }}> {c.unit}</Box>)}
+                                {c.value ?? "—"}{c.value && c.unit && (c.unit === "°" ? "°" : <Box component="span" sx={{ fontSize: "0.75rem", color: "text.secondary" }}> {unitText(c.unit)}</Box>)}
                             </Typography>
                         </Box>
                     ))}
@@ -496,38 +507,41 @@ const BendSetupBar = ({ rows, onSelect }) => {
         </Box>
     );
 };
-const BendSetupTable = ({ rows }) => (
-    <Box
-        component="table"
-        sx={(theme) => ({
-            mx: 1.5, width: `calc(100% - ${theme.spacing(3)})`,
-            borderCollapse: "separate", borderSpacing: 0, border: "1px solid", borderColor: "divider", borderRadius: 1,
-            "& th, & td": { px: 1.25, py: 0.6, textAlign: "right", whiteSpace: "nowrap" },
-            "& th": { fontSize: "0.75rem", fontWeight: 400, color: "text.secondary", lineHeight: 1.3 },
-            "& td": { ...NUMERIC_SX, fontSize: "0.85rem", borderTop: "1px solid", borderColor: "divider" },
-            "& th:first-of-type, & td:first-of-type": { textAlign: "left" }
-        })}
-    >
-        <thead>
-            <tr>
-                <th>Bend</th>
-                {SETUP_COLUMNS.map((c) => <th key={c.key}>{c.label}, {c.unit}</th>)}
-                <th>At the stop</th>
-            </tr>
-        </thead>
-        <tbody>
-            {rows.map((r) => (
-                <tr key={r.index}>
-                    <td><b>B{r.index + 1}</b> {r.angle}°</td>
-                    {SETUP_COLUMNS.map((c) => (
-                        <Box component="td" key={c.key} sx={{ fontWeight: c.hero ? 700 : 400 }}>{fixed(r.params?.[c.key], c.digits) ?? "—"}</Box>
-                    ))}
-                    <td>L{r.stopLeg} end</td>
+const BendSetupTable = ({ rows }) => {
+    const { t } = useTranslation();
+    return (
+        <Box
+            component="table"
+            sx={(theme) => ({
+                mx: 1.5, width: `calc(100% - ${theme.spacing(3)})`,
+                borderCollapse: "separate", borderSpacing: 0, border: "1px solid", borderColor: "divider", borderRadius: 1,
+                "& th, & td": { px: 1.25, py: 0.6, textAlign: "right", whiteSpace: "nowrap" },
+                "& th": { fontSize: "0.75rem", fontWeight: 400, color: "text.secondary", lineHeight: 1.3 },
+                "& td": { ...NUMERIC_SX, fontSize: "0.85rem", borderTop: "1px solid", borderColor: "divider" },
+                "& th:first-of-type, & td:first-of-type": { textAlign: "left" }
+            })}
+        >
+            <thead>
+                <tr>
+                    <th>{t("bends.bend")}</th>
+                    {SETUP_COLUMNS.map((c) => <th key={c.key}>{t(c.label)}, {unitText(c.unit)}</th>)}
+                    <th>{t("bends.atStop")}</th>
                 </tr>
-            ))}
-        </tbody>
-    </Box>
-);
+            </thead>
+            <tbody>
+                {rows.map((r) => (
+                    <tr key={r.index}>
+                        <td><b>B{r.index + 1}</b> {formatNumber(r.angle)}°</td>
+                        {SETUP_COLUMNS.map((c) => (
+                            <Box component="td" key={c.key} sx={{ fontWeight: c.hero ? 700 : 400 }}>{fixed(r.params?.[c.key], c.digits) ?? "—"}</Box>
+                        ))}
+                        <td>{t("bends.legEnd", { n: r.stopLeg })}</td>
+                    </tr>
+                ))}
+            </tbody>
+        </Box>
+    );
+};
 
 // Рамка секции с сеткой показателей
 const StatPanel = ({ children, columns = "repeat(auto-fill, minmax(8.5rem, 1fr))" }) => (
@@ -552,6 +566,7 @@ const StatPanel = ({ children, columns = "repeat(auto-fill, minmax(8.5rem, 1fr))
 );
 
 const SolverPanel = ({ metrics }) => {
+    const { t } = useTranslation();
     const { calculationTimeMs, iterations, cpuWorkloadUnits, grid } = metrics;
     const steps = iterations?.totalTimeSteps;
     const rejected = iterations?.rejectedTimeSteps;
@@ -563,17 +578,17 @@ const SolverPanel = ({ metrics }) => {
 
     return (
         <Box sx={{ minWidth: 0 }}>
-            <PanelTitle>Solver</PanelTitle>
+            <PanelTitle>{t("solution.solver")}</PanelTitle>
             <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", columnGap: 1.5, rowGap: 0.75 }}>
-                <Stat label={split ? "Mesh (heat→pause)" : "Mesh"} value={meshValue} />
-                <Stat label="Time steps" value={isNum(steps) ? String(steps) : null} note={rejected > 0 ? `${rejected} rej.` : undefined} />
+                <Stat label={split ? t("solution.meshBoth") : t("solution.mesh")} value={meshValue} />
+                <Stat label={t("solution.steps")} value={isNum(steps) ? String(steps) : null} note={rejected > 0 ? t("solution.rejected", { n: rejected }) : undefined} />
                 <Stat
-                    label="Iterations"
+                    label={t("solution.iterations")}
                     value={isNum(picard) ? String(picard) : null}
-                    note={isNum(picard) && steps > 0 ? `${(picard / steps).toFixed(1)}/step` : undefined}
+                    note={isNum(picard) && steps > 0 ? t("solution.perStep", { n: formatNumber(picard / steps, 1) }) : undefined}
                 />
-                <Stat label="Workload" value={formatGrouped(cpuWorkloadUnits)} unit="ops" emphasis span={2} />
-                <Stat label="Wall time" value={isNum(calculationTimeMs) ? calculationTimeMs.toFixed(0) : null} unit="ms" />
+                <Stat label={t("solution.workload")} value={formatGrouped(cpuWorkloadUnits)} unit="ops" emphasis span={2} />
+                <Stat label={t("solution.wallTime")} value={isNum(calculationTimeMs) ? calculationTimeMs.toFixed(0) : null} unit="ms" />
             </Box>
         </Box>
     );
@@ -587,6 +602,7 @@ const readSolutionOpen = () => {
 };
 
 const SolutionSection = React.memo(({ metrics, thickness }) => {
+    const { t } = useTranslation();
     const [open, setOpen] = useState(readSolutionOpen);
     const toggle = () => setOpen((v) => {
         try { window.localStorage.setItem(SOLUTION_OPEN_KEY, v ? "0" : "1"); } catch { /* недоступно */ }
@@ -595,17 +611,15 @@ const SolutionSection = React.memo(({ metrics, thickness }) => {
     if (!metrics) return null;
     const accuracy = metrics.accuracy;
     const summary = [
-        isNum(accuracy?.errorBoundC) && `±${accuracy.errorBoundC.toFixed(3)} K`,
-        isNum(accuracy?.heatingTimeErrorS) && `±${accuracy.heatingTimeErrorS.toFixed(2)} s`,
-        isNum(metrics.calculationTimeMs) && `${metrics.calculationTimeMs.toFixed(0)} ms`
+        isNum(accuracy?.errorBoundC) && `±${formatNumber(accuracy.errorBoundC, 3)} ${unitText("K")}`,
+        isNum(accuracy?.heatingTimeErrorS) && `±${formatNumber(accuracy.heatingTimeErrorS, 2)} ${unitText("s")}`,
+        isNum(metrics.calculationTimeMs) && `${metrics.calculationTimeMs.toFixed(0)} ${unitText("ms")}`
     ].filter(Boolean).join(" · ");
-    const mode = accuracy?.accuracyMode && typeof accuracy.accuracyMode === "string"
-        ? accuracy.accuracyMode.charAt(0).toUpperCase() + accuracy.accuracyMode.slice(1)
-        : null;
+    const mode = ACCURACY_MODES.includes(accuracy?.accuracyMode) ? t(`sim.${accuracy.accuracyMode}`) : null;
     return (
         <Box className="no-print">
             <SectionHeader
-                title="Solution"
+                title={t("solution.title")}
                 action={(
                     <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
                         {!open && summary && (
@@ -627,7 +641,7 @@ const SolutionSection = React.memo(({ metrics, thickness }) => {
                                 {mode}
                             </Box>
                         )}
-                        <IconButton className="no-print" size="small" onClick={toggle} aria-label={open ? "Collapse solution details" : "Expand solution details"} aria-expanded={open} sx={{ p: 0.25 }}>
+                        <IconButton className="no-print" size="small" onClick={toggle} aria-label={open ? t("solution.collapse") : t("solution.expand")} aria-expanded={open} sx={{ p: 0.25 }}>
                             <ExpandMoreIcon fontSize="small" sx={{ transform: open ? "rotate(180deg)" : "none", transition: "transform 0.15s" }} />
                         </IconButton>
                     </Box>
@@ -680,6 +694,7 @@ function pressedField(drawing, { clientX, clientY, nativeEvent }) {
 }
 
 const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulation, rotationPreview, onHeatingTimeChange, activeField, onEditField, onEditMaterial, drawingRef, isDrawingSticky, blankBar, editor, simulationBar, simulationSettingsButton, tools }) => {
+    const { t } = useTranslation();
     const theme = useTheme();
     const containerRef = useRef(null);
     // null — блок чертежа ещё не измерен. Под другой размер чертёж не строится: масштаб и подписи зависят от
@@ -694,7 +709,7 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
         hiddenCharts: hiddenCharts.includes(key) ? hiddenCharts.filter((k) => k !== key) : [...hiddenCharts, key]
     });
 
-    const validationError = useMemo(() => validateProfile(profile), [profile]);
+    const validationError = useMemo(() => validateProfile(t, profile), [t, profile]);
     const view = profile?.view;
 
     const kFactor = profile?.machine?.kFactor ?? 0;
@@ -740,7 +755,7 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
         return next && lastPhysicsRef.current;
     }, [profile?.thickness, profile?.material, profile?.machine, boxProfiles, profile?.simulation]);
 
-    const thicknessError = Number(profile?.thickness) > 0 ? null : "Thickness must be greater than 0 mm";
+    const thicknessError = Number(profile?.thickness) > 0 ? null : t("validation.thickness");
     // просмотр при фазе экстремума ("pmin" | "pmax") с временем нагрева основного расчёта; null — основной
     // расчёт (средняя температура ТЭНов).
     // Сбрасывается при изменении параметров
@@ -807,18 +822,18 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
     );
 
     const timeDynamicsChart = useMemo(
-        () => buildTimeDynamicsChart(rawData, heatTimeSec, processYAxis, themeColors, layerColors),
-        [rawData, heatTimeSec, processYAxis, themeColors, layerColors]
+        () => buildTimeDynamicsChart(rawData, heatTimeSec, processYAxis, themeColors, layerColors, t),
+        [rawData, heatTimeSec, processYAxis, themeColors, layerColors, t]
     );
 
     const heaterDynamicsChart = useMemo(
-        () => buildHeaterDynamicsChart(rawData, themeColors, layerColors, profile?.machine?.name, shownPhase),
-        [rawData, themeColors, layerColors, profile?.machine?.name, shownPhase]
+        () => buildHeaterDynamicsChart(rawData, themeColors, layerColors, profile?.machine?.name, shownPhase, t),
+        [rawData, themeColors, layerColors, profile?.machine?.name, shownPhase, t]
     );
 
     const spatialCharts = useMemo(
-        () => buildSpatialCharts(rawData, baseYAxis, processYAxis, kFactor, themeColors, layerColors),
-        [rawData, baseYAxis, processYAxis, kFactor, themeColors, layerColors]
+        () => buildSpatialCharts(rawData, baseYAxis, processYAxis, kFactor, themeColors, layerColors, t),
+        [rawData, baseYAxis, processYAxis, kFactor, themeColors, layerColors, t]
     );
 
     // --- Показатели ---
@@ -854,19 +869,21 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
             halfWidth: spatialCharts.bendZoneHalfWidth,
             requiredWidth: requiredZoneWidth,
             requiredColor: zoneColor,
-            colors: themeColors
+            colors: themeColors,
+            t
         }),
-        [spatialCharts, requiredZoneWidth, zoneColor, themeColors]
+        [spatialCharts, requiredZoneWidth, zoneColor, themeColors, t]
     );
 
     // Сечение: границы зоны деформации
     const contoursChart = useMemo(
         () => spatialCharts?.contours2D && withDeformationZoneOverlay(spatialCharts.contours2D, {
             width: requiredZoneWidth,
-            label: governingBend && (profile?.bends?.length ?? 0) > 1 ? `Deformation zone B${governingBend.index + 1}` : "Deformation zone",
-            colors: themeColors
+            bendNumber: governingBend && (profile?.bends?.length ?? 0) > 1 ? governingBend.index + 1 : undefined,
+            colors: themeColors,
+            t
         }),
-        [spatialCharts, requiredZoneWidth, governingBend, profile?.bends?.length, themeColors]
+        [spatialCharts, requiredZoneWidth, governingBend, profile?.bends?.length, themeColors, t]
     );
 
     const status = result2D?.status;
@@ -953,45 +970,45 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                     <>
                         <BendSetupBar rows={bendSetups} onSelect={onSelectBend} />
                         <Box className="print-only print-block">
-                            <SectionHeader title="Bends · machine setup" />
+                            <SectionHeader title={t("bends.title")} />
                             <BendSetupTable rows={bendSetups} />
                         </Box>
                     </>
                 )}
 
                 <Box className="print-block">
-                    <SectionHeader title="Heating" action={simulationSettingsButton} />
+                    <SectionHeader title={t("heating.title")} action={simulationSettingsButton} />
                     {/* Зона: «need» — нужная ширина по самому требовательному гибу (при нескольких — его номер)
                         и запас; полностью — в подсказке */}
                     <StatPanel>
                         {simulationBar}
                         <Stat
-                            label="Heating time"
-                            value={isNum(shownTimeS) ? formatTime(shownTimeS) : null}
-                            sub={isNum(heatingDeltaT) ? <>ΔT = <SubNum>{heatingDeltaT.toFixed(1)} °C</SubNum></> : undefined}
+                            label={t("heating.time")}
+                            value={isNum(shownTimeS) ? formatDuration(shownTimeS) : null}
+                            sub={isNum(heatingDeltaT) ? <>{"ΔT = "}<SubNum>{formatNumber(heatingDeltaT, 1)} °C</SubNum></> : undefined}
                             tone={status?.type === "error" ? "error" : undefined}
                             hero
                         />
-                        <Stat label="ΔT after pause" value={fixed(pauseDeltaT, 1)} unit="°C" emphasis />
+                        <Stat label={t("heating.deltaAfterPause")} value={fixed(pauseDeltaT, 1)} unit="°C" emphasis />
                         <Stat
-                            label="Bending zone"
-                            value={rawData && hasWidthField ? (Number.isFinite(plasticZoneWidth) ? fixed(plasticZoneWidth, 1) : "0.0") : null}
+                            label={t("heating.zone")}
+                            value={rawData && hasWidthField ? (Number.isFinite(plasticZoneWidth) ? fixed(plasticZoneWidth, 1) : formatNumber(0, 1)) : null}
                             unit="mm"
-                            badge={zoneTone && <Chip tone={zoneTone}>{ZONE_VERDICT[zoneTone]}</Chip>}
+                            badge={zoneTone && <Chip tone={zoneTone}>{t(ZONE_VERDICT[zoneTone])}</Chip>}
                             emphasis
-                            sub={rawData && !hasWidthField ? "needs the 2D model" : rawData && Number.isFinite(requiredZoneWidth) ? (
+                            sub={rawData && !hasWidthField ? t("heating.needs2D") : rawData && Number.isFinite(requiredZoneWidth) ? (
                                 <>
-                                    need <SubNum>{fixed(requiredZoneWidth, 1)}</SubNum>
-                                    {governingBend && (profile?.bends?.length ?? 0) > 1 && ` for B${governingBend.index + 1}`}
-                                    {zoneTone !== "success" && Number.isFinite(formingFraction) && <> · <SubNum>{Math.floor(formingFraction * 100)}%</SubNum> of thickness</>}
+                                    {t("heating.need")} <SubNum>{fixed(requiredZoneWidth, 1)}</SubNum>
+                                    {governingBend && (profile?.bends?.length ?? 0) > 1 && " " + t("heating.forBend", { n: governingBend.index + 1 })}
+                                    {zoneTone !== "success" && Number.isFinite(formingFraction) && <> · <SubNum>{Math.floor(formingFraction * 100)}%</SubNum> {t("heating.ofThickness")}</>}
                                 </>
                             ) : undefined}
                             subTitle={(hasWidthField && [
-                                Number.isFinite(requiredZoneWidth) && `Required ${fixed(requiredZoneWidth, 1)} mm`,
-                                zoneMargin != null && `margin ${zoneMargin >= 0 ? "+" : "−"}${Math.abs(zoneMargin).toFixed(1)} mm`,
-                                zoneShort && Number.isFinite(formingFraction) && `at the edge of the required zone ${Math.floor(formingFraction * 100)}% of the thickness is ≥ ${Math.round(spatialCharts?.bendZoneLevel)} °C`,
-                                Number.isFinite(spatialCharts?.bendZoneLevel) && `full thickness ≥ ${Math.round(spatialCharts.bendZoneLevel)} °C`,
-                                governingBend && `bend ${governingBend.index + 1}: ${Math.round(180 - governingBend.angle)}°, r ${toolRadius} mm`
+                                Number.isFinite(requiredZoneWidth) && t("heating.requiredWidth", { w: fixed(requiredZoneWidth, 1) }),
+                                zoneMargin != null && t("heating.margin", { m: `${zoneMargin >= 0 ? "+" : "−"}${formatNumber(Math.abs(zoneMargin), 1)}` }),
+                                zoneShort && Number.isFinite(formingFraction) && t("heating.edgeShare", { p: Math.floor(formingFraction * 100), temp: Math.round(spatialCharts?.bendZoneLevel) }),
+                                Number.isFinite(spatialCharts?.bendZoneLevel) && t("heating.fullThickness", { temp: Math.round(spatialCharts.bendZoneLevel) }),
+                                governingBend && t("heating.bendInfo", { n: governingBend.index + 1, angle: Math.round(180 - governingBend.angle), r: toolRadius })
                             ].filter(Boolean).join(" · ")) || undefined}
                         />
                         <HeatingSummary targetType={profile?.simulation?.target?.type} mean={meanResult} phaseRange={phaseRange} view={phaseView} onChange={setPhaseView}
@@ -1001,17 +1018,23 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
 
                     {phaseOverheat && (
                         <Notice type="warn">
-                            At an unfavourable PID phase ({formatTime(phaseOverheat.phase)}) the {phaseOverheat.side} surface reaches {phaseOverheat.value.toFixed(1)} °C{Number.isFinite(phaseOverheat.time) ? ` at ${formatTime(phaseOverheat.time)} of heating` : ""} — above the decomposition temperature {decompositionC} °C.
+                            {t(Number.isFinite(phaseOverheat.time) ? "heating.overheatAt" : "heating.overheat", {
+                                phase: formatDuration(phaseOverheat.phase),
+                                side: t(phaseOverheat.side === "top" ? "heating.sideTop" : "heating.sideBottom"),
+                                value: formatNumber(phaseOverheat.value, 1),
+                                time: formatDuration(phaseOverheat.time),
+                                limit: decompositionC
+                            })}
                         </Notice>
                     )}
-                    {status?.type && status.type !== "ok" && status.message && (
-                        <Notice type={status.type}>{status.message}</Notice>
+                    {status?.type && status.type !== "ok" && status.code && (
+                        <Notice type={status.type}>{modelMessage(t, status)}</Notice>
                     )}
-                    {(result2D?.warnings || []).map((w) => <Notice key={w} type="warn">{w}</Notice>)}
+                    {(result2D?.warnings || []).map((w, i) => <Notice key={i} type="warn">{modelMessage(t, w)}</Notice>)}
                 </Box>
 
                 <Box className={charts.length ? undefined : "no-print"}>
-                    <SectionHeader title="Thermal analysis" action={<ChartsMenu hidden={hiddenCharts} has2D={hasWidthField} onToggle={toggleChart} saveError={settingsError} />} />
+                    <SectionHeader title={t("charts.title")} action={<ChartsMenu hidden={hiddenCharts} has2D={hasWidthField} onToggle={toggleChart} saveError={settingsError} />} />
                 </Box>
                 {charts.length > 0 && (
                         <Box sx={{ position: "relative", px: 1.5 }}>
@@ -1020,7 +1043,7 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                                     className="no-print"
                                     variant="determinate"
                                     value={progress}
-                                    aria-label="Simulation progress"
+                                    aria-label={t("view.progress")}
                                     sx={{ position: "absolute", top: -6, left: 12, right: 12, height: 2, borderRadius: 1 }}
                                 />
                             )}
@@ -1034,7 +1057,7 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                                 }}
                             >
                                 {charts.map(({ key, title, chart }) => (
-                                    <ChartCard key={key} title={title}>
+                                    <ChartCard key={key} title={t(title)}>
                                         <SvgLineChart chart={chart} maxHeight={CHART_HEIGHT} framed={false} />
                                     </ChartCard>
                                 ))}
@@ -1047,9 +1070,9 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                 {charts.length === 0 && isCalculating && (
                     <Box sx={{ px: 1.5, pt: 1.5 }}>
                         <Typography sx={{ fontSize: "0.8rem", color: "text.secondary", mb: 0.75 }}>
-                            2D simulation in progress…
+                            {t("view.running")}
                         </Typography>
-                        <LinearProgress variant="determinate" value={progress} aria-label="Simulation progress" sx={{ height: 3, borderRadius: 1 }} />
+                        <LinearProgress variant="determinate" value={progress} aria-label={t("view.progress")} sx={{ height: 3, borderRadius: 1 }} />
                     </Box>
                 )}
 

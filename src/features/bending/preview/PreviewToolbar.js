@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { Box, Divider, IconButton, Slider, Tooltip, Typography } from "@mui/material";
 import FlipIcon from "@mui/icons-material/Flip";
 import PrintIcon from "@mui/icons-material/Print";
@@ -27,6 +28,7 @@ const PreviewToolbar = React.memo(({
     onRotationCommitted,
     onMirror
 }) => {
+    const { t } = useTranslation();
     const locked = bendIndex >= 0;
     const { holdLight } = useColorMode();
 
@@ -47,7 +49,7 @@ const PreviewToolbar = React.memo(({
         >
             {/* на самых узких экранах места хватает только ползунку и кнопкам */}
             <Typography noWrap sx={{ flexShrink: 0, fontSize: "0.75rem", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "text.secondary", "@media (max-width: 22rem)": { display: "none" } }}>
-                {locked ? `Bend ${bendIndex + 1}` : "Rotation"}
+                {locked ? t("view.bend", { n: bendIndex + 1 }) : t("view.rotation")}
             </Typography>
 
             <Slider
@@ -57,7 +59,7 @@ const PreviewToolbar = React.memo(({
                 step={1}
                 size="small"
                 disabled={locked}
-                aria-label="Profile rotation"
+                aria-label={t("view.profileRotation")}
                 onChange={(_, value) => onRotationChange(value)}
                 onChangeCommitted={(_, value) => onRotationCommitted(value)}
                 sx={{
@@ -74,11 +76,11 @@ const PreviewToolbar = React.memo(({
                 {formatAngle(rotation)}
             </Typography>
 
-            <Tooltip title="Reset rotation">
+            <Tooltip title={t("view.resetRotation")}>
                 <span>
                     <IconButton
                         size="small"
-                        aria-label="Reset rotation"
+                        aria-label={t("view.resetRotation")}
                         disabled={locked || !Number(rotation)}
                         onClick={() => onRotationCommitted(0)}
                     >
@@ -87,11 +89,11 @@ const PreviewToolbar = React.memo(({
                 </span>
             </Tooltip>
 
-            <Tooltip title={mirrored ? "Mirrored — click to restore" : "Mirror"}>
+            <Tooltip title={mirrored ? t("view.mirrored") : t("view.mirror")}>
                 <span>
                     <IconButton
                         size="small"
-                        aria-label="Mirror"
+                        aria-label={t("view.mirror")}
                         aria-pressed={mirrored}
                         disabled={locked}
                         onClick={onMirror}
@@ -104,8 +106,8 @@ const PreviewToolbar = React.memo(({
 
             <Divider orientation="vertical" flexItem sx={{ my: 1 }} />
 
-            <Tooltip title="Print (fit to one page)">
-                <IconButton size="small" aria-label="Print" onClick={() => printOnePage(holdLight)}>
+            <Tooltip title={t("view.printHint")}>
+                <IconButton size="small" aria-label={t("view.print")} onClick={() => printOnePage(holdLight)}>
                     <PrintIcon fontSize="small" />
                 </IconButton>
             </Tooltip>

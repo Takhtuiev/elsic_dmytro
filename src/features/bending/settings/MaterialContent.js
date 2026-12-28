@@ -1,47 +1,49 @@
 // Справочник материалов (из базы): выбор сверху, под ним свойства по группам — на тех же местах, что в окне правки
 import React, { useCallback, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Box } from "@mui/material";
 import { useSelector } from "react-redux";
 import { selectCurrentDialog } from "../../../app/store/dialogSlice";
 import { sameCatalogItem } from "../data/catalog";
-import { PropertyTable, useListKeyboardNav, TABLES_GRID_SX } from "./settingsKit";
+import { PropertyTable, useListKeyboardNav, TABLES_GRID_SX, fieldText } from "./settingsKit";
 import { LibraryPicker, useLibraryEditing } from "./libraryEditing";
 
 export const MATERIAL_SECTIONS = [
     {
-        title: "Thermal",
+        title: "material.thermal",
         props: [
-            { key: "density", label: "Density", unit: "kg/m³" },
-            { key: "thermalConductivity", label: "Thermal conductivity", unit: "W/(m·K)" },
-            { key: "specificHeat", label: "Specific heat", unit: "J/(kg·K)" }
+            { key: "density", label: "material.density", unit: "kg/m³" },
+            { key: "thermalConductivity", label: "material.conductivity", unit: "W/(m·K)" },
+            { key: "specificHeat", label: "material.specificHeat", unit: "J/(kg·K)" }
         ]
     },
     {
-        title: "Glass transition",
+        title: "material.glass",
         props: [
-            { key: "glassTransitionTemp", label: "Glass transition temp. Tg", unit: "°C" },
-            { key: "tgSpecificHeatJumpFactor", label: "Heat capacity jump at Tg", unit: "×", hint: "specific heat above Tg relative to below", step: 0.01 },
-            { key: "tgTransitionWidthC", label: "Transition width", unit: "°C", hint: "temperature range of the jump" }
+            { key: "glassTransitionTemp", label: "material.tg", unit: "°C" },
+            { key: "tgSpecificHeatJumpFactor", label: "material.jump", unit: "×", hint: "material.jumpHint", step: 0.01 },
+            { key: "tgTransitionWidthC", label: "material.transition", unit: "°C", hint: "material.transitionHint" }
         ]
     },
     {
-        title: "Process temperatures",
+        title: "material.process",
         props: [
-            { key: "minFormingTemp", label: "Min. forming temp.", unit: "°C", hint: "bend zone: full thickness above it" },
-            { key: "maxFormingTemp", label: "Max. forming temp.", unit: "°C" },
-            { key: "decompositionTemp", label: "Decomposition temp.", unit: "°C", hint: "surface must stay below" }
+            { key: "minFormingTemp", label: "material.minForming", unit: "°C", hint: "material.minFormingHint" },
+            { key: "maxFormingTemp", label: "material.maxForming", unit: "°C" },
+            { key: "decompositionTemp", label: "material.decomposition", unit: "°C", hint: "material.decompositionHint" }
         ]
     },
     {
-        title: "Surface",
+        title: "material.surface",
         props: [
-            { key: "emissivity", label: "Emissivity", unit: "", hint: "0 … 1", step: 0.01, max: 1 },
-            { key: "surfaceReflectance", label: "Surface reflectance", unit: "", hint: "0 … 1", step: 0.01, max: 1 }
+            { key: "emissivity", label: "material.emissivity", unit: "", hint: "material.range01", step: 0.01, max: 1 },
+            { key: "surfaceReflectance", label: "material.reflectance", unit: "", hint: "material.range01", step: 0.01, max: 1 }
         ]
     }
 ];
 
 export default function MaterialContent({ value, onChange }) {
+    const { t } = useTranslation();
     const currentDialog = useSelector(selectCurrentDialog);
     const editing = useLibraryEditing("material", value, onChange);
     const { entries } = editing;
@@ -53,14 +55,14 @@ export default function MaterialContent({ value, onChange }) {
 
     return (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-            <LibraryPicker label="Material" value={value} selectedIndex={selectedIndex} onSelect={select} editing={editing} />
+            <LibraryPicker label={t("material.title")} value={value} selectedIndex={selectedIndex} onSelect={select} editing={editing} />
             {value?.name && (
                 <>
                     <Box sx={TABLES_GRID_SX}>
                         {MATERIAL_SECTIONS.map((section) => {
                             // незаданное свойство — прочерк: строки стоят там же, где в окне правки
-                            const rows = section.props.map((p) => ({ key: p.key, label: p.label, hint: p.hint, unit: p.unit, value: value?.[p.key] }));
-                            return <PropertyTable key={section.title} title={section.title} rows={rows} />;
+                            const rows = section.props.map((p) => ({ key: p.key, ...fieldText(t, p), unit: p.unit, value: value?.[p.key] }));
+                            return <PropertyTable key={section.title} title={t(section.title)} rows={rows} />;
                         })}
                     </Box>
                 </>

@@ -2,6 +2,7 @@
 // Начало — левый нижний угол детали. Размер клетки — скобкой по нижней стороне одной из клеток в свободном
 // углу. Не печатается
 import React, { memo, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { MONO_FONT } from "../ui/uiKit";
 import { clipLength } from "./dimensionPlacement";
 
@@ -38,9 +39,9 @@ function drawingSegments(layers) {
 }
 
 // Скобка с подписью — у того угла, где меньше всего линий чертежа под ними
-function cellLabel({ view, origin, step, pxPerMm, layers }) {
+function cellLabel({ view, origin, step, pxPerMm, layers }, t) {
     const px = (v) => v / pxPerMm;
-    const text = `grid ${step} mm`;
+    const text = t("view.grid", { step });
     const textWidth = px(text.length * LABEL_PX * 0.6);
     const segments = drawingSegments(layers);
     const candidates = CORNERS.map(([right, top]) => {
@@ -69,7 +70,7 @@ function cellLabel({ view, origin, step, pxPerMm, layers }) {
 }
 
 // Сетка для видимой части чертежа: viewBox вписан в контейнер по центру (xMidYMid meet), поля вокруг тоже видны
-export function drawingGrid(svgData, containerSize) {
+export function drawingGrid(svgData, containerSize, t) {
     if (!svgData || !(containerSize?.width > 0) || !(containerSize?.height > 0)) return null;
     const [x, y, w, h] = svgData.viewBox.split(/\s+/).map(Number);
     const pxPerMm = Math.min(containerSize.width / w, containerSize.height / h);
@@ -86,10 +87,13 @@ export function drawingGrid(svgData, containerSize) {
     };
     lines(view.left, view.right, origin.x, (v) => `M${v} ${view.top}V${view.bottom}`);
     lines(view.top, view.bottom, origin.y, (v) => `M${view.left} ${v}H${view.right}`);
-    return { ...paths, label: cellLabel({ view, origin, step, pxPerMm, layers }) };
+    return { ...paths, label: cellLabel({ view, origin, step, pxPerMm, layers }, t) };
 }
 
-export const useDrawingGrid = (svgData, containerSize) => useMemo(() => drawingGrid(svgData, containerSize), [svgData, containerSize]);
+export const useDrawingGrid = (svgData, containerSize) => {
+    const { t } = useTranslation();
+    return useMemo(() => drawingGrid(svgData, containerSize, t), [svgData, containerSize, t]);
+};
 
 const MINOR_OPACITY = 0.035;
 const MAJOR_OPACITY = 0.08;

@@ -71,8 +71,8 @@ export const useHeatingSimulation = (physicsProfile, validationError, phaseOverr
         let isCancelled = false;
         const requestId = ++requestRef.current;
 
-        const fail = (message) => {
-            setResult2D({ status: { type: "error", message }, geometryData: null });
+        const fail = () => {
+            setResult2D({ status: { type: "error", code: "failed" }, geometryData: null });
             setProgress(0);
             setIsCalculating(false);
         };
@@ -122,7 +122,7 @@ export const useHeatingSimulation = (physicsProfile, validationError, phaseOverr
 
                 if (error || type === "ERROR") {
                     console.error("Heating worker error:", error);
-                    fail(error || "Critical calculation error");
+                    fail();
                 } else {
                     // Успешный расчёт ("ok") или физическое предупреждение ("warn")
                     // viewPhase — при какой фазе посчитан (null — средняя температура ТЭНов)
@@ -141,7 +141,7 @@ export const useHeatingSimulation = (physicsProfile, validationError, phaseOverr
                 dropWorker();
                 if (isCancelled) return;
                 console.error("Heating worker error:", event);
-                fail(event?.message || "Calculation worker failed");
+                fail();
             };
 
             if (isDone) {
