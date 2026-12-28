@@ -678,7 +678,7 @@ function pressedField(drawing, { clientX, clientY, nativeEvent }) {
     return field;
 }
 
-const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulation, rotationPreview, onHeatingTimeChange, activeField, onEditField, onEditMaterial, drawingRef, isEditing, blankBar, editor, tools }) => {
+const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulation, rotationPreview, onHeatingTimeChange, activeField, onEditField, onEditMaterial, drawingRef, isDrawingSticky, blankBar, editor, tools }) => {
     const theme = useTheme();
     const containerRef = useRef(null);
     // null — блок чертежа ещё не измерен. Под другой размер чертёж не строится: масштаб и подписи зависят от
@@ -912,10 +912,10 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
             />
 
             {/* Чертёж на фоне масштабной сетки, под ним — размер заготовки; на узком экране там же раскрывается ввод.
-                Пока правят, чертёж стоит вверху экрана, а поля листаются под ним. Если экран в ширину больше, чем
+                Пока он открыт, чертёж стоит вверху экрана, а поля листаются под ним. Если экран в ширину больше, чем
                 в высоту (телефон боком, открыта клавиатура), места на это нет */}
-            <Box ref={drawingRef} sx={isEditing ? { "& input": { scrollMarginBottom: "8px", [PORTRAIT]: { scrollMarginTop: `calc(${DRAWING_HEIGHT} + 56px)` } } } : undefined}>
-                <Box sx={isEditing ? { [PORTRAIT]: { position: "sticky", top: 0, zIndex: 2, bgcolor: "background.paper" } } : undefined}>
+            <Box ref={drawingRef} sx={isDrawingSticky ? { "& input": { scrollMarginBottom: "8px", [PORTRAIT]: { scrollMarginTop: `calc(${DRAWING_HEIGHT} + 56px)` } } } : undefined}>
+                <Box sx={isDrawingSticky ? { [PORTRAIT]: { position: "sticky", top: 0, zIndex: 2, bgcolor: "background.paper" } } : undefined}>
                     <Box
                         ref={containerRef}
                         className="bend-preview-drawing"

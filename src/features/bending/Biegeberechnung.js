@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import {
     Box,
     Button,
@@ -18,7 +17,6 @@ import AddIcon from "@mui/icons-material/Add";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import EditIcon from "@mui/icons-material/EditOutlined";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
-import KeyboardArrowUpIcon from "@mui/icons-material/KeyboardArrowUp";
 import TuneIcon from "@mui/icons-material/Tune";
 import InsightsIcon from "@mui/icons-material/Insights";
 import MenuBookIcon from "@mui/icons-material/MenuBookOutlined";
@@ -28,6 +26,7 @@ import { useNavigate } from "react-router-dom";
 import ProfileRow from "./editor/ProfileRow";
 import PreviewToolbar from "./preview/PreviewToolbar";
 import BendingPreview from "./preview/BendingPreview";
+import useFold from "./ui/useFold";
 import { SectionHeader, NUMERIC_SX, TOUCH, TOUCH_SIZE } from "./ui/uiKit";
 import { calculateMass } from "./simulation/bendingMetrics";
 import {
@@ -53,6 +52,7 @@ const EDITOR_WIDTH = "23rem";
 // Для скрипта — только экран: лист бумаги тоже узкий, но печать не должна перестраивать страницу
 const NARROW_QUERY = "(max-width: 52rem)";
 const NARROW = `@media ${NARROW_QUERY}`;
+const SMALLEST = "@media (max-width: 22rem)";
 const PAGE_GAP = 1.5;
 const THICKNESS_PRESETS = [2, 3, 4, 5, 6, 8, 10];
 
@@ -250,31 +250,34 @@ const lastPartId = () => { try { return window.localStorage.getItem(LAST_PART_KE
 
 const toolSx = { textTransform: "none", [TOUCH]: { minHeight: TOUCH_SIZE } };
 
-// Строка под чертежом: заготовка (длина × ширина × толщина) и её масса; на бумаге — ещё радиус инструмента.
+// Строка под чертежом: заготовка — длина, ширина, толщина — и её масса; на бумаге — ещё радиус инструмента.
 // На узком экране (onToggle) она же открывает и закрывает ввод
 const BlankBar = ({ isOpen, onToggle, blankLength, width, thickness, mass, toolRadius }) => {
     const size = (v) => (Number(v) > 0 ? String(Number(v)) : "—");
     const items = [
-        { label: "Blank L × W × T, mm", value: `${Number.isFinite(blankLength) ? blankLength.toFixed(2) : "—"} × ${size(width)} × ${size(thickness)}` },
+        { label: "Blank, mm", value: Number.isFinite(blankLength) ? blankLength.toFixed(2) : "—" },
+        { label: "Width, mm", value: size(width) },
+        { label: "Thickness, mm", value: size(thickness) },
         { label: "Mass, kg", value: Number.isFinite(mass) ? mass.toFixed(3) : "—" },
         { label: "Tool radius, mm", value: size(toolRadius), className: "print-only" }
     ];
-    const sx = { width: "100%", minHeight: 44, px: 1.5, display: "flex", alignItems: "center", gap: 1, borderTop: "1px solid", borderColor: "divider" };
+    const captionSx = { fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.2 };
+    const sx = { width: "100%", minHeight: 46, px: 1.5, display: "flex", alignItems: "center", columnGap: 3, borderTop: "1px solid", borderColor: "divider", [SMALLEST]: { px: 0.75 } };
     const figures = items.map(({ label, value, className }) => (
-        <Box key={label} className={className} sx={{ textAlign: "left", mr: onToggle ? 0.5 : 2 }}>
-            <Typography noWrap sx={{ fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.2 }}>{label}</Typography>
+        <Box key={label} className={className} sx={{ textAlign: "left" }}>
+            <Typography noWrap sx={captionSx}>{label}</Typography>
             <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.875rem", fontWeight: 700, lineHeight: 1.3, color: "text.primary" }}>{value}</Typography>
         </Box>
     ));
     if (!onToggle) return <Box sx={sx}>{figures}</Box>;
     return (
-        <ButtonBase aria-expanded={isOpen} onClick={onToggle} sx={{ ...sx, justifyContent: "flex-start", color: "primary.main" }}>
-            <EditIcon className="no-print" fontSize="small" />
-            {/* на самых узких экранах — только карандаш: место нужно цифрам */}
-            <Typography className="no-print" sx={{ fontSize: "0.9rem", fontWeight: 600, "@media (max-width: 22rem)": { display: "none" } }}>Edit</Typography>
-            <Box className="no-print" sx={{ flex: 1 }} />
+        <ButtonBase aria-expanded={isOpen} onClick={onToggle} sx={{ ...sx, justifyContent: "space-between", columnGap: 0.5, color: "primary.main" }}>
+            <Box className="no-print" sx={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+                <EditIcon sx={{ fontSize: "1.1rem" }} />
+                <Typography sx={{ ...captionSx, color: "inherit", fontWeight: 600 }}>Edit</Typography>
+            </Box>
             {figures}
-            {isOpen ? <KeyboardArrowUpIcon className="no-print" /> : <KeyboardArrowDownIcon className="no-print" />}
+            <KeyboardArrowDownIcon className="no-print" sx={{ transform: isOpen ? "rotate(180deg)" : "none", transition: (theme) => theme.transitions.create("transform") }} />
         </ButtonBase>
     );
 };
@@ -611,15 +614,9 @@ function BendingWorkspace({ initialState }) {
 
     // Узкий экран: ввод под чертежом открыт или свёрнут
     const isNarrow = useMediaQuery(`screen and ${NARROW_QUERY}`, { noSsr: true });
-    const [isEditorOpen, setIsEditorOpen] = useState(false);
     const editorRef = useRef(null);
     const drawingRef = useRef(null); // чертёж со вводом под ним
-
-    const toggleEditor = useCallback(() => {
-        // свернули, пролистав ввод вниз, — вернуться к чертежу, а не оказаться посреди графиков
-        if (isEditorOpen && drawingRef.current.getBoundingClientRect().top < 0) drawingRef.current.scrollIntoView();
-        setIsEditorOpen(!isEditorOpen);
-    }, [isEditorOpen]);
+    const { isOpen: isEditorOpen, fold: foldEditor, foldRef, foldSx } = useFold(drawingRef);
 
     // Клавиатура телефона уменьшила экран — поле с курсором остаётся на виду
     useEffect(() => {
@@ -638,15 +635,23 @@ function BendingWorkspace({ initialState }) {
     // Нажали размер на чертеже или имя детали над ним: курсор сразу в поле, старое значение выделено
     const editField = useCallback((field) => {
         // клавиатура на телефоне появляется, только если курсор поставлен сразу, в этом же нажатии
-        if (isNarrow) flushSync(() => setIsEditorOpen(true));
+        if (isNarrow && !isEditorOpen) foldEditor(true);
         const input = editorRef.current.querySelector(`[data-field="${field}"]`);
         if (!input) return;
         input.focus({ preventScroll: true });
         input.select();
-        // чертёж — в самый верх: под ним остаётся место для полей и клавиатуры
-        if (isNarrow) drawingRef.current.scrollIntoView();
-        input.scrollIntoView({ block: "nearest" });
-    }, [isNarrow]);
+        if (!isNarrow) {
+            input.scrollIntoView({ block: "nearest" });
+            return;
+        }
+        // чертёж — в самый верх: под ним остаётся место для полей и клавиатуры; если поля всё равно не видно — дальше до него.
+        // Место поля известно сразу, хотя ввод ещё раскрывается
+        const top = Math.max(
+            drawingRef.current.getBoundingClientRect().top,
+            input.getBoundingClientRect().bottom + parseFloat(getComputedStyle(input).scrollMarginBottom) - window.innerHeight
+        );
+        window.scrollBy({ top, behavior: "smooth" });
+    }, [isNarrow, isEditorOpen, foldEditor]);
 
     const blankLength = useMemo(() => calculateBlankLength(geometryProfile), [geometryProfile]);
     const mass = calculateMass(blankLength, Number(width), Number(thickness), Number(material?.density));
@@ -848,9 +853,9 @@ function BendingWorkspace({ initialState }) {
                         onEditField={editField}
                         onEditMaterial={openMaterialDialog}
                         drawingRef={drawingRef}
-                        isEditing={isNarrow && isEditorOpen}
+                        isDrawingSticky={isNarrow}
                         blankBar={(
-                            <BlankBar isOpen={isEditorOpen} onToggle={isNarrow ? toggleEditor : undefined} blankLength={blankLength} width={width}
+                            <BlankBar isOpen={isEditorOpen} onToggle={isNarrow ? () => foldEditor(!isEditorOpen) : undefined} blankLength={blankLength} width={width}
                                       thickness={thickness} mass={mass} toolRadius={machine?.rTool} />
                         )}
                         tools={(
@@ -860,8 +865,10 @@ function BendingWorkspace({ initialState }) {
                             </Box>
                         )}
                         editor={isNarrow && (
-                            <Box {...editorProps} className="no-print" sx={{ display: isEditorOpen ? "block" : "none", pb: 1.5, borderTop: "1px solid", borderColor: "divider" }}>
-                                {editor}
+                            <Box ref={foldRef} className="no-print" sx={foldSx}>
+                                <Box {...editorProps} sx={{ pb: 1.5, borderTop: "1px solid", borderColor: "divider" }}>
+                                    {editor}
+                                </Box>
                             </Box>
                         )}
                     />
