@@ -13,7 +13,7 @@ import { prepareSvgLayers } from "./prepareSvgLayers";
 import SvgLineChart from "../../../shared/charts/SvgLineChart";
 import { validateProfile } from "../geometry/profileValidation";
 import { modelMessage } from "../simulation/modelMessage";
-import { formatDuration, formatNumber, unitText } from "../../../shared/i18n/format";
+import { formatDate, formatDuration, formatNumber, unitText } from "../../../shared/i18n/format";
 import { calculatePlasticZoneWidth, calculateRequiredZoneWidth, findGoverningBend, formingFractionWithin } from "../simulation/bendingMetrics";
 import { useAuth } from "../../../shared/auth/AuthProvider";
 import { useHeatingSimulation } from "../simulation/useHeatingSimulation";
@@ -125,18 +125,38 @@ const StatusBadge = ({ isCalculating, progress, status }) => {
     );
 };
 
-// Одна строка на любом экране: длинные имена обрезаются. Нажатие — правка
-const PartHeader = React.memo(({ partName, materialName, isCalculating, progress, status, onEditField, onEditMaterial }) => {
+// Для чего расчёт: деталь, материал, машина. Нажатие — правка. В узком блоке материал и машина — второй строкой;
+// ширина берётся у самого блока, а не у экрана: на бумагу с телефона он выводится широким. На бумаге вместо «Готово» —
+// дата, а у машины её данные, от которых зависят размеры
+const NARROW_HEADER = "@container (max-width: 34rem)";
+const PartHeader = React.memo(({ partName, materialName, machine, isCalculating, progress, status, onEditField, onEditMaterial, onEditMachine }) => {
     const { t } = useTranslation();
+    const isReady = !isCalculating && status?.type === "ok";
+    const nameSx = { fontSize: "0.8rem", fontWeight: 600, cursor: "pointer", minWidth: 0 };
+    const captionSx = { fontSize: "0.75rem", fontWeight: 400, color: "text.secondary", mr: 0.5, [NARROW_HEADER]: { display: "none" } };
     return (
-        <Box
-            className="bend-preview-header"
-            sx={{ px: 1.5, py: 0.75, display: "flex", alignItems: "center", gap: 1.5, borderBottom: "1px solid", borderColor: "divider", flexShrink: 0 }}
-        >
-            <Typography noWrap title={partName} onClick={() => onEditField("name")} sx={{ fontSize: "0.95rem", fontWeight: 700, cursor: "pointer" }}>{partName || t("part.untitled")}</Typography>
-            <Typography noWrap title={materialName} onClick={onEditMaterial} sx={{ fontSize: "0.8rem", fontWeight: 600, cursor: "pointer" }}>{materialName || "—"}</Typography>
-            <Box sx={{ ml: "auto", flexShrink: 0 }}>
-                <StatusBadge isCalculating={isCalculating} progress={progress} status={status} />
+        <Box sx={{ containerType: "inline-size", flexShrink: 0 }}>
+            <Box className="bend-preview-header" sx={{ px: 1.5, py: 0.75, display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 2, borderBottom: "1px solid", borderColor: "divider" }}>
+                <Typography noWrap title={partName} onClick={() => onEditField("name")} sx={{ fontSize: "0.95rem", fontWeight: 700, cursor: "pointer", flexShrink: 1, minWidth: 0, [NARROW_HEADER]: { flex: 1 } }}>
+                    {partName || t("part.untitled")}
+                </Typography>
+                <Box sx={{ display: "flex", alignItems: "baseline", columnGap: 2, minWidth: 0, [NARROW_HEADER]: { order: 1, width: "100%", columnGap: 1.5 } }}>
+                    <Typography noWrap title={materialName} onClick={onEditMaterial} sx={nameSx}>
+                        <Box component="span" sx={captionSx}>{t("material.title")}</Box>{materialName || "—"}
+                    </Typography>
+                    <Typography noWrap title={machine?.name} onClick={onEditMachine} sx={nameSx}>
+                        <Box component="span" sx={captionSx}>{t("machine.title")}</Box>{machine?.name || "—"}
+                    </Typography>
+                    {isNum(machine?.rTool) && (
+                        <Typography className="print-only" noWrap sx={{ ...NUMERIC_SX, fontSize: "0.75rem", color: "text.secondary" }}>
+                            {t("profile.toolRadius", { r: machine.rTool, k: machine.kFactor ?? "—" })}
+                        </Typography>
+                    )}
+                </Box>
+                <Box sx={{ ml: "auto", flexShrink: 0 }}>
+                    <Box className={isReady ? "no-print" : undefined}><StatusBadge isCalculating={isCalculating} progress={progress} status={status} /></Box>
+                    {isReady && <Typography className="print-only" sx={{ fontSize: "0.8rem", color: "text.secondary" }}>{formatDate(Date.now())}</Typography>}
+                </Box>
             </Box>
         </Box>
     );
@@ -457,14 +477,31 @@ const SubNum = ({ children }) => (
     <Box component="span" sx={{ fontWeight: 600 }}>{children}</Box>
 );
 
-// Настройка станка. На экране — кнопки гибов с углом, как на чертеже, и настройка выбранного: гибы делают по
+// Настройка машины по гибам. На экране — кнопки гибов с углом, как на чертеже, и настройка выбранного: гибы делают по
 // одному. Нажатие открывает вид гиба на чертеже; повторное — другой конец у упора, затем закрыть.
-// На бумаге — таблица всех гибов. stopLeg — какой конец детали стоит у упора
-const SETUP_COLUMNS = [
+// На бумаге нажать нельзя — там настройка каждого гиба. stopLeg — какой конец детали стоит у упора
+const SETUP_FIGURES = [
     { key: "stopPosition", label: "bends.stop", unit: "mm", digits: 2, hero: true },
     { key: "barLowering", label: "bends.bar", unit: "mm", digits: 2 },
     { key: "bendAngle", label: "bends.angle", unit: "°", digits: 1 }
 ];
+const bendChipSx = { ...NUMERIC_SX, fontSize: "0.85rem", gap: 0.75, px: 1.25, minHeight: 32, borderRadius: 1, border: "1px solid", borderColor: "divider" };
+const BendName = ({ row }) => <><b>B{row.index + 1}</b>{formatNumber(row.angle)}°</>;
+const BendFigures = ({ row }) => {
+    const { t } = useTranslation();
+    const figures = [
+        ...SETUP_FIGURES.map((f) => ({ ...f, label: t(f.label), value: fixed(row.params?.[f.key], f.digits) })),
+        { key: "stopLeg", label: t("bends.atStop"), value: t("bends.legEnd", { n: row.stopLeg }) }
+    ];
+    return figures.map((f) => (
+        <Box key={f.key}>
+            <Typography noWrap sx={{ fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.2 }}>{f.label}</Typography>
+            <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.9rem", fontWeight: f.hero ? 700 : 400, lineHeight: 1.3 }}>
+                {f.value ?? "—"}{f.value && f.unit && (f.unit === "°" ? "°" : <Box component="span" sx={{ fontSize: "0.75rem", fontWeight: 400, color: "text.secondary" }}> {unitText(f.unit)}</Box>)}
+            </Typography>
+        </Box>
+    ));
+};
 const BendSetupBar = ({ rows, onSelect }) => {
     const { t } = useTranslation();
     const selected = rows.find((r) => r.selected);
@@ -478,70 +515,32 @@ const BendSetupBar = ({ rows, onSelect }) => {
                         onClick={() => onSelect(r.index)}
                         title={r.selected ? t("bends.selectedHint") : t("bends.showHint", { n: r.index + 1 })}
                         sx={(theme) => ({
-                            ...NUMERIC_SX, fontSize: "0.85rem", gap: 0.75, px: 1.25, minHeight: 32, [TOUCH]: { minHeight: TOUCH_SIZE },
-                            borderRadius: 1, border: "1px solid", borderColor: r.selected ? "primary.main" : "divider",
-                            color: r.selected ? "primary.main" : "text.primary",
-                            bgcolor: r.selected ? alpha(theme.palette.primary.main, 0.1) : "transparent",
+                            ...bendChipSx, [TOUCH]: { minHeight: TOUCH_SIZE },
+                            ...(r.selected && { borderColor: "primary.main", color: "primary.main", bgcolor: alpha(theme.palette.primary.main, 0.1) }),
                             "&:hover": { borderColor: "primary.main" }
                         })}
                     >
-                        <b>B{r.index + 1}</b>{formatNumber(r.angle)}°
+                        <BendName row={r} />
                     </ButtonBase>
                 ))}
             </Box>
-            {selected && (
-                <Box sx={{ display: "flex", columnGap: { xs: 1.75, sm: 3 } }}>
-                    {[
-                        ...SETUP_COLUMNS.map((c) => ({ ...c, label: t(c.label), value: fixed(selected.params?.[c.key], c.digits) })),
-                        { key: "stopLeg", label: t("bends.atStop"), value: t("bends.legEnd", { n: selected.stopLeg }) }
-                    ].map((c) => (
-                        <Box key={c.key}>
-                            <Typography noWrap sx={{ fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.2 }}>{c.label}</Typography>
-                            <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.9rem", fontWeight: c.hero ? 700 : 400, lineHeight: 1.3 }}>
-                                {c.value ?? "—"}{c.value && c.unit && (c.unit === "°" ? "°" : <Box component="span" sx={{ fontSize: "0.75rem", color: "text.secondary" }}> {unitText(c.unit)}</Box>)}
-                            </Typography>
-                        </Box>
-                    ))}
+            {selected && <Box sx={{ display: "flex", columnGap: { xs: 1.75, sm: 3 } }}><BendFigures row={selected} /></Box>}
+        </Box>
+    );
+};
+// Два гиба в ряд; одинаковые столбцы — числа стоят друг под другом
+const BendSetupPrint = ({ rows }) => (
+    <Box className="print-only">
+        <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", columnGap: 4, rowGap: 1, px: 1.5, pt: 1 }}>
+            {rows.map((r) => (
+                <Box key={r.index} sx={{ display: "grid", gridTemplateColumns: "6rem repeat(4, minmax(0, 1fr))", columnGap: 1.5, alignItems: "center" }}>
+                    <Box sx={{ ...bendChipSx, display: "flex", alignItems: "center", justifyContent: "center" }}><BendName row={r} /></Box>
+                    <BendFigures row={r} />
                 </Box>
-            )}
+            ))}
         </Box>
-    );
-};
-const BendSetupTable = ({ rows }) => {
-    const { t } = useTranslation();
-    return (
-        <Box
-            component="table"
-            sx={(theme) => ({
-                mx: 1.5, width: `calc(100% - ${theme.spacing(3)})`,
-                borderCollapse: "separate", borderSpacing: 0, border: "1px solid", borderColor: "divider", borderRadius: 1,
-                "& th, & td": { px: 1.25, py: 0.6, textAlign: "right", whiteSpace: "nowrap" },
-                "& th": { fontSize: "0.75rem", fontWeight: 400, color: "text.secondary", lineHeight: 1.3 },
-                "& td": { ...NUMERIC_SX, fontSize: "0.85rem", borderTop: "1px solid", borderColor: "divider" },
-                "& th:first-of-type, & td:first-of-type": { textAlign: "left" }
-            })}
-        >
-            <thead>
-                <tr>
-                    <th>{t("bends.bend")}</th>
-                    {SETUP_COLUMNS.map((c) => <th key={c.key}>{t(c.label)}, {unitText(c.unit)}</th>)}
-                    <th>{t("bends.atStop")}</th>
-                </tr>
-            </thead>
-            <tbody>
-                {rows.map((r) => (
-                    <tr key={r.index}>
-                        <td><b>B{r.index + 1}</b> {formatNumber(r.angle)}°</td>
-                        {SETUP_COLUMNS.map((c) => (
-                            <Box component="td" key={c.key} sx={{ fontWeight: c.hero ? 700 : 400 }}>{fixed(r.params?.[c.key], c.digits) ?? "—"}</Box>
-                        ))}
-                        <td>{t("bends.legEnd", { n: r.stopLeg })}</td>
-                    </tr>
-                ))}
-            </tbody>
-        </Box>
-    );
-};
+    </Box>
+);
 
 // Рамка секции с сеткой показателей
 const StatPanel = ({ children, columns = "repeat(auto-fill, minmax(8.5rem, 1fr))" }) => (
@@ -693,7 +692,7 @@ function pressedField(drawing, { clientX, clientY, nativeEvent }) {
     return field;
 }
 
-const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulation, rotationPreview, onHeatingTimeChange, activeField, onEditField, onEditMaterial, drawingRef, isDrawingSticky, blankBar, editor, simulationBar, simulationSettingsButton, tools }) => {
+const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulation, rotationPreview, onHeatingTimeChange, activeField, onEditField, onEditMaterial, onEditMachine, drawingRef, isDrawingSticky, blankBar, editor, simulationBar, simulationSettingsButton, tools }) => {
     const { t } = useTranslation();
     const theme = useTheme();
     const containerRef = useRef(null);
@@ -910,11 +909,13 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
             <PartHeader
                 partName={profile?.name}
                 materialName={profile?.material?.name}
+                machine={profile?.machine}
                 isCalculating={isCalculating}
                 progress={progress}
                 status={status}
                 onEditField={onEditField}
                 onEditMaterial={onEditMaterial}
+                onEditMachine={onEditMachine}
             />
 
             {/* Чертёж на фоне масштабной сетки, под ним — размер заготовки; на узком экране там же раскрывается ввод.
@@ -969,14 +970,11 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                 {bendSetups?.length > 0 && !validationError && (
                     <>
                         <BendSetupBar rows={bendSetups} onSelect={onSelectBend} />
-                        <Box className="print-only print-block">
-                            <SectionHeader title={t("bends.title")} />
-                            <BendSetupTable rows={bendSetups} />
-                        </Box>
+                        <BendSetupPrint rows={bendSetups} />
                     </>
                 )}
 
-                <Box className="print-block">
+                <Box>
                     <SectionHeader title={t("heating.title")} action={simulationSettingsButton} />
                     {/* Зона: «need» — нужная ширина по самому требовательному гибу (при нескольких — его номер)
                         и запас; полностью — в подсказке */}

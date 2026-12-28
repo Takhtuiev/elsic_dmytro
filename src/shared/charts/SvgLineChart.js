@@ -775,7 +775,8 @@ function ViewSwitch({ views, active, onSelect, width, palette }) {
     const total = widths.reduce((a, b) => a + b, 0);
     let x = width - 4 - total;
     return (
-        <g fontSize={VIEW_FONT} role="radiogroup">
+        <>
+        <g className="no-print" fontSize={VIEW_FONT} role="radiogroup">
             <rect x={x} y={3} width={total} height={17} rx={3} fill="none" stroke={palette.divider} />
             {views.map((v, i) => {
                 const x0 = x;
@@ -806,6 +807,11 @@ function ViewSwitch({ views, active, onSelect, width, palette }) {
                 );
             })}
         </g>
+        {/* на бумаге переключать нечего — только название вида */}
+        <text className="print-only" x={width - 4} y={11.5} fontSize={VIEW_FONT} fontWeight={700} textAnchor="end" dominantBaseline="central" fill={palette.text.primary}>
+            {views.find((v) => v.key === active)?.label}
+        </text>
+        </>
     );
 }
 

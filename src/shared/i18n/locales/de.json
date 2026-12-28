@@ -318,7 +318,6 @@
     "width": "Breite, mm",
     "thickness": "Dicke, mm",
     "mass": "Masse, kg",
-    "toolRadius": "Werkzeugradius, mm",
     "other": "Andere …",
     "edit": "Ändern"
   },
@@ -424,8 +423,6 @@
     "running": "2D-Berechnung läuft …"
   },
   "bends": {
-    "title": "Biegungen · Maschineneinstellung",
-    "bend": "Biegung",
     "stop": "Anschlagposition",
     "bar": "Balkenabsenkung",
     "angle": "Biegewinkel",

@@ -248,7 +248,7 @@ const toolSx = { textTransform: "none", [TOUCH]: { minHeight: TOUCH_SIZE } };
 
 // Строка под чертежом: заготовка — длина, ширина, толщина — и её масса; на бумаге — ещё радиус инструмента.
 // Толщина меняется прямо здесь. На узком экране (onToggle) строка открывает и закрывает ввод
-const BlankBar = ({ isOpen, onToggle, blankLength, width, thickness, mass, toolRadius, onThicknessChange, onEditThickness }) => {
+const BlankBar = ({ isOpen, onToggle, blankLength, width, thickness, mass, onThicknessChange, onEditThickness }) => {
     const { t } = useTranslation();
     const [menuAnchor, setMenuAnchor] = useState(null);
     const size = (v) => (Number(v) > 0 ? formatNumber(Number(v)) : "—");
@@ -288,7 +288,6 @@ const BlankBar = ({ isOpen, onToggle, blankLength, width, thickness, mass, toolR
                 </MenuItem>
             </PresetMenu>
             <Figure label={t("bar.mass")} value={Number.isFinite(mass) ? formatNumber(mass, 3) : "—"} />
-            <Figure className="print-only" label={t("bar.toolRadius")} value={size(toolRadius)} />
             {onToggle && <KeyboardArrowDownIcon className="no-print" sx={{ transform: isOpen ? "rotate(180deg)" : "none", transition: (theme) => theme.transitions.create("transform") }} />}
         </Box>
     );
@@ -854,11 +853,12 @@ function BendingWorkspace({ initialState }) {
                         activeField={activeField}
                         onEditField={editField}
                         onEditMaterial={openMaterialDialog}
+                        onEditMachine={openMachineDialog}
                         drawingRef={drawingRef}
                         isDrawingSticky={isNarrow}
                         blankBar={(
                             <BlankBar isOpen={isEditorOpen} onToggle={isNarrow ? () => foldEditor(!isEditorOpen) : undefined} blankLength={blankLength} width={width}
-                                      thickness={thickness} mass={mass} toolRadius={machine?.rTool}
+                                      thickness={thickness} mass={mass}
                                       onThicknessChange={setThickness} onEditThickness={() => editField("thickness")} />
                         )}
                         simulationBar={<SimulationBar simulation={simulation} material={material} heatingTimeS={heatingTimeS} onChange={applySimulation} saveError={settingsError} />}

@@ -318,7 +318,6 @@
     "width": "Width, mm",
     "thickness": "Thickness, mm",
     "mass": "Mass, kg",
-    "toolRadius": "Tool radius, mm",
     "other": "Other…",
     "edit": "Edit"
   },
@@ -424,8 +423,6 @@
     "running": "2D simulation in progress…"
   },
   "bends": {
-    "title": "Bends · machine setup",
-    "bend": "Bend",
     "stop": "Stop position",
     "bar": "Bar lowering",
     "angle": "Bend angle",
