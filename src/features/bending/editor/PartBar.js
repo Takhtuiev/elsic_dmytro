@@ -112,7 +112,7 @@ export default function PartBar({ state, orientation, savedPart, invalidReason, 
                 value={state.name ?? ""}
                 onChange={(e) => onNameChange(e.target.value)}
                 inputRef={nameInput}
-                slotProps={{ htmlInput: { style: { fontWeight: 600 } } }}
+                slotProps={{ htmlInput: { "data-field": "name", style: { fontWeight: 600 } } }}
             />
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
                 <Typography noWrap sx={{ fontSize: "0.75rem", flex: 1, minWidth: 0, px: 0.25 }} title={owner || undefined}>

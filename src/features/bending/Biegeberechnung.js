@@ -11,8 +11,6 @@ import {
     Menu,
     MenuItem,
     Paper,
-    Tab,
-    Tabs,
     TextField,
     Typography,
     useMediaQuery
@@ -21,6 +19,7 @@ import AddIcon from "@mui/icons-material/Add";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import EditIcon from "@mui/icons-material/EditOutlined";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
+import KeyboardArrowUpIcon from "@mui/icons-material/KeyboardArrowUp";
 import TuneIcon from "@mui/icons-material/Tune";
 import InsightsIcon from "@mui/icons-material/Insights";
 import MenuBookIcon from "@mui/icons-material/MenuBookOutlined";
@@ -29,7 +28,7 @@ import { useNavigate } from "react-router-dom";
 
 import ProfileRow from "./editor/ProfileRow";
 import PreviewToolbar from "./preview/PreviewToolbar";
-import BendingPreview, { DRAWING_HEIGHT } from "./preview/BendingPreview";
+import BendingPreview from "./preview/BendingPreview";
 import { SectionHeader, NUMERIC_SX, TOUCH } from "./ui/uiKit";
 import { formatTime } from "./ui/formatters";
 import {
@@ -48,20 +47,16 @@ import { BayesianLogDialog } from "./optimizer/BayesianLogDialog";
 import { ACCURACY_MODES, FORMING_CENTER_TARGET } from "./simulation/heating2DModel";
 import { changedConditions, createSimulation, retargetSimulation, savedSimulation } from "./simulation/simulationSettings";
 import { useAuth } from "../../shared/auth/AuthProvider";
-import useBottomSheet from "./ui/useBottomSheet";
 
 const EDITOR_WIDTH = "23rem";
-// Узкий экран: одна колонка — чертёж и результаты, ввод — в панели снизу (useBottomSheet)
+// Узкий экран: одна колонка — чертёж, под ним ввод (свёрнут, пока не нужен), дальше результаты.
+// Для скрипта — только экран: лист бумаги тоже узкий, но печать не должна перестраивать страницу
 const NARROW_QUERY = "(max-width: 52rem)";
 const NARROW = `@media ${NARROW_QUERY}`;
-// Панель не закрывает чертёж, пока для неё самой остаётся хотя бы половина видимого экрана,
-// а в низком окне (телефон боком с клавиатурой) — пока видны её верхняя строка и одно поле
-const VISIBLE = "var(--visible-height, 100dvh)";
-const SHEET_MAX_HEIGHT = `max(calc(${VISIBLE} / 2), calc(${VISIBLE} - ${DRAWING_HEIGHT}), min(${VISIBLE}, 8rem))`;
 const PAGE_GAP = 1.5;
 const THICKNESS_PRESETS = [2, 3, 4, 5, 6, 8, 10];
 
-// Цвет времени нагрева в нижней строке — по состоянию расчёта
+// Цвет времени нагрева в строке ввода — по состоянию расчёта
 const SUMMARY_COLOR = { error: "error.main", warn: "warning.main" };
 
 // Новый расчёт: первый материал и первый станок справочника (порядок задаётся в базе)
@@ -175,7 +170,7 @@ const PickerButton = ({ value, detail, onClick, icon }) => (
 
 // Числовое поле размера во всю ширину колонки: цифры справа моноширинным, единица серым;
 // presets — стрелка с меню частых значений
-const SizeField = ({ value, onChange, error, step, ariaLabel, presets }) => {
+const SizeField = ({ field, value, onChange, error, step, ariaLabel, presets }) => {
     const [menuAnchor, setMenuAnchor] = useState(null);
     const current = Number(value);
     return (
@@ -189,7 +184,7 @@ const SizeField = ({ value, onChange, error, step, ariaLabel, presets }) => {
                 fullWidth
                 sx={hideSpinnersSx}
                 slotProps={{
-                    htmlInput: { step, min: 0, inputMode: "decimal", "aria-label": ariaLabel, style: { ...NUMERIC_SX, padding: "6px 8px", textAlign: "right" } },
+                    htmlInput: { step, min: 0, inputMode: "decimal", "data-field": field, "aria-label": ariaLabel, style: { ...NUMERIC_SX, padding: "6px 8px", textAlign: "right" } },
                     input: {
                         sx: { pr: 0.25 },
                         endAdornment: (
@@ -256,21 +251,30 @@ const LAST_PART_KEY = "bending.lastPartId";
 const rememberLastPart = (id) => { try { if (id) window.localStorage.setItem(LAST_PART_KEY, id); } catch { /* недоступно */ } };
 const lastPartId = () => { try { return window.localStorage.getItem(LAST_PART_KEY); } catch { return null; } };
 
-// Главные цифры узкого экрана: видны и на странице внизу, и в панели ввода
-const Summary = ({ summary, blankLength, sx }) => {
+// Узкий экран, строка под чертежом: открывает и закрывает ввод. Пока он открыт, результаты уходят вниз,
+// поэтому главные цифры — в самой строке
+const EditBar = ({ isOpen, onToggle, summary, blankLength }) => {
     const items = [
         { label: "Heating", value: Number.isFinite(summary?.timeS) ? formatTime(summary.timeS) : summary?.isCalculating ? `${summary.progress}%` : "—", color: SUMMARY_COLOR[summary?.statusType] },
         { label: "Blank", value: Number.isFinite(blankLength) ? `${blankLength.toFixed(1)} mm` : "—" }
     ];
     return (
-        <Box sx={{ display: "flex", minWidth: 0, ...sx }}>
-            {items.map(({ label, value, color }) => (
-                <Box key={label} sx={{ minWidth: 0 }}>
+        <ButtonBase
+            className="no-print"
+            aria-expanded={isOpen}
+            onClick={onToggle}
+            sx={{ width: "100%", minHeight: 44, px: 1.5, gap: 1, justifyContent: "flex-start", textAlign: "left", borderTop: "1px solid", borderColor: "divider", color: "primary.main" }}
+        >
+            <EditIcon fontSize="small" />
+            <Typography sx={{ fontSize: "0.9rem", fontWeight: 600, flex: 1 }}>Edit</Typography>
+            {isOpen && items.map(({ label, value, color }) => (
+                <Box key={label} sx={{ mr: 1 }}>
                     <Typography noWrap sx={{ fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.2 }}>{label}</Typography>
                     <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.95rem", fontWeight: 700, lineHeight: 1.25, color: color ?? "text.primary" }}>{value}</Typography>
                 </Box>
             ))}
-        </Box>
+            {isOpen ? <KeyboardArrowUpIcon /> : <KeyboardArrowDownIcon />}
+        </ButtonBase>
     );
 };
 
@@ -604,32 +608,45 @@ function BendingWorkspace({ initialState }) {
         [bends, shelves, geometryProfile, bendIndex, bendSide, thickness, machine]
     );
 
-    // Узкий экран: панель ввода, открытая в ней часть и краткий итог нагрева
-    const isNarrow = useMediaQuery(NARROW_QUERY, { noSsr: true });
-    const { sheetRef, isOpen: isSheetOpen, open: openSheet, close: closeSheet, handleProps } = useBottomSheet();
-    const [pane, setPane] = useState("profile");
+    // Узкий экран: ввод под чертежом открыт или свёрнут; краткий итог нагрева — в его строке
+    const isNarrow = useMediaQuery(`screen and ${NARROW_QUERY}`, { noSsr: true });
+    const [isEditorOpen, setIsEditorOpen] = useState(false);
+    const editorRef = useRef(null);
+    const drawingRef = useRef(null); // чертёж со вводом под ним
     const [summary, setSummary] = useState(null);
 
-    const openPane = useCallback((next) => {
-        setPane(next);
-        openSheet();
-    }, [openSheet]);
+    const toggleEditor = useCallback(() => {
+        // свернули, пролистав ввод вниз, — вернуться к чертежу, а не оказаться посреди графиков
+        if (isEditorOpen && drawingRef.current.getBoundingClientRect().top < 0) drawingRef.current.scrollIntoView();
+        setIsEditorOpen(!isEditorOpen);
+    }, [isEditorOpen]);
+
+    // Клавиатура телефона уменьшила экран — поле с курсором остаётся на виду
+    useEffect(() => {
+        const visible = window.visualViewport;
+        if (!isNarrow || !visible) return undefined;
+        const keepVisible = () => {
+            if (editorRef.current?.contains(document.activeElement)) document.activeElement.scrollIntoView({ block: "nearest" });
+        };
+        visible.addEventListener("resize", keepVisible);
+        return () => visible.removeEventListener("resize", keepVisible);
+    }, [isNarrow]);
 
     // Поле, в котором курсор, — его размер выделен на чертеже
     const [activeField, setActiveField] = useState(null);
 
-    // Нажали размер на чертеже: курсор сразу в его поле, старое число выделено
+    // Нажали размер на чертеже или имя, толщину, ширину над ним: курсор сразу в поле, старое значение выделено
     const editField = useCallback((field) => {
         // клавиатура на телефоне появляется, только если курсор поставлен сразу, в этом же нажатии
-        if (isNarrow) flushSync(() => openPane("profile"));
-        const input = sheetRef.current.querySelector(`[data-field="${field}"]`);
+        if (isNarrow) flushSync(() => setIsEditorOpen(true));
+        const input = editorRef.current.querySelector(`[data-field="${field}"]`);
         if (!input) return;
         input.focus({ preventScroll: true });
         input.select();
+        // чертёж — в самый верх: под ним остаётся место для полей и клавиатуры
+        if (isNarrow) drawingRef.current.scrollIntoView();
         input.scrollIntoView({ block: "nearest" });
-        // чертёж — в самый верх: под ним остаётся место для панели и клавиатуры
-        if (isNarrow) document.querySelector(".bend-preview-drawing").scrollIntoView({ block: "start", behavior: "smooth" });
-    }, [isNarrow, openPane, sheetRef]);
+    }, [isNarrow]);
 
     const blankLength = useMemo(() => calculateBlankLength(geometryProfile), [geometryProfile]);
 
@@ -679,6 +696,133 @@ function BendingWorkspace({ initialState }) {
     const thicknessNumber = Number(thickness);
     const widthNumber = Number(width);
 
+    const editorProps = {
+        ref: editorRef,
+        onFocus: (e) => setActiveField(e.target.dataset.field ?? null),
+        onBlur: () => setActiveField(null)
+    };
+    const editor = (
+        <>
+            {/* Деталь: имя, открыть сохранённую, сохранить в базу; материал и лист */}
+            <Box sx={{ px: 1.5, pt: 1.5, display: "flex", flexDirection: "column", gap: 0.75 }}>
+                <PartBar
+                    state={state}
+                    orientation={partOrientation}
+                    savedPart={savedPart}
+                    invalidReason={partInvalidReason}
+                    onNameChange={(name) => setState((prev) => ({ ...prev, name }))}
+                    onOpen={openPartsDialog}
+                    onNewFromCurrent={startPartFromCurrent}
+                    onSaved={handlePartSaved}
+                />
+                <SetupRow label="Material">
+                    <PickerButton
+                        value={material?.name}
+                        detail={Number.isFinite(Number(material?.minFormingTemp))
+                            ? `forming ${material.minFormingTemp}–${material.maxFormingTemp} °C`
+                            : undefined}
+                        onClick={openMaterialDialog}
+                    />
+                </SetupRow>
+                <SetupRow label="Thickness">
+                    <SizeField
+                        value={thickness}
+                        step="0.1"
+                        field="thickness"
+                        ariaLabel="Thickness"
+                        presets={THICKNESS_PRESETS}
+                        error={!(thicknessNumber > 0)}
+                        onChange={(value) => updateGeometry({ thickness: toNumberOrEmpty(value) })}
+                    />
+                </SetupRow>
+                <SetupRow label="Width" hint="Part width along the bend line">
+                    <SizeField
+                        value={width}
+                        step="1"
+                        field="width"
+                        ariaLabel="Part width"
+                        error={!(widthNumber > 0)}
+                        onChange={(value) => updateGeometry({ width: toNumberOrEmpty(value) })}
+                    />
+                </SetupRow>
+            </Box>
+
+            {/* Профиль: полки и гибы таблицей */}
+            <SectionHeader
+                title="Profile"
+                action={(
+                    <Button size="small" startIcon={<AddIcon fontSize="small" />} onClick={addBend} sx={{ textTransform: "none", py: 0, minHeight: 0, fontSize: "0.78rem" }}>
+                        Add bend
+                    </Button>
+                )}
+            />
+            <Box sx={{ display: "flex", flexDirection: "column" }}>
+                {shelves.map((shelf, index) => (
+                    <ProfileRow
+                        key={index}
+                        shelf={shelf}
+                        bend={bends[index]}
+                        index={index}
+                        thickness={thicknessNumber}
+                        bendIndex={bendIndex}
+                        bendSide={bendSide}
+                        isVertical={verticalShelfIndex === index}
+                        onUpdate={updateGeometry}
+                        onSelectBend={handleSelectBend}
+                        onVerticalShelfChange={handleVerticalShelfChange}
+                        onRemoveBend={removeBend}
+                        canRemove={bends.length > 1}
+                    />
+                ))}
+            </Box>
+
+            {/* Станок и расчёт: меняются реже детали */}
+            <SectionHeader title="Setup" />
+            <Box sx={{ px: 1.5, display: "flex", flexDirection: "column", gap: 0.75 }}>
+                <SetupRow label="Machine">
+                    <PickerButton
+                        value={machine?.name}
+                        detail={Number.isFinite(Number(machine?.rTool)) ? `tool radius ${machine.rTool} mm · K ${machine.kFactor ?? "—"}` : undefined}
+                        onClick={openMachineDialog}
+                    />
+                </SetupRow>
+                <SetupRow label="Simulation">
+                    <PickerButton {...describeSimulation(simulation)} onClick={openSimulationDialog} icon={<TuneIcon fontSize="small" />} />
+                    {conditions.length > 0 && (
+                        <Typography
+                            title={`Your own conditions; standard: ${conditions.map((c) => `${c.label} ${c.standard} ${c.unit}`).join(", ")}`}
+                            sx={{ fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.35, mt: 0.4 }}
+                        >
+                            Changed: {conditions.map((c) => `${c.label} ${c.value === "" ? "—" : c.value} ${c.unit}`).join(", ")}
+                        </Typography>
+                    )}
+                    {settingsError && (
+                        <Typography sx={{ fontSize: "0.75rem", color: "warning.main", lineHeight: 1.35, mt: 0.4 }}>
+                            Not saved to your account — applies until the page is reloaded.
+                        </Typography>
+                    )}
+                </SetupRow>
+            </Box>
+
+            <SectionHeader title="Tools" />
+            <Box sx={{ px: 1.5, display: "flex", flexDirection: "column", gap: 1 }}>
+                <Button variant="outlined" fullWidth startIcon={<InsightsIcon />} sx={{ textTransform: "none" }} onClick={() => setIsLogOpen(true)}>
+                    Optimizer dashboard
+                </Button>
+                <Link
+                    component="button"
+                    type="button"
+                    underline="hover"
+                    onClick={() => navigate("/heating-methodology_de")}
+                    sx={{ alignSelf: "center", display: "inline-flex", alignItems: "center", gap: 0.5, fontSize: "0.8rem" }}
+                >
+                    <MenuBookIcon sx={{ fontSize: 16 }} />
+                    Heating methodology
+                </Link>
+            </Box>
+        </>
+    );
+
     return (
         <Box
             className="biege-main-page"
@@ -695,7 +839,7 @@ function BendingWorkspace({ initialState }) {
             <Paper
                 variant="outlined"
                 className="bending-preview-paper"
-                sx={{ gridArea: "preview", display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0 }}
+                sx={{ gridArea: "preview", display: "flex", flexDirection: "column", overflow: "clip", minWidth: 0 }}
             >
                 <PreviewToolbar
                     rotation={rotationPreview ?? rotation}
@@ -706,7 +850,7 @@ function BendingWorkspace({ initialState }) {
                     onMirror={handleMirror}
                 />
 
-                <Box className="bending-preview-content" sx={{ flex: 1, minHeight: 0, minWidth: 0, overflow: "hidden" }}>
+                <Box className="bending-preview-content" sx={{ flex: 1, minHeight: 0, minWidth: 0, overflow: "clip" }}>
                     <BendingPreview
                         profile={geometryProfile}
                         geometry={builtGeometry}
@@ -718,208 +862,47 @@ function BendingWorkspace({ initialState }) {
                         rotationPreview={rotationPreview}
                         activeField={activeField}
                         onEditField={editField}
-                        onEditPane={isNarrow ? openPane : undefined}
+                        onEditMaterial={openMaterialDialog}
+                        onEditMachine={openMachineDialog}
+                        drawingRef={drawingRef}
+                        isEditing={isNarrow && isEditorOpen}
+                        editBar={isNarrow && <EditBar isOpen={isEditorOpen} onToggle={toggleEditor} summary={summary} blankLength={blankLength} />}
+                        editor={isNarrow && (
+                            <Box {...editorProps} className="no-print" sx={{ display: isEditorOpen ? "block" : "none", pb: 1.5, borderTop: "1px solid", borderColor: "divider" }}>
+                                {editor}
+                            </Box>
+                        )}
                     />
                 </Box>
             </Paper>
 
-            <Paper
-                ref={sheetRef}
-                variant="outlined"
-                className="bending-editor-paper"
-                onFocus={(e) => setActiveField(e.target.dataset.field ?? null)}
-                onBlur={() => setActiveField(null)}
-                sx={{
-                    gridArea: "editor",
-                    minWidth: 0,
-                    pb: 1.5,
-                    // ввод остаётся на экране, пока листаются графики; не влезает по высоте — своя прокрутка
-                    position: "sticky",
-                    top: (theme) => theme.spacing(PAGE_GAP),
-                    maxHeight: (theme) => `calc(100vh - ${theme.spacing(2 * PAGE_GAP)})`,
-                    overflowY: "auto",
-                    [NARROW]: {
-                        display: isSheetOpen ? "flex" : "none",
-                        flexDirection: "column",
-                        top: "auto",
-                        bottom: "var(--covered, 0px)",
-                        zIndex: 6,
-                        mx: -0.5,
-                        mb: -0.5,
-                        pb: 0,
-                        maxHeight: SHEET_MAX_HEIGHT,
-                        overflow: "hidden",
-                        borderBottom: 0,
-                        borderRadius: "12px 12px 0 0",
-                        boxShadow: 8,
-                        [`& [data-pane]:not([data-pane="${pane}"])`]: { display: "none" }
-                    }
-                }}
-            >
-                {isNarrow && (
-                    <Box {...handleProps} sx={{ flexShrink: 0, touchAction: "none", borderBottom: "1px solid", borderColor: "divider" }}>
-                        <Box sx={{ width: 36, height: 4, borderRadius: 2, bgcolor: "action.disabled", mx: "auto", mt: 0.75 }} />
-                        <Box sx={{ display: "flex", alignItems: "center", gap: 1, pr: 0.5 }}>
-                            <Tabs value={pane} onChange={(_, value) => setPane(value)} sx={{ minHeight: 44, flexShrink: 0, "& .MuiTab-root": { textTransform: "none", fontWeight: 600, minHeight: 44, minWidth: 0, px: 1.25 } }}>
-                                <Tab value="profile" label="Profile" />
-                                <Tab value="setup" label="Setup" />
-                                <Tab value="part" label="Part" />
-                            </Tabs>
-                            <Summary summary={summary} blankLength={blankLength} sx={{ ml: "auto", gap: 1.25, "& > :last-of-type": { "@media (max-width: 24rem)": { display: "none" } } }} />
-                            <IconButton aria-label="Close editing" onClick={() => closeSheet()} sx={{ flexShrink: 0 }}>
-                                <KeyboardArrowDownIcon />
-                            </IconButton>
-                        </Box>
-                    </Box>
-                )}
-
-                <Box sx={{ [NARROW]: { minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", pb: 1.5 } }}>
-                {/* Деталь: имя, открыть сохранённую, сохранить в базу */}
-                <Box data-pane="part" sx={{ px: 1.5, pt: 1.5 }}>
-                    <PartBar
-                        state={state}
-                        orientation={partOrientation}
-                        savedPart={savedPart}
-                        invalidReason={partInvalidReason}
-                        onNameChange={(name) => setState((prev) => ({ ...prev, name }))}
-                        onOpen={openPartsDialog}
-                        onNewFromCurrent={startPartFromCurrent}
-                        onSaved={handlePartSaved}
-                    />
-                </Box>
-
-                {/* Станок, материал, лист — от них зависит всё остальное */}
-                <Box data-pane="setup">
-                <SectionHeader title="Setup" sx={{ [NARROW]: { display: "none" } }} />
-                <Box sx={{ px: 1.5, display: "flex", flexDirection: "column", gap: 0.75, [NARROW]: { pt: 1.5 } }}>
-                    <SetupRow label="Machine">
-                        <PickerButton
-                            value={machine?.name}
-                            detail={Number.isFinite(Number(machine?.rTool)) ? `tool radius ${machine.rTool} mm · K ${machine.kFactor ?? "—"}` : undefined}
-                            onClick={openMachineDialog}
-                        />
-                    </SetupRow>
-                    <SetupRow label="Material">
-                        <PickerButton
-                            value={material?.name}
-                            detail={Number.isFinite(Number(material?.minFormingTemp))
-                                ? `forming ${material.minFormingTemp}–${material.maxFormingTemp} °C`
-                                : undefined}
-                            onClick={openMaterialDialog}
-                        />
-                    </SetupRow>
-                    <SetupRow label="Thickness">
-                        <SizeField
-                            value={thickness}
-                            step="0.1"
-                            ariaLabel="Thickness"
-                            presets={THICKNESS_PRESETS}
-                            error={!(thicknessNumber > 0)}
-                            onChange={(value) => updateGeometry({ thickness: toNumberOrEmpty(value) })}
-                        />
-                    </SetupRow>
-                    <SetupRow label="Width" hint="Part width along the bend line">
-                        <SizeField
-                            value={width}
-                            step="1"
-                            ariaLabel="Part width"
-                            error={!(widthNumber > 0)}
-                            onChange={(value) => updateGeometry({ width: toNumberOrEmpty(value) })}
-                        />
-                    </SetupRow>
-                    <SetupRow label="Simulation">
-                        <PickerButton {...describeSimulation(simulation)} onClick={openSimulationDialog} icon={<TuneIcon fontSize="small" />} />
-                        {conditions.length > 0 && (
-                            <Typography
-                                title={`Your own conditions; standard: ${conditions.map((c) => `${c.label} ${c.standard} ${c.unit}`).join(", ")}`}
-                                sx={{ fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.35, mt: 0.4 }}
-                            >
-                                Changed: {conditions.map((c) => `${c.label} ${c.value === "" ? "—" : c.value} ${c.unit}`).join(", ")}
-                            </Typography>
-                        )}
-                        {settingsError && (
-                            <Typography sx={{ fontSize: "0.75rem", color: "warning.main", lineHeight: 1.35, mt: 0.4 }}>
-                                Not saved to your account — applies until the page is reloaded.
-                            </Typography>
-                        )}
-                    </SetupRow>
-                </Box>
-                </Box>
-
-                {/* Профиль: полки и гибы таблицей */}
-                <Box data-pane="profile">
-                <SectionHeader
-                    title="Profile"
-                    action={(
-                        <Button size="small" startIcon={<AddIcon fontSize="small" />} onClick={addBend} sx={{ textTransform: "none", py: 0, minHeight: 0, fontSize: "0.78rem" }}>
-                            Add bend
-                        </Button>
-                    )}
-                />
-                <Box sx={{ display: "flex", flexDirection: "column" }}>
-                    {shelves.map((shelf, index) => (
-                        <ProfileRow
-                            key={index}
-                            shelf={shelf}
-                            bend={bends[index]}
-                            index={index}
-                            thickness={thicknessNumber}
-                            bendIndex={bendIndex}
-                            bendSide={bendSide}
-                            isVertical={verticalShelfIndex === index}
-                            onUpdate={updateGeometry}
-                            onSelectBend={handleSelectBend}
-                            onVerticalShelfChange={handleVerticalShelfChange}
-                            onRemoveBend={removeBend}
-                            canRemove={bends.length > 1}
-                        />
-                    ))}
-                </Box>
-                </Box>
-
-                <Box data-pane="part">
-                <SectionHeader title="Tools" />
-                <Box sx={{ px: 1.5, display: "flex", flexDirection: "column", gap: 1 }}>
-                    <Button variant="outlined" fullWidth startIcon={<InsightsIcon />} sx={{ textTransform: "none" }} onClick={() => setIsLogOpen(true)}>
-                        Optimizer dashboard
-                    </Button>
-                    <Link
-                        component="button"
-                        type="button"
-                        underline="hover"
-                        onClick={() => navigate("/heating-methodology_de")}
-                        sx={{ alignSelf: "center", display: "inline-flex", alignItems: "center", gap: 0.5, fontSize: "0.8rem" }}
-                    >
-                        <MenuBookIcon sx={{ fontSize: 16 }} />
-                        Heating methodology
-                    </Link>
-                </Box>
-                </Box>
-                </Box>
-
-                <BayesianLogDialog
-                    open={isLogOpen}
-                    onClose={() => setIsLogOpen(false)}
-                    parentState={state}
-                    setParentState={setState}
-                    accuracyModes={ACCURACY_MODES}
-                />
-
-            </Paper>
-
-            {/* Узкий экран: главные цифры и вход в правку — всегда под рукой, с любого места страницы */}
-            {isNarrow && !isSheetOpen && (
+            {!isNarrow && (
                 <Paper
+                    {...editorProps}
                     variant="outlined"
-                    className="no-print"
-                    sx={{ position: "sticky", bottom: 0, zIndex: 5, mx: -0.5, mb: -0.5, px: 1.5, py: 0.75, display: "flex", alignItems: "center", gap: 2, borderWidth: "1px 0 0", borderRadius: 0 }}
+                    className="bending-editor-paper"
+                    sx={{
+                        gridArea: "editor",
+                        minWidth: 0,
+                        pb: 1.5,
+                        // ввод остаётся на экране, пока листаются графики; не влезает по высоте — своя прокрутка
+                        position: "sticky",
+                        top: (theme) => theme.spacing(PAGE_GAP),
+                        maxHeight: (theme) => `calc(100vh - ${theme.spacing(2 * PAGE_GAP)})`,
+                        overflowY: "auto"
+                    }}
                 >
-                    <Summary summary={summary} blankLength={blankLength} sx={{ gap: 2.5, flex: 1 }} />
-                    <Button variant="contained" disableElevation startIcon={<EditIcon />} onClick={() => openPane(pane)} sx={{ textTransform: "none", minHeight: 44, px: 2.5, flexShrink: 0 }}>
-                        Edit
-                    </Button>
+                    {editor}
                 </Paper>
             )}
+
+            <BayesianLogDialog
+                open={isLogOpen}
+                onClose={() => setIsLogOpen(false)}
+                parentState={state}
+                setParentState={setState}
+                accuracyModes={ACCURACY_MODES}
+            />
         </Box>
     );
 }
