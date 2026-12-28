@@ -125,22 +125,22 @@ const StatusBadge = ({ isCalculating, progress, status }) => {
     );
 };
 
-// Для чего расчёт: деталь, материал, машина. Нажатие — правка. В узком блоке материал и машина — второй строкой;
+// Для чего расчёт: деталь, материал, машина. Нажатие — правка. В узком блоке материал и машина — второй строкой, подписи над ними;
 // ширина берётся у самого блока, а не у экрана: на бумагу с телефона он выводится широким. На бумаге вместо «Готово» —
 // дата, а у машины её данные, от которых зависят размеры
 const NARROW_HEADER = "@container (max-width: 34rem)";
 const PartHeader = React.memo(({ partName, materialName, machine, isCalculating, progress, status, onEditField, onEditMaterial, onEditMachine }) => {
     const { t } = useTranslation();
     const isReady = !isCalculating && status?.type === "ok";
-    const nameSx = { fontSize: "0.8rem", fontWeight: 600, cursor: "pointer", minWidth: 0 };
-    const captionSx = { fontSize: "0.75rem", fontWeight: 400, color: "text.secondary", mr: 0.5, [NARROW_HEADER]: { display: "none" } };
+    const nameSx = { fontSize: "0.8rem", fontWeight: 600, cursor: "pointer", minWidth: 0, [NARROW_HEADER]: { lineHeight: 1.3 } };
+    const captionSx = { fontSize: "0.75rem", fontWeight: 400, color: "text.secondary", mr: 0.5, [NARROW_HEADER]: { display: "block", fontSize: "0.7rem", lineHeight: 1.2 } };
     return (
         <Box sx={{ containerType: "inline-size", flexShrink: 0 }}>
             <Box className="bend-preview-header" sx={{ px: 1.5, py: 0.75, display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 2, borderBottom: "1px solid", borderColor: "divider" }}>
                 <Typography noWrap title={partName} onClick={() => onEditField("name")} sx={{ fontSize: "0.95rem", fontWeight: 700, cursor: "pointer", flexShrink: 1, minWidth: 0, [NARROW_HEADER]: { flex: 1 } }}>
                     {partName || t("part.untitled")}
                 </Typography>
-                <Box sx={{ display: "flex", alignItems: "baseline", columnGap: 2, minWidth: 0, [NARROW_HEADER]: { order: 1, width: "100%", columnGap: 1.5 } }}>
+                <Box sx={{ display: "flex", alignItems: "baseline", columnGap: 2, minWidth: 0, [NARROW_HEADER]: { order: 1, width: "100%", mt: 0.25 } }}>
                     <Typography noWrap title={materialName} onClick={onEditMaterial} sx={nameSx}>
                         <Box component="span" sx={captionSx}>{t("material.title")}</Box>{materialName || "—"}
                     </Typography>
