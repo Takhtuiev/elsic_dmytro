@@ -5,6 +5,7 @@ import PrintIcon from "@mui/icons-material/Print";
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
 import { NUMERIC_SX, TOUCH, TOUCH_SIZE } from "../ui/uiKit";
 import { printOnePage } from "./printFit";
+import { useColorMode } from "../../../shared/theme/ColorModeProvider";
 
 // Угол в пределах −180…180°: в виде гиба поворот считается без ограничения (например, −360°)
 const viewAngle = (value) => {
@@ -27,6 +28,7 @@ const PreviewToolbar = React.memo(({
     onMirror
 }) => {
     const locked = bendIndex >= 0;
+    const { holdLight } = useColorMode();
 
     return (
         <Box
@@ -103,7 +105,7 @@ const PreviewToolbar = React.memo(({
             <Divider orientation="vertical" flexItem sx={{ my: 1 }} />
 
             <Tooltip title="Print (fit to one page)">
-                <IconButton size="small" aria-label="Print" onClick={printOnePage}>
+                <IconButton size="small" aria-label="Print" onClick={() => printOnePage(holdLight)}>
                     <PrintIcon fontSize="small" />
                 </IconButton>
             </Tooltip>

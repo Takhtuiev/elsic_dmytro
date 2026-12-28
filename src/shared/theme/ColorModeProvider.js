@@ -1,4 +1,5 @@
-import React, { createContext, useState, useContext, useMemo } from 'react';
+import React, { createContext, useEffect, useState, useContext, useMemo } from 'react';
+import { flushSync } from 'react-dom';
 import {createTheme, CssBaseline, ThemeProvider} from "@mui/material";
 
 // Создание контекста для цветовой темы
@@ -18,7 +19,23 @@ export const useColorMode = () => {
 export const ColorModeContextProvider = ({ children }) => {
 
     const storedMode = localStorage.getItem('colorMode');
-    const [mode, setMode] = useState(storedMode || 'light');
+    const [chosenMode, setMode] = useState(storedMode || 'light');
+
+    // На бумаге тема всегда светлая. Печать из меню браузера сообщает о себе событиями; печать кнопкой держит
+    // светлую тему сама (holdLight): на телефоне страница строится уже после «afterprint»
+    const [isPrinting, setIsPrinting] = useState(false);
+    const [isLightHeld, holdLight] = useState(false);
+    useEffect(() => {
+        const before = () => flushSync(() => setIsPrinting(true));
+        const after = () => setIsPrinting(false);
+        window.addEventListener('beforeprint', before);
+        window.addEventListener('afterprint', after);
+        return () => {
+            window.removeEventListener('beforeprint', before);
+            window.removeEventListener('afterprint', after);
+        };
+    }, []);
+    const mode = isPrinting || isLightHeld ? 'light' : chosenMode;
 
     // Функция для переключения режима и сохранения его в localStorage
     const toggleColorMode = () => {
@@ -30,7 +47,7 @@ export const ColorModeContextProvider = ({ children }) => {
     };
 
     // Создание объекта colorMode для предоставления в контекст
-    const colorMode = useMemo(() => ({ toggleColorMode }), []);
+    const colorMode = useMemo(() => ({ toggleColorMode, holdLight }), []);
 
     // Создание темы MUI с учетом текущего режима
     const theme = useMemo(

@@ -59,8 +59,9 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const settle = async () => { await nextFrame(); await nextFrame(); await wait(RELAYOUT_WAIT_MS); };
 
 // Печать кнопкой: панель перед печатью раскладывается под лист (ширина, высота чертежа), перерисовывается,
-// затем печать, после — как было. Результат одинаковый с любого экрана
-export async function printOnePage() {
+// затем печать, после — как было. Результат одинаковый с любого экрана.
+// holdLight(on) — держать светлую тему (см. ColorModeProvider): на бумаге она всегда светлая
+export async function printOnePage(holdLight) {
     const preview = document.querySelector(".bend-preview");
     const restores = [];
     const setStyle = (el, props) => {
@@ -69,6 +70,8 @@ export async function printOnePage() {
         restores.push(() => Object.assign(el.style, saved));
     };
     if (preview) {
+        holdLight(true);
+        restores.push(() => holdLight(false));
         if (preview.offsetWidth > 0 && preview.offsetWidth !== PRINT_LAYOUT_WIDTH_PX) {
             setStyle(preview, { width: `${PRINT_LAYOUT_WIDTH_PX}px`, maxWidth: "none" });
             const drawing = preview.querySelector(".bend-preview-drawing");
@@ -80,8 +83,8 @@ export async function printOnePage() {
                 const free = width * (pageHeightPx() / pageWidthPx()) - height;
                 if (free > 0) setStyle(drawing, { height: `${Math.floor(PRINT_DRAWING_HEIGHT_PX + free)}px` });
             }
-            await settle();
         }
+        await settle();
     }
     fitPrintToPage();
     window.print();
