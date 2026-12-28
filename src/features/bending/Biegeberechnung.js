@@ -29,7 +29,7 @@ import ProfileRow from "./editor/ProfileRow";
 import PreviewToolbar from "./preview/PreviewToolbar";
 import BendingPreview from "./preview/BendingPreview";
 import { SectionHeader, NUMERIC_SX, TOUCH, TOUCH_SIZE } from "./ui/uiKit";
-import { formatTime } from "./ui/formatters";
+import { calculateMass } from "./simulation/bendingMetrics";
 import {
     calculateBlankLength,
     calculateOuterLengthToEnd,
@@ -54,9 +54,6 @@ const NARROW_QUERY = "(max-width: 52rem)";
 const NARROW = `@media ${NARROW_QUERY}`;
 const PAGE_GAP = 1.5;
 const THICKNESS_PRESETS = [2, 3, 4, 5, 6, 8, 10];
-
-// Цвет времени нагрева в строке ввода — по состоянию расчёта
-const SUMMARY_COLOR = { error: "error.main", warn: "warning.main" };
 
 // Новый расчёт: первый материал и первый станок справочника (порядок задаётся в базе)
 // settings — сохранённые пользователем параметры симуляции
@@ -252,13 +249,13 @@ const lastPartId = () => { try { return window.localStorage.getItem(LAST_PART_KE
 
 const toolSx = { textTransform: "none", [TOUCH]: { minHeight: TOUCH_SIZE } };
 
-// Узкий экран, строка под чертежом: открывает и закрывает ввод. Главные цифры стоят здесь, а не среди
-// результатов: видны и во время правки, когда результаты уходят вниз
-const EditBar = ({ isOpen, onToggle, summary, blankLength }) => {
+// Узкий экран, строка под чертежом: открывает и закрывает ввод. Заготовка — длина × ширина × толщина — и её масса
+// стоят здесь, а не в шапке и результатах: видны и во время правки, когда результаты уходят вниз
+const EditBar = ({ isOpen, onToggle, blankLength, width, thickness, mass }) => {
+    const size = (v) => (Number(v) > 0 ? String(Number(v)) : "—");
     const items = [
-        { label: "Heating", value: Number.isFinite(summary?.timeS) ? formatTime(summary.timeS) : summary?.isCalculating ? `${summary.progress}%` : "—", color: SUMMARY_COLOR[summary?.statusType] },
-        { label: "Pause, s", value: Number.isFinite(summary?.pauseS) ? String(summary.pauseS) : "—" },
-        { label: "Blank, mm", value: Number.isFinite(blankLength) ? blankLength.toFixed(2) : "—" }
+        { label: "Blank L × W × T, mm", value: `${Number.isFinite(blankLength) ? blankLength.toFixed(2) : "—"} × ${size(width)} × ${size(thickness)}` },
+        { label: "Mass, kg", value: Number.isFinite(mass) ? mass.toFixed(3) : "—" }
     ];
     return (
         <ButtonBase
@@ -271,10 +268,10 @@ const EditBar = ({ isOpen, onToggle, summary, blankLength }) => {
             {/* на самых узких экранах — только карандаш: место нужно цифрам */}
             <Typography sx={{ fontSize: "0.9rem", fontWeight: 600, "@media (max-width: 22rem)": { display: "none" } }}>Edit</Typography>
             <Box sx={{ flex: 1 }} />
-            {items.map(({ label, value, color }) => (
+            {items.map(({ label, value }) => (
                 <Box key={label} sx={{ mr: 0.5 }}>
                     <Typography noWrap sx={{ fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.2 }}>{label}</Typography>
-                    <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.95rem", fontWeight: 700, lineHeight: 1.25, color: color ?? "text.primary" }}>{value}</Typography>
+                    <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.875rem", fontWeight: 700, lineHeight: 1.3, color: "text.primary" }}>{value}</Typography>
                 </Box>
             ))}
             {isOpen ? <KeyboardArrowUpIcon /> : <KeyboardArrowDownIcon />}
@@ -612,12 +609,11 @@ function BendingWorkspace({ initialState }) {
         [bends, shelves, geometryProfile, bendIndex, bendSide, thickness, machine]
     );
 
-    // Узкий экран: ввод под чертежом открыт или свёрнут; краткий итог нагрева — в его строке
+    // Узкий экран: ввод под чертежом открыт или свёрнут
     const isNarrow = useMediaQuery(`screen and ${NARROW_QUERY}`, { noSsr: true });
     const [isEditorOpen, setIsEditorOpen] = useState(false);
     const editorRef = useRef(null);
     const drawingRef = useRef(null); // чертёж со вводом под ним
-    const [summary, setSummary] = useState(null);
 
     const toggleEditor = useCallback(() => {
         // свернули, пролистав ввод вниз, — вернуться к чертежу, а не оказаться посреди графиков
@@ -653,6 +649,8 @@ function BendingWorkspace({ initialState }) {
     }, [isNarrow]);
 
     const blankLength = useMemo(() => calculateBlankLength(geometryProfile), [geometryProfile]);
+    const mass = calculateMass(blankLength, Number(width), Number(thickness), Number(material?.density));
+    const [heatingTimeS, setHeatingTimeS] = useState(null); // рассчитанное — для окна параметров симуляции
 
     // Детали: список сохранённых, новая из текущей, сохранение
     const savedPart = state.part?.id ? catalog.parts.find((p) => p.id === state.part.id) ?? null : null;
@@ -692,9 +690,9 @@ function BendingWorkspace({ initialState }) {
             id: "simulation",
             dialogType: "simulation",
             title: "Simulation parameters",
-            data: { value: simulation, material, heatingTimeS: summary?.timeS }
+            data: { value: simulation, material, heatingTimeS }
         }));
-    }, [dispatch, simulation, material, summary?.timeS]);
+    }, [dispatch, simulation, material, heatingTimeS]);
 
     const conditions = changedConditions(simulation);
     const thicknessNumber = Number(thickness);
@@ -842,9 +840,10 @@ function BendingWorkspace({ initialState }) {
                         profile={geometryProfile}
                         geometry={builtGeometry}
                         blankLength={blankLength}
+                        mass={mass}
                         bendSetups={bendSetups}
                         onSelectBend={handleSelectBend}
-                        onSummaryChange={setSummary}
+                        onHeatingTimeChange={setHeatingTimeS}
                         simulation={simulation}
                         rotationPreview={rotationPreview}
                         activeField={activeField}
@@ -853,7 +852,7 @@ function BendingWorkspace({ initialState }) {
                         onEditMachine={openMachineDialog}
                         drawingRef={drawingRef}
                         isEditing={isNarrow && isEditorOpen}
-                        editBar={isNarrow && <EditBar isOpen={isEditorOpen} onToggle={toggleEditor} summary={summary} blankLength={blankLength} />}
+                        editBar={isNarrow && <EditBar isOpen={isEditorOpen} onToggle={toggleEditor} blankLength={blankLength} width={width} thickness={thickness} mass={mass} />}
                         tools={(
                             <Box className="no-print" sx={{ px: { xs: 0.75, sm: 1.5 }, pt: 1, display: "flex", flexWrap: "wrap", gap: 1 }}>
                                 <Button size="small" startIcon={<InsightsIcon />} onClick={() => setIsLogOpen(true)} sx={toolSx}>Optimizer dashboard</Button>

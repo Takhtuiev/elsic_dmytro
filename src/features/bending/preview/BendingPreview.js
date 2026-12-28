@@ -12,7 +12,7 @@ import { prepareSvgLayers } from "./prepareSvgLayers";
 import SvgLineChart from "../../../shared/charts/SvgLineChart";
 import { validateProfile } from "../geometry/profileValidation";
 import { formatTime } from "../ui/formatters";
-import { calculateMass, calculatePlasticZoneWidth, calculateRequiredZoneWidth, findGoverningBend, formingFractionWithin } from "../simulation/bendingMetrics";
+import { calculatePlasticZoneWidth, calculateRequiredZoneWidth, findGoverningBend, formingFractionWithin } from "../simulation/bendingMetrics";
 import { useAuth } from "../../../shared/auth/AuthProvider";
 import { useHeatingSimulation } from "../simulation/useHeatingSimulation";
 import { resolveMachine, useCatalog } from "../data/catalog";
@@ -127,8 +127,8 @@ const HeaderItem = ({ label, value, onClick }) => (
     </Typography>
 );
 
-// compact (узкий экран) — две строки, высота не меняется во время расчёта: имя, материал и состояние (длинное обрезается); размеры и масса
-const PartHeader = React.memo(({ partName, materialName, thickness, width, mass, bendRadius, isCalculating, progress, status, compact, onEditField, onEditMaterial, onEditMachine }) => (
+// compact (узкий экран) — одна строка: имя, материал и состояние, длинное обрезается; размеры — в строке ввода и на бумаге
+const PartHeader = React.memo(({ partName, materialName, thickness, width, bendRadius, isCalculating, progress, status, compact, onEditField, onEditMaterial, onEditMachine }) => (
     <Box
         className="bend-preview-header"
         sx={{
@@ -136,8 +136,7 @@ const PartHeader = React.memo(({ partName, materialName, thickness, width, mass,
             py: 0.75,
             display: "flex",
             flexWrap: "wrap",
-            justifyContent: compact && "space-between",
-            columnGap: compact ? 1 : 2,
+            columnGap: 2,
             rowGap: 0.5,
             alignItems: "center",
             borderBottom: "1px solid",
@@ -152,10 +151,11 @@ const PartHeader = React.memo(({ partName, materialName, thickness, width, mass,
                 <StatusBadge isCalculating={isCalculating} progress={progress} status={status} compact={compact} />
             </Box>
         </Box>
-        <HeaderItem label="t =" value={isNum(thickness) && thickness > 0 ? `${thickness} mm` : "—"} onClick={() => onEditField("thickness")} />
-        {isNum(bendRadius) && <HeaderItem label="R =" value={`${bendRadius} mm`} onClick={onEditMachine} />}
-        <HeaderItem label="b =" value={isNum(width) && width > 0 ? `${width} mm` : "—"} onClick={() => onEditField("width")} />
-        {compact && <Box className="no-print"><HeaderItem label="m =" value={isNum(mass) ? `${mass.toFixed(3)} kg` : "—"} /></Box>}
+        <Box className={compact ? "print-only" : undefined} sx={compact ? { "& > *": { display: "inline-block", mr: 2 } } : { display: "contents" }}>
+            <HeaderItem label="t =" value={isNum(thickness) && thickness > 0 ? `${thickness} mm` : "—"} onClick={() => onEditField("thickness")} />
+            {isNum(bendRadius) && <HeaderItem label="R =" value={`${bendRadius} mm`} onClick={onEditMachine} />}
+            <HeaderItem label="b =" value={isNum(width) && width > 0 ? `${width} mm` : "—"} onClick={() => onEditField("width")} />
+        </Box>
     </Box>
 ));
 PartHeader.displayName = "PartHeader";
@@ -703,7 +703,7 @@ function pressedField(drawing, { clientX, clientY, nativeEvent }) {
     return field;
 }
 
-const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBend, simulation, rotationPreview, onSummaryChange, activeField, onEditField, onEditMaterial, onEditMachine, drawingRef, isEditing, editBar, editor, tools }) => {
+const BendingPreview = ({ profile, geometry, blankLength, mass, bendSetups, onSelectBend, simulation, rotationPreview, onHeatingTimeChange, activeField, onEditField, onEditMaterial, onEditMachine, drawingRef, isEditing, editBar, editor, tools }) => {
     const theme = useTheme();
     const containerRef = useRef(null);
     // null — блок чертежа ещё не измерен. Под другой размер чертёж не строится: масштаб и подписи зависят от
@@ -858,10 +858,6 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
     );
 
     // --- Показатели ---
-    const mass = useMemo(
-        () => calculateMass(blankLength, profileWidth, profileThickness, Number(profile?.material?.density)),
-        [blankLength, profileWidth, profileThickness, profile?.material?.density]
-    );
     // Гибочная зона: вся толщина ≥ нижней температуры формования (после паузы)
     const plasticZoneWidth = useMemo(() => calculatePlasticZoneWidth(spatialCharts?.bendZoneHalfWidth), [spatialCharts?.bendZoneHalfWidth]);
     // Требуемая ширина для выбранного гиба (или самого крутого гиба профиля),
@@ -915,10 +911,7 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
     const coolingSeconds = Number(result2D?.coolingTimeSeconds);
     const shownTimeS = isNum(meanResult?.timeS) ? meanResult.timeS
         : (result2D?.viewPhase === null && isNum(result2D?.heatingTimeSeconds) ? result2D.heatingTimeSeconds : null);
-    // Краткий итог для строки ввода (телефон)
-    useEffect(() => {
-        onSummaryChange?.({ timeS: shownTimeS, isCalculating, progress, statusType: status?.type ?? null, pauseS: coolingSeconds });
-    }, [onSummaryChange, shownTimeS, isCalculating, progress, status?.type, coolingSeconds]);
+    useEffect(() => { onHeatingTimeChange(shownTimeS); }, [onHeatingTimeChange, shownTimeS]);
     const zoneMargin = Number.isFinite(plasticZoneWidth) && Number.isFinite(requiredZoneWidth) ? plasticZoneWidth - requiredZoneWidth : null;
 
     const chartData = {
@@ -939,7 +932,6 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                 materialName={profile?.material?.name}
                 thickness={profileThickness}
                 width={profileWidth}
-                mass={mass}
                 compact={Boolean(editBar)}
                 bendRadius={profile?.bends?.length ? toolRadius : null}
                 isCalculating={isCalculating}
@@ -1014,29 +1006,19 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                     {/* Зона: «need» — нужная ширина по самому требовательному гибу (при нескольких — его номер)
                         и запас; полностью — в подсказке */}
                     <StatPanel>
-                        {/* на узком экране время нагрева, пауза и длина заготовки — в строке ввода, ширина и масса — в шапке;
-                            на бумаге — здесь */}
-                        <Box className={editBar ? "print-only" : undefined} sx={{ minWidth: 0 }}>
-                            <Stat
-                                label="Heating time"
-                                value={isNum(shownTimeS) ? formatTime(shownTimeS) : null}
-                                sub={isNum(heatingDeltaT) ? <>ΔT = <SubNum>{heatingDeltaT.toFixed(1)} °C</SubNum></> : undefined}
-                                tone={status?.type === "error" ? "error" : undefined}
-                                hero
-                            />
-                        </Box>
-                        <Box className={editBar ? "print-only" : undefined} sx={{ minWidth: 0 }}>
-                            <Stat
-                                label="Pause"
-                                value={isNum(coolingSeconds) ? String(coolingSeconds) : null}
-                                unit="s"
-                                sub={isNum(pauseDeltaT) ? <>ΔT = <SubNum>{pauseDeltaT.toFixed(1)} °C</SubNum></> : undefined}
-                            />
-                        </Box>
-                        {editBar && <>
-                            <Box className="no-print" sx={{ minWidth: 0 }}><Stat label="ΔT after heating" value={fixed(heatingDeltaT, 1)} unit="°C" /></Box>
-                            <Box className="no-print" sx={{ minWidth: 0 }}><Stat label="ΔT after pause" value={fixed(pauseDeltaT, 1)} unit="°C" /></Box>
-                        </>}
+                        <Stat
+                            label="Heating time"
+                            value={isNum(shownTimeS) ? formatTime(shownTimeS) : null}
+                            sub={isNum(heatingDeltaT) ? <>ΔT = <SubNum>{heatingDeltaT.toFixed(1)} °C</SubNum></> : undefined}
+                            tone={status?.type === "error" ? "error" : undefined}
+                            hero
+                        />
+                        <Stat
+                            label="Pause"
+                            value={isNum(coolingSeconds) ? String(coolingSeconds) : null}
+                            unit="s"
+                            sub={isNum(pauseDeltaT) ? <>ΔT = <SubNum>{pauseDeltaT.toFixed(1)} °C</SubNum></> : undefined}
+                        />
                         <Stat
                             label="Bending zone"
                             value={rawData && hasWidthField ? (Number.isFinite(plasticZoneWidth) ? fixed(plasticZoneWidth, 1) : "0.0") : null}
@@ -1074,6 +1056,7 @@ const BendingPreview = ({ profile, geometry, blankLength, bendSetups, onSelectBe
                     {(result2D?.warnings || []).map((w) => <Notice key={w} type="warn">{w}</Notice>)}
                 </Box>
 
+                {/* на узком экране заготовка — в строке ввода */}
                 <Box className={editBar ? "print-block print-only" : "print-block"}>
                     <SectionHeader title="Blank" />
                     <StatPanel>
