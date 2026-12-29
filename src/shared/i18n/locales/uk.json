@@ -328,7 +328,7 @@
     "width": "Ширина, мм",
     "thickness": "Товщина, мм",
     "mass": "Маса, кг",
-    "other": "Інша…",
+    "otherThickness": "Інша товщина",
     "edit": "Редагувати"
   },
   "part": {
@@ -380,10 +380,8 @@
     "addBend": "Додати згин",
     "material": "Матеріал",
     "thickness": "Товщина",
-    "width": "Ширина",
     "widthHint": "Ширина деталі вздовж лінії згину",
     "formingRange": "формування {{min}}–{{max}} °C",
-    "thicknessPresets": "Типові товщини",
     "legLength": "Довжина полиці {{n}}",
     "legMakeVertical": "Поставити полицю {{n}} вертикально",
     "legVertical": "Полиця {{n}} вертикально",

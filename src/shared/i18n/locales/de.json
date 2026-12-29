@@ -318,7 +318,7 @@
     "width": "Breite, mm",
     "thickness": "Dicke, mm",
     "mass": "Masse, kg",
-    "other": "Andere …",
+    "otherThickness": "Andere Dicke",
     "edit": "Ändern"
   },
   "part": {
@@ -370,10 +370,8 @@
     "addBend": "Biegung hinzufügen",
     "material": "Werkstoff",
     "thickness": "Dicke",
-    "width": "Breite",
     "widthHint": "Teilbreite entlang der Biegelinie",
     "formingRange": "Umformen {{min}}–{{max}} °C",
-    "thicknessPresets": "Übliche Dicken",
     "legLength": "Länge Schenkel {{n}}",
     "legMakeVertical": "Schenkel {{n}} senkrecht stellen",
     "legVertical": "Schenkel {{n}} senkrecht",

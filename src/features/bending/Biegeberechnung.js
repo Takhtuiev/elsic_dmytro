@@ -1,17 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { flushSync } from "react-dom";
 import {
     Box,
     Button,
     ButtonBase,
     CircularProgress,
     IconButton,
-    InputAdornment,
-    Menu,
     MenuItem,
+    MenuList,
     Paper,
-    TextField,
     Typography,
     useMediaQuery
 } from "@mui/material";
@@ -29,8 +26,9 @@ import PreviewToolbar from "./preview/PreviewToolbar";
 import BendingPreview from "./preview/BendingPreview";
 import useFold from "./ui/useFold";
 import Figure, { CAPTION_SX } from "./ui/Figure";
+import { DraftPopover, ValueField } from "./ui/DraftPopover";
 import SimulationBar from "./settings/SimulationBar";
-import CatalogMenu, { catalogDetail } from "./settings/CatalogMenu";
+import CatalogMenu from "./settings/CatalogMenu";
 import { SectionHeader, NUMERIC_SX, TOUCH, TOUCH_SIZE } from "./ui/uiKit";
 import { calculateMass } from "./simulation/bendingMetrics";
 import { valueKey } from "./simulation/physicsProfile";
@@ -120,127 +118,6 @@ const profileGeometryOf = (state) => buildProfileGeometry({
 const normalizeAngle = (a) => ((a + 180) % 360 + 360) % 360 - 180;
 const angleDistance = (a, b) => Math.abs(normalizeAngle(a - b));
 
-// Пустая строка остаётся пустой (поле в процессе ввода), иначе — число
-const toNumberOrEmpty = (value) => (value === "" ? "" : Number(value));
-
-const hideSpinnersSx = {
-    "& input::-webkit-outer-spin-button, & input::-webkit-inner-spin-button": { display: "none" },
-    "& input[type=number]": { MozAppearance: "textfield" }
-};
-
-const UnitText = ({ children }) => (
-    <Box component="span" sx={{ fontSize: "0.8rem", color: "text.secondary" }}>{children}</Box>
-);
-
-// Строка настройки: подпись слева, элемент справа (подписи одной ширины — элементы стоят столбцом)
-const SetupRow = ({ label, hint, children }) => (
-    <Box sx={{ display: "grid", gridTemplateColumns: "5.25rem minmax(0, 1fr)", alignItems: "center", columnGap: 1, minHeight: 34 }}>
-        <Typography noWrap title={hint} sx={{ fontSize: "0.8rem", color: "text.secondary" }}>{label}</Typography>
-        <Box sx={{ minWidth: 0 }}>{children}</Box>
-    </Box>
-);
-
-// Выбор из справочника: кнопка во всю ширину, текст слева, справа стрелка — как у полей с частыми значениями;
-// detail — вторая строка мелко (ключевые параметры)
-const PickerButton = ({ value, detail, isOpen, onClick }) => (
-    <ButtonBase
-        aria-haspopup="true"
-        aria-expanded={isOpen}
-        onClick={onClick}
-        focusRipple
-        sx={(theme) => ({
-            width: "100%",
-            display: "flex",
-            alignItems: "center",
-            gap: 1,
-            pl: 1,
-            pr: 0.25,
-            py: 0.5,
-            minHeight: 34,
-            textAlign: "left",
-            borderRadius: 1,
-            border: "1px solid",
-            borderColor: theme.palette.divider,
-            transition: "border-color 0.15s, background-color 0.15s",
-            "&:hover": { borderColor: theme.palette.text.secondary, bgcolor: theme.palette.action.hover },
-            "&.Mui-focusVisible": { borderColor: theme.palette.primary.main }
-        })}
-    >
-        <Box sx={{ minWidth: 0, flex: 1 }}>
-            <Typography noWrap sx={{ fontSize: "0.85rem", fontWeight: 600, lineHeight: 1.3 }}>{value || "—"}</Typography>
-            {detail && <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.3 }}>{detail}</Typography>}
-        </Box>
-        <KeyboardArrowDownIcon fontSize="small" sx={{ color: "text.secondary", flexShrink: 0 }} />
-    </ButtonBase>
-);
-
-// Меню частых значений размера; children — дополнительные пункты
-const PresetMenu = ({ anchor, presets, value, onSelect, onClose, children, ...props }) => {
-    const { t } = useTranslation();
-    return (
-        <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={onClose} {...props}>
-            {presets.map((preset) => (
-                <MenuItem
-                    key={preset}
-                    dense
-                    selected={Number(value) === preset}
-                    onClick={() => {
-                        onSelect(String(preset));
-                        onClose();
-                    }}
-                    sx={{ ...NUMERIC_SX, justifyContent: "flex-end", minWidth: 96 }}
-                >
-                    {formatNumber(preset)} {t("units.mm")}
-                </MenuItem>
-            ))}
-            {children}
-        </Menu>
-    );
-};
-
-// Числовое поле размера во всю ширину колонки: цифры справа моноширинным, единица серым;
-// presets — стрелка с меню частых значений
-const SizeField = ({ field, value, onChange, error, step, ariaLabel, presets }) => {
-    const { t } = useTranslation();
-    const [menuAnchor, setMenuAnchor] = useState(null);
-    return (
-        <>
-            <TextField
-                size="small"
-                type="number"
-                value={value}
-                error={error}
-                onChange={(e) => onChange(e.target.value)}
-                fullWidth
-                sx={hideSpinnersSx}
-                slotProps={{
-                    htmlInput: { step, min: 0, inputMode: "decimal", "data-field": field, "aria-label": ariaLabel, style: { ...NUMERIC_SX, padding: "6px 8px", textAlign: "right" } },
-                    input: {
-                        sx: { pr: 0.25 },
-                        endAdornment: (
-                            <InputAdornment position="end" sx={{ ml: 0.5 }}>
-                                <UnitText>{t("units.mm")}</UnitText>
-                                {/* без меню стрелка невидима, но держит место: числа и единицы полей стоят столбцом */}
-                                <IconButton
-                                    size="small"
-                                    aria-label={presets ? `${ariaLabel} presets` : undefined}
-                                    onClick={(e) => setMenuAnchor(e.currentTarget)}
-                                    sx={{ p: 0.1, ml: 0.25, color: "text.secondary", visibility: presets ? "visible" : "hidden", [TOUCH]: { p: 0.75, ml: 0 } }}
-                                >
-                                    <KeyboardArrowDownIcon fontSize="small" />
-                                </IconButton>
-                            </InputAdornment>
-                        )
-                    }
-                }}
-            />
-            {presets && (
-                <PresetMenu anchor={menuAnchor} presets={presets} value={value} onSelect={onChange} onClose={() => setMenuAnchor(null)} />
-            )}
-        </>
-    );
-};
-
 // Деталь при первом открытии страницы: последняя открытая или сохранённая в этом браузере, иначе первая
 // из базы (по имени); нет деталей или база недоступна — пример по умолчанию
 const LAST_PART_KEY = "bending.lastPartId";
@@ -249,12 +126,15 @@ const lastPartId = () => { try { return window.localStorage.getItem(LAST_PART_KE
 
 const toolSx = { textTransform: "none", [TOUCH]: { minHeight: TOUCH_SIZE } };
 
-// Строка под чертежом: заготовка — длина, ширина, толщина — и её масса; на бумаге — ещё радиус инструмента.
-// Толщина меняется прямо здесь. На узком экране (onToggle) строка открывает и закрывает ввод
-const BlankBar = ({ isOpen, onToggle, blankLength, width, thickness, mass, onThicknessChange, onEditThickness }) => {
+// Строка под чертежом: заготовка — длина, ширина, толщина — и её масса. Ширина и толщина меняются прямо здесь.
+// На узком экране (onToggle) строка открывает и закрывает ввод
+const isPositive = (v) => Number(v) > 0;
+const BlankBar = ({ isOpen, onToggle, blankLength, width, thickness, mass, onChange }) => {
     const { t } = useTranslation();
-    const [menuAnchor, setMenuAnchor] = useState(null);
-    const size = (v) => (Number(v) > 0 ? formatNumber(Number(v)) : "—");
+    const [open, setOpen] = useState(null); // { what: "width" | "thickness", anchor }
+    const close = () => setOpen(null);
+    const show = (what) => (e) => setOpen({ what, anchor: e.currentTarget });
+    const size = (v) => (isPositive(v) ? formatNumber(Number(v)) : "—");
     return (
         <Box
             sx={{
@@ -266,7 +146,7 @@ const BlankBar = ({ isOpen, onToggle, blankLength, width, thickness, mass, onThi
         >
             {onToggle && (
                 <>
-                    {/* кнопка во всю строку; поверх неё — только толщина */}
+                    {/* кнопка во всю строку; поверх неё — только ширина и толщина */}
                     <ButtonBase className="no-print" aria-label={t("bar.edit")} aria-expanded={isOpen} onClick={onToggle} sx={{ position: "absolute", inset: 0 }} />
                     <Box className="no-print" aria-hidden sx={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
                         <EditIcon sx={{ fontSize: "1.1rem" }} />
@@ -276,23 +156,39 @@ const BlankBar = ({ isOpen, onToggle, blankLength, width, thickness, mass, onThi
                 </>
             )}
             <Figure label={t("bar.blank")} value={Number.isFinite(blankLength) ? formatNumber(blankLength, 2) : "—"} />
-            <Figure label={t("bar.width")} value={size(width)} />
-            <Figure label={t("bar.thickness")} value={size(thickness)} isOpen={Boolean(menuAnchor)} onClick={(e) => setMenuAnchor(e.currentTarget)} />
-            <PresetMenu
-                anchor={menuAnchor}
-                presets={THICKNESS_PRESETS}
-                value={thickness}
-                onSelect={onThicknessChange}
-                onClose={() => setMenuAnchor(null)}
-                disableRestoreFocus
-            >
-                {/* другая толщина — в поле ввода; меню отпускает курсор до того, как он встанет в поле */}
-                <MenuItem dense sx={{ justifyContent: "flex-end", color: "primary.main" }} onClick={() => { flushSync(() => setMenuAnchor(null)); onEditThickness(); }}>
-                    {t("bar.other")}
-                </MenuItem>
-            </PresetMenu>
+            <Figure label={t("bar.width")} value={size(width)} title={t("profile.widthHint")} isOpen={open?.what === "width"} onClick={show("width")} />
+            <Figure label={t("bar.thickness")} value={size(thickness)} isOpen={open?.what === "thickness"} onClick={show("thickness")} />
             <Figure label={t("bar.mass")} value={Number.isFinite(mass) ? formatNumber(mass, 3) : "—"} />
             {onToggle && <KeyboardArrowDownIcon className="no-print" sx={{ transform: isOpen ? "rotate(180deg)" : "none", transition: (theme) => theme.transitions.create("transform") }} />}
+
+            {open?.what === "width" && (
+                <DraftPopover anchor={open.anchor} initial={width} isValid={isPositive} onApply={(value) => onChange({ width: value })} onClose={close}>
+                    {(draft, setDraft, apply) => (
+                        <Box sx={{ px: 2, pt: 2, pb: 1.5 }}>
+                            <ValueField label={t("parts.width")} unit="mm" value={draft} onChange={setDraft} onEnter={apply} isFocused />
+                            <Typography sx={{ fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.4, mt: 1 }}>{t("profile.widthHint")}</Typography>
+                        </Box>
+                    )}
+                </DraftPopover>
+            )}
+            {open?.what === "thickness" && (
+                <DraftPopover anchor={open.anchor} initial={thickness} isValid={isPositive} onApply={(value) => onChange({ thickness: value })} onClose={close}>
+                    {(draft, setDraft, apply) => (
+                        <>
+                            <MenuList dense sx={{ pb: 0.5 }}>
+                                {THICKNESS_PRESETS.map((preset) => (
+                                    <MenuItem key={preset} selected={Number(thickness) === preset} onClick={() => { onChange({ thickness: preset }); close(); }} sx={NUMERIC_SX}>
+                                        {formatNumber(preset)} {t("units.mm")}
+                                    </MenuItem>
+                                ))}
+                            </MenuList>
+                            <Box sx={{ px: 2, pt: 1, pb: 1.5 }}>
+                                <ValueField label={t("bar.otherThickness")} unit="mm" value={draft} onChange={setDraft} onEnter={apply} />
+                            </Box>
+                        </>
+                    )}
+                </DraftPopover>
+            )}
         </Box>
     );
 };
@@ -729,9 +625,7 @@ function BendingWorkspace({ initialState }) {
         }));
     }, [dispatch, simulation, material, heatingTimeS, t]);
 
-    const setThickness = (value) => updateGeometry({ thickness: toNumberOrEmpty(value) });
     const thicknessNumber = Number(thickness);
-    const widthNumber = Number(width);
 
     const editorProps = {
         ref: editorRef,
@@ -740,7 +634,7 @@ function BendingWorkspace({ initialState }) {
     };
     const editor = (
         <>
-            {/* Деталь: имя, открыть сохранённую, сохранить в базу; материал и лист */}
+            {/* Деталь: имя, открыть сохранённую, сохранить в базу. Материал, станок и лист меняются там, где показаны, — у чертежа */}
             <Box sx={{ px: 1.5, pt: 1.5, display: "flex", flexDirection: "column", gap: 0.75 }}>
                 <PartBar
                     state={state}
@@ -752,35 +646,6 @@ function BendingWorkspace({ initialState }) {
                     onNewFromCurrent={startPartFromCurrent}
                     onSaved={handlePartSaved}
                 />
-                <SetupRow label={t("profile.material")}>
-                    <PickerButton
-                        value={material?.name}
-                        detail={catalogDetail(t, "material", material)}
-                        isOpen={openedChoice === "material"}
-                        onClick={openChoice("material")}
-                    />
-                </SetupRow>
-                <SetupRow label={t("profile.thickness")}>
-                    <SizeField
-                        value={thickness}
-                        step="0.1"
-                        field="thickness"
-                        ariaLabel={t("profile.thickness")}
-                        presets={THICKNESS_PRESETS}
-                        error={!(thicknessNumber > 0)}
-                        onChange={setThickness}
-                    />
-                </SetupRow>
-                <SetupRow label={t("profile.width")} hint={t("profile.widthHint")}>
-                    <SizeField
-                        value={width}
-                        step="1"
-                        field="width"
-                        ariaLabel={t("parts.width")}
-                        error={!(widthNumber > 0)}
-                        onChange={(value) => updateGeometry({ width: toNumberOrEmpty(value) })}
-                    />
-                </SetupRow>
             </Box>
 
             {/* Профиль: полки и гибы таблицей */}
@@ -810,16 +675,6 @@ function BendingWorkspace({ initialState }) {
                         canRemove={bends.length > 1}
                     />
                 ))}
-            </Box>
-
-            <SectionHeader title={t("machine.title")} />
-            <Box sx={{ px: 1.5 }}>
-                <PickerButton
-                    value={machine?.name}
-                    detail={catalogDetail(t, "machine", machine)}
-                    isOpen={openedChoice === "machine"}
-                    onClick={openChoice("machine")}
-                />
             </Box>
         </>
     );
@@ -868,8 +723,7 @@ function BendingWorkspace({ initialState }) {
                         isDrawingSticky={isNarrow}
                         blankBar={(
                             <BlankBar isOpen={isEditorOpen} onToggle={isNarrow ? () => foldEditor(!isEditorOpen) : undefined} blankLength={blankLength} width={width}
-                                      thickness={thickness} mass={mass}
-                                      onThicknessChange={setThickness} onEditThickness={() => editField("thickness")} />
+                                      thickness={thickness} mass={mass} onChange={updateGeometry} />
                         )}
                         simulationBar={<SimulationBar simulation={simulation} material={material} heatingTimeS={heatingTimeS} onChange={applySimulation} saveError={settingsError} />}
                         simulationSettingsButton={(
@@ -918,7 +772,6 @@ function BendingWorkspace({ initialState }) {
                 </Paper>
             )}
 
-            {/* список один на оба места, откуда выбирают: шапка и ввод */}
             <CatalogMenu
                 kind={choice.kind}
                 anchor={choice.anchor}

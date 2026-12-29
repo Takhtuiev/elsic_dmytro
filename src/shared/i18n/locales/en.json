@@ -318,7 +318,7 @@
     "width": "Width, mm",
     "thickness": "Thickness, mm",
     "mass": "Mass, kg",
-    "other": "Other…",
+    "otherThickness": "Other thickness",
     "edit": "Edit"
   },
   "part": {
@@ -370,10 +370,8 @@
     "addBend": "Add bend",
     "material": "Material",
     "thickness": "Thickness",
-    "width": "Width",
     "widthHint": "Part width along the bend line",
     "formingRange": "forming {{min}}–{{max}} °C",
-    "thicknessPresets": "Thickness presets",
     "legLength": "Leg {{n}} length",
     "legMakeVertical": "Make leg {{n}} vertical",
     "legVertical": "Leg {{n}} vertical",
