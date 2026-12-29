@@ -92,20 +92,17 @@ const ChartsMenu = ({ hidden, has2D, onToggle, saveError }) => {
 // Одна оценка зоны — у показателя и у требуемой ширины на графике
 const ZONE_VERDICT = { success: "heating.zoneOk", warning: "heating.zoneLimit", error: "heating.zoneNarrow" };
 
-// Высота графика: на телефоне (друг под другом, во всю ширину) — 10rem, а если экран шире, то растёт с ним, чтобы график не
-// был плоским (5:2); несколько в ряд — ширина вдвое больше высоты
-const SEVERAL_IN_ROW = "@container preview (min-width: 34rem)";
-const CHART_SIZE = { aspectRatio: "5 / 2", minHeight: "10rem", [SEVERAL_IN_ROW]: { aspectRatio: "2 / 1" } };
 // Широкая панель: все данные слева, чертёж справа, графики под ними во всю ширину. Колонка данных — по самой широкой
 // из них, таблице нагрева; остальное — чертежу. Ширина берётся у самой панели, а не у экрана: на бумагу она выводится у́же — там всё друг под другом
 const TWO_COLUMNS = "@container preview (min-width: 72rem)";
 const DATA_WIDTH = "36rem";
-// Все графики одной ширины: по три в ряд, на панели у́же — по два и по одному
+// Все графики одной ширины. Телефон и планшет: высота постоянная, в ряду столько, сколько помещается по 20rem, — на
+// телефоне один во всю ширину. Компьютер: три в ряд, ширина вдвое больше высоты
 const CHARTS_GRID = {
-    gridTemplateColumns: "minmax(0, 1fr)",
-    [SEVERAL_IN_ROW]: { gridTemplateColumns: "repeat(2, minmax(0, 1fr))" },
-    "@container preview (min-width: 60rem)": { gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }
+    gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 20rem), 1fr))",
+    [TWO_COLUMNS]: { gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }
 };
+const CHART_SIZE = { height: 200, [TWO_COLUMNS]: { height: "auto", aspectRatio: "2 / 1" } };
 
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const fixed = (v, digits) => (isNum(v) ? formatNumber(v, digits) : null);
