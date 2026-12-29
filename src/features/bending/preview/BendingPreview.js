@@ -97,12 +97,13 @@ const ZONE_VERDICT = { success: "heating.zoneOk", warning: "heating.zoneLimit", 
 const TWO_COLUMNS = "@container preview (min-width: 72rem)";
 const DATA_WIDTH = "36rem";
 // Все графики одной ширины. Телефон и планшет: высота постоянная, в ряду столько, сколько помещается по 20rem, — на
-// телефоне один во всю ширину. Компьютер: три в ряд, ширина вдвое больше высоты
+// телефоне один во всю ширину. 12rem: ниже 10.5rem подписи значений накладываются друг на друга, а при 12rem один график в
+// ряду — примерно от 1,5 до 3 своих высот на любой такой ширине. Компьютер: три в ряд, ширина вдвое больше высоты
 const CHARTS_GRID = {
     gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 20rem), 1fr))",
     [TWO_COLUMNS]: { gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }
 };
-const CHART_SIZE = { height: 200, [TWO_COLUMNS]: { height: "auto", aspectRatio: "2 / 1" } };
+const CHART_SIZE = { height: "12rem", [TWO_COLUMNS]: { height: "auto", aspectRatio: "2 / 1" } };
 
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const fixed = (v, digits) => (isNum(v) ? formatNumber(v, digits) : null);
