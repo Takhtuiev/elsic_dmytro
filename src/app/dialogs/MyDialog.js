@@ -22,7 +22,8 @@ export default function MyDialog({
     onApply,
     onClose,
     saveDisabled = false,
-    applyLabel
+    applyLabel,
+    secondaryAction // { label, disabled, onClick(черновик) } — второе действие перед основным
 }) {
     const { t } = useTranslation();
     const theme = useTheme();
@@ -179,6 +180,7 @@ export default function MyDialog({
             </DialogContent>
 
             <DialogActions
+                disableSpacing={isMobile}
                 sx={{
                     px: pxSize,
                     py: 1,
@@ -197,14 +199,32 @@ export default function MyDialog({
                         color: "text.secondary",
                         textTransform: "none",
                         fontWeight: 500,
-                        px: 2,
+                        px: isMobile ? 1 : 2,
                         py: 0.5,
                         borderRadius: isMobile ? 1.5 : 2,
-                        flex: isMobile ? 1 : "none"
+                        flex: isMobile ? "1 1 auto" : "none"
                     }}
                 >
                     {t("common.cancel")}
                 </Button>
+
+                {secondaryAction && (
+                    <Button
+                        variant="outlined"
+                        disabled={secondaryAction.disabled}
+                        onClick={() => secondaryAction.onClick(draftRef.current)}
+                        sx={{
+                            textTransform: "none",
+                            fontWeight: 600,
+                            px: isMobile ? 1 : 2,
+                            py: 0.5,
+                            borderRadius: isMobile ? 1.5 : 2,
+                            flex: isMobile ? "1 1 auto" : "none"
+                        }}
+                    >
+                        {secondaryAction.label}
+                    </Button>
+                )}
 
                 <Button
                     variant="contained"
@@ -214,10 +234,10 @@ export default function MyDialog({
                     sx={{
                         textTransform: "none",
                         fontWeight: 600,
-                        px: 2.5,
+                        px: isMobile ? 1 : 2.5,
                         py: 0.5,
                         borderRadius: isMobile ? 1.5 : 2,
-                        flex: isMobile ? 1 : "none"
+                        flex: isMobile ? "1 1 auto" : "none"
                     }}
                 >
                     {applyLabel}

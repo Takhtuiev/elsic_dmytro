@@ -3,7 +3,7 @@
 // числа моноширинным, единицы обычным серым текстом.
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { Box, List, ListItemButton, Switch, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import { Box, Switch, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { NUMERIC_SX } from "../ui/uiKit";
 import { formatNumber, unitText } from "../../../shared/i18n/format";
 
@@ -236,62 +236,6 @@ export const PropertyEditTable = memo(({ title, rows, columns, onChange }) => {
     );
 });
 PropertyEditTable.displayName = "PropertyEditTable";
-
-// Окно со списком слева и свойствами выбранного справа (детали: их много, со схемами и поиском)
-// getIcon — необязательный значок перед названием (например, схема детали); footer — под списком (например, «Show more»)
-export const LibraryLayout = ({ title, items, isSelected, onSelect, getKey, getLabel, getIcon, footer, children, empty }) => (
-    <Box sx={{ display: "flex", flexDirection: { xs: "column", md: "row" }, minHeight: { md: 360 } }}>
-        <Box
-            sx={{
-                flex: { md: "0 0 200px" },
-                borderRight: { md: "1px solid" },
-                borderBottom: { xs: "1px solid", md: "none" },
-                borderColor: "divider",
-                p: 1.25,
-                maxHeight: { md: 520 },
-                overflowY: "auto"
-            }}
-        >
-            <Typography sx={{ fontSize: "0.7rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "text.secondary", px: 0.75, mb: 0.75 }}>
-                {title}
-                <Box component="span" sx={{ fontWeight: 400, ml: 0.75 }}>{items.length}</Box>
-            </Typography>
-            <List disablePadding dense>
-                {items.map((item) => {
-                    const selected = isSelected(item);
-                    return (
-                        <ListItemButton
-                            key={getKey(item)}
-                            id={`library-item-${getKey(item)}`}
-                            selected={selected}
-                            onClick={() => onSelect(item)}
-                            sx={{
-                                borderRadius: 0,
-                                py: 0.5,
-                                px: 1,
-                                borderLeft: "2px solid",
-                                borderLeftColor: selected ? "primary.main" : "divider",
-                                "&.Mui-selected, &.Mui-selected:hover": { bgcolor: "transparent" },
-                                "&:hover": { bgcolor: "transparent", borderLeftColor: selected ? "primary.main" : "text.secondary" }
-                            }}
-                        >
-                            {getIcon && <Box sx={{ mr: 1, display: "flex", alignItems: "center" }}>{getIcon(item)}</Box>}
-                            <Typography sx={{ fontSize: "0.82rem", lineHeight: 1.3, fontWeight: selected ? 600 : 400, color: selected ? "primary.main" : "text.primary", overflowWrap: "anywhere" }}>{getLabel(item)}</Typography>
-                        </ListItemButton>
-                    );
-                })}
-            </List>
-            {footer}
-        </Box>
-        <Box sx={{ flex: 1, minWidth: 0, py: 2, px: { xs: 0, sm: 2 } }}>
-            {children || (
-                <Box sx={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", py: 4 }}>
-                    <Typography sx={{ fontSize: "0.82rem", color: "text.secondary" }}>{empty}</Typography>
-                </Box>
-            )}
-        </Box>
-    </Box>
-);
 
 // Стрелки вверх/вниз — выбор соседнего элемента справочника (если не открыт другой диалог)
 export const useListKeyboardNav = (items, selectedIndex, onSelect, getKey, blocked) => {

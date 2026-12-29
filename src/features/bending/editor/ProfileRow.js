@@ -6,7 +6,7 @@ import {
 import { alpha } from "@mui/material/styles";
 import { NUMERIC_SX, TOUCH, TOUCH_SIZE } from "../ui/uiKit";
 
-const ANGLE_PRESETS = [90, 120, 135, 150, 180];
+export const ANGLE_PRESETS = [90, 120, 135, 150, 180];
 const BUTTON_SIZE = 30;
 
 // Значки в стиле Material (сетка 24, скруглённые концы); толщина линий не зависит от размера.

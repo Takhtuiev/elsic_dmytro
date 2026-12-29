@@ -1,16 +1,12 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, Button, ButtonBase, Checkbox, IconButton, LinearProgress, ListItemText, Menu, MenuItem, Typography, useTheme } from "@mui/material";
-import EditIcon from "@mui/icons-material/EditOutlined";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import { alpha } from "@mui/material/styles";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 
-import BendProfileRender from "./BendProfileRender";
-import { DrawingGrid, useDrawingGrid } from "./DrawingGrid";
-import { prepareSvgLayers } from "./prepareSvgLayers";
+import ProfileDrawing from "./ProfileDrawing";
 import SvgLineChart from "../../../shared/charts/SvgLineChart";
 import { validateProfile } from "../geometry/profileValidation";
 import { modelMessage } from "../simulation/modelMessage";
@@ -21,6 +17,7 @@ import { useHeatingSimulation } from "../simulation/useHeatingSimulation";
 import { physicsProfileOf } from "../simulation/physicsProfile";
 import { resolveMachine, useCatalog } from "../data/catalog";
 import Figure from "../ui/Figure";
+import Notice from "../ui/Notice";
 import { ChartCard, NUMERIC_SX, SectionHeader, TOUCH, TOUCH_SIZE } from "../ui/uiKit";
 import { ACCURACY_MODES, FORMING_CENTER_TARGET, HEATING_TIME_SENSITIVITY_WARNING_S_PER_K } from "../simulation/heating2DModel";
 import {
@@ -127,25 +124,30 @@ const StatusBadge = ({ isCalculating, progress, status }) => {
     );
 };
 
-// Для чего расчёт: деталь, материал, машина. Нажатие на деталь — правка имени, на материал и машину — выбор на месте
-// (openChoice(вид) — обработчик нажатия, openedChoice — чей список открыт). В узком блоке материал и машина — второй строкой;
-// ширина берётся у самого блока, а не у экрана: на бумагу с телефона он выводится широким. На бумаге вместо «Готово» —
-// дата, а у машины её данные, от которых зависят размеры
+// Для чего расчёт: деталь, материал, машина. Каждая выбирается на месте из списка (openChoice(вид) — обработчик нажатия,
+// openedChoice — чей список открыт). unsaved — что с деталью не так (не сохранена, изменена), точкой у названия.
+// В узком блоке материал и машина — второй строкой; ширина берётся у самого блока, а не у экрана: на бумагу с телефона он
+// выводится широким. На бумаге вместо «Готово» — дата, а у машины её данные, от которых зависят размеры
 const NARROW_HEADER = "@container (max-width: 34rem)";
-const PartHeader = React.memo(({ partName, materialName, machine, isCalculating, progress, status, onEditField, openChoice, openedChoice }) => {
+const PartHeader = React.memo(({ partName, unsaved, materialName, machine, isCalculating, progress, status, openChoice, openedChoice }) => {
     const { t } = useTranslation();
     const isReady = !isCalculating && status?.type === "ok";
+    const name = partName || t("part.untitled");
     return (
         <Box sx={{ containerType: "inline-size", flexShrink: 0 }}>
             <Box className="bend-preview-header" sx={{ px: 1.5, py: 0.75, display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 3, rowGap: 0.5, borderBottom: "1px solid", borderColor: "divider" }}>
-                <ButtonBase
-                    title={partName}
-                    onClick={() => onEditField("name")}
-                    sx={{ gap: 0.75, minWidth: 0, borderRadius: 1, justifyContent: "flex-start", [NARROW_HEADER]: { flex: 1, [TOUCH]: { minHeight: 32 } } }}
-                >
-                    <Typography component="span" noWrap sx={{ fontSize: "1.1rem", fontWeight: 700, lineHeight: 1.3 }}>{partName || t("part.untitled")}</Typography>
-                    <EditIcon className="no-print" sx={{ fontSize: "1rem", color: "primary.main" }} />
-                </ButtonBase>
+                {/* на бумаге название детали крупнее остального */}
+                <Box sx={{ display: "flex", minWidth: 0, [NARROW_HEADER]: { flex: 1, "--plate": "5px" }, "@media print": { "--figure-size": "1.1rem" } }}>
+                    <Figure
+                        isName
+                        label={t("parts.part")}
+                        value={name}
+                        mark={unsaved && <Box component="span" className="no-print" role="img" aria-label={unsaved} sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: "warning.main", flexShrink: 0, ml: 0.75 }} />}
+                        title={unsaved ? `${name} — ${unsaved}` : name}
+                        isOpen={openedChoice === "part"}
+                        onClick={openChoice("part")}
+                    />
+                </Box>
                 <Box sx={{ display: "flex", alignItems: "center", columnGap: 3, minWidth: 0, [NARROW_HEADER]: { order: 1, width: "100%", columnGap: "14px", "--plate": "5px", "--figure-size": "0.8rem" } }}>
                     <Figure isName label={t("material.title")} value={materialName || "—"} title={materialName} isOpen={openedChoice === "material"} onClick={openChoice("material")} />
                     <Figure isName label={t("machine.title")} value={machine?.name || "—"} title={machine?.name} isOpen={openedChoice === "machine"} onClick={openChoice("machine")} />
@@ -161,37 +163,6 @@ const PartHeader = React.memo(({ partName, materialName, machine, isCalculating,
     );
 });
 PartHeader.displayName = "PartHeader";
-
-// --- Сообщение о проблеме -----------------------------------------------------
-
-const Notice = ({ type, children }) => {
-    const tone = type === "error" ? "error" : "warning";
-    const Icon = type === "error" ? ErrorOutlineIcon : WarningAmberIcon;
-    return (
-        <Box
-            role="status"
-            sx={(theme) => ({
-                mx: 1.5,
-                mt: 1,
-                px: 1.25,
-                py: 0.75,
-                display: "flex",
-                alignItems: "center",
-                gap: 1,
-                borderRadius: 1,
-                border: "1px solid",
-                borderColor: alpha(theme.palette[tone].main, 0.5),
-                bgcolor: alpha(theme.palette[tone].main, 0.07),
-                color: `${tone}.main`,
-                fontSize: "0.8rem",
-                fontWeight: 500
-            })}
-        >
-            <Icon fontSize="small" />
-            <Box sx={{ color: "text.primary" }}>{children}</Box>
-        </Box>
-    );
-};
 
 // --- Решение: точность и параметры расчёта -------------------------------------
 
@@ -667,38 +638,9 @@ const SolutionSection = React.memo(({ metrics, thickness }) => {
 });
 SolutionSection.displayName = "SolutionSection";
 
-// --- Чертёж -------------------------------------------------------------------
-
-// Узкий экран — нижний предел, компьютер — верхний
-const DRAWING_HEIGHT = "clamp(220px, 42vw, 440px)";
-const PORTRAIT = "@media (orientation: portrait)";
-
-// Поле ввода размера, на который нажали: ближайший текст не дальше половины обычной кнопки; мышью — сам текст
-function pressedField(drawing, { clientX, clientY, nativeEvent }) {
-    let nearest = nativeEvent.pointerType === "mouse" ? 1 : TOUCH_SIZE / 2;
-    let field = null;
-    for (const text of drawing.querySelectorAll("text[data-field]")) {
-        const box = text.getBoundingClientRect();
-        const distance = Math.hypot(
-            Math.max(box.left - clientX, 0, clientX - box.right),
-            Math.max(box.top - clientY, 0, clientY - box.bottom)
-        );
-        if (distance < nearest) {
-            nearest = distance;
-            field = text.dataset.field;
-        }
-    }
-    return field;
-}
-
-const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulation, rotationPreview, onHeatingTimeChange, activeField, onEditField, openChoice, openedChoice, drawingRef, isDrawingSticky, blankBar, editor, simulationBar, simulationSettingsButton, tools }) => {
+const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulation, rotationPreview, onHeatingTimeChange, activeField, onPressField, unsaved, openChoice, openedChoice, partNotice, blankBar, simulationBar, simulationSettingsButton, tools }) => {
     const { t } = useTranslation();
     const theme = useTheme();
-    const containerRef = useRef(null);
-    // null — блок чертежа ещё не измерен. Под другой размер чертёж не строится: масштаб и подписи зависят от
-    // размера, и он мелькнул бы сначала одним, потом другим
-    const [containerSize, setContainerSize] = useState(null);
-
     const hasWidthField = simulation?.oneDimensional !== true;
     // Какие графики показывать — личная настройка пользователя (хранятся скрытые)
     const { user, saveSettings, settingsError } = useAuth();
@@ -712,30 +654,6 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
 
     const kFactor = profile?.machine?.kFactor ?? 0;
     const profileThickness = Number(profile?.thickness);
-
-    useLayoutEffect(() => {
-        const node = containerRef.current;
-        if (!node) return undefined;
-        const resize = ({ width, height }) => {
-            if (!width || !height) return;
-            setContainerSize((prev) => (
-                prev && Math.abs(prev.width - width) < 1 && Math.abs(prev.height - height) < 1 ? prev : { width, height }
-            ));
-        };
-        resize(node.getBoundingClientRect()); // сразу, до первого показа на экране
-        let frame = 0;
-        const observer = new ResizeObserver((entries) => {
-            const rect = entries?.[0]?.contentRect;
-            if (!rect) return;
-            cancelAnimationFrame(frame);
-            frame = requestAnimationFrame(() => resize(rect));
-        });
-        observer.observe(node);
-        return () => {
-            observer.disconnect();
-            cancelAnimationFrame(frame);
-        };
-    }, []);
 
     // Параметры теплового расчёта. Пока значения те же, объект тот же — и расчёт не запускается заново: ни от правки
     // полок и углов, ни от повторного ввода того же числа, ни от перезагрузки справочника.
@@ -778,26 +696,6 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
 
     const themeColors = useMemo(() => extractThemeColors(theme.palette), [theme.palette]);
     const layerColors = useMemo(() => getLayerColors(themeColors), [themeColors]);
-
-    const colors = useMemo(() => ({
-        active: { line: themeColors.textPrimary, fill: alpha(themeColors.textPrimary, 0.1), annotation: alpha(themeColors.textPrimary, 0.75) },
-        ghost: { line: themeColors.textDisabled, fill: alpha(themeColors.textDisabled, 0.02), annotation: alpha(themeColors.textDisabled, 0.4) },
-        blue: { line: themeColors.primaryMain, fill: alpha(themeColors.primaryMain, 0.08), annotation: themeColors.primaryMain }
-    }), [themeColors]);
-
-    const svgData = useMemo(() => {
-        if (!profile || validationError || !containerSize) return null;
-        return prepareSvgLayers(profile, view, containerSize, geometry);
-    }, [profile, validationError, view, containerSize, geometry]);
-
-    const grid = useDrawingGrid(svgData, containerSize);
-
-    const committedRotation = Number(view?.rotation ?? 0);
-    const visualRotation = Number(rotationPreview ?? committedRotation) - committedRotation;
-    const rotationCenter = useMemo(() => {
-        const v = svgData?.viewBox?.split(/\s+/).map(Number);
-        return v?.length === 4 ? { x: v[0] + v[2] / 2, y: v[1] + v[3] / 2 } : { x: 0, y: 0 };
-    }, [svgData?.viewBox]);
 
     // --- Графики ---
     const rawData = result2D?.geometryData;
@@ -907,60 +805,20 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
         <Box className="bend-preview" sx={{ width: "100%", display: "flex", flexDirection: "column", minHeight: 0, pb: 1.5 }}>
             <PartHeader
                 partName={profile?.name}
+                unsaved={unsaved}
                 materialName={profile?.material?.name}
                 machine={profile?.machine}
                 isCalculating={isCalculating}
                 progress={progress}
                 status={status}
-                onEditField={onEditField}
                 openChoice={openChoice}
                 openedChoice={openedChoice}
             />
 
-            {/* Чертёж на фоне масштабной сетки, под ним — размер заготовки; на узком экране там же раскрывается ввод.
-                Пока он открыт, чертёж стоит вверху экрана, а поля листаются под ним. Если экран в ширину больше, чем
-                в высоту (телефон боком, открыта клавиатура), места на это нет */}
-            <Box ref={drawingRef} sx={isDrawingSticky ? { "& input": { scrollMarginBottom: "8px", [PORTRAIT]: { scrollMarginTop: `calc(${DRAWING_HEIGHT} + 56px)` } } } : undefined}>
-                <Box sx={isDrawingSticky ? { [PORTRAIT]: { position: "sticky", top: 0, zIndex: 2, bgcolor: "background.paper" } } : undefined}>
-                    <Box
-                        ref={containerRef}
-                        className="bend-preview-drawing"
-                        onClick={(e) => {
-                            const field = pressedField(e.currentTarget, e);
-                            if (field) onEditField(field);
-                        }}
-                        sx={{
-                            height: DRAWING_HEIGHT,
-                            width: "100%",
-                            minWidth: 0,
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            overflow: "hidden",
-                            position: "relative"
-                        }}
-                    >
-                        {validationError ? (
-                            <Box sx={{ maxWidth: 420, px: 2 }}>
-                                <Notice type="warn">{validationError}</Notice>
-                            </Box>
-                        ) : (
-                            svgData && (
-                                <svg className="bend-preview-svg" viewBox={svgData.viewBox} width="100%" height="100%" preserveAspectRatio="xMidYMid meet" style={{ overflow: "visible" }}>
-                                    <DrawingGrid grid={grid} color={theme.palette.text.primary} labelColor={theme.palette.text.secondary} haloColor={theme.palette.background.paper} />
-                                    <g transform={visualRotation ? `rotate(${visualRotation},${rotationCenter.x},${rotationCenter.y})` : undefined}>
-                                        <BendProfileRender data={svgData.activeData} strokeColor={colors.active.line} fillColor={colors.active.fill} annotationColor={colors.active.annotation} haloColor={theme.palette.background.paper} activeField={activeField} activeColor={theme.palette.primary.main} />
-                                        <BendProfileRender data={svgData.ghostData} strokeColor={colors.ghost.line} fillColor={colors.ghost.fill} annotationColor={colors.ghost.annotation} haloColor={theme.palette.background.paper} activeField={activeField} activeColor={theme.palette.primary.main} isGhost />
-                                        <BendProfileRender data={svgData.blueData} strokeColor={colors.blue.line} fillColor={colors.blue.fill} annotationColor={colors.blue.annotation} haloColor={theme.palette.background.paper} activeField={activeField} />
-                                    </g>
-                                </svg>
-                            )
-                        )}
-                    </Box>
-                    {blankBar}
-                </Box>
-                {editor}
-            </Box>
+            {partNotice}
+
+            <ProfileDrawing profile={profile} geometry={geometry} rotationPreview={rotationPreview} activeField={activeField} onPressField={onPressField} />
+            {blankBar}
 
             <Box className="bend-preview-bottom" sx={{ display: "flex", flexDirection: "column", width: "100%", borderTop: "1px solid", borderColor: "divider" }}>
                 {/* Порядок: гибы и настройка станка → нагрев (от чего зависит,

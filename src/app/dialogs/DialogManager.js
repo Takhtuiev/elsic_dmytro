@@ -16,7 +16,7 @@ import MaterialEditContent from "../../features/bending/settings/MaterialEditCon
 import MachineContent from "../../features/bending/settings/MachineContent";
 import SimulationContent from "../../features/bending/settings/SimulationContent";
 import MachineEditContent from "../../features/bending/settings/MachineEditContent";
-import PartsContent from "../../features/bending/settings/PartsContent";
+import PartEditContent, { partProblem, partSaveProblem } from "../../features/bending/parts/PartEditContent";
 import BoxProfileContent from "../../features/bending/settings/BoxProfileContent";
 import BoxProfileEditContent from "../../features/bending/settings/BoxProfileEditContent";
 
@@ -31,19 +31,23 @@ const dialogContent = {
     "box-edit": BoxProfileEditContent,
     "box-new": BoxProfileEditContent,
     simulation: SimulationContent,
-    parts: PartsContent,
+    "part-edit": PartEditContent,
+    "part-new": PartEditContent
 };
 
 // Подпись основной кнопки: справочник — выбор для расчёта, правка — запись в базу,
-// параметры симуляции — применение к расчёту, список деталей — открыть деталь; профили коробов
+// параметры симуляции — применение к расчёту; профили коробов
 // выбираются в станке, их окно только закрывается
 const applyLabels = {
     material: "common.select",
     machine: "common.select",
     box: "common.close",
-    simulation: "common.apply",
-    parts: "common.open"
+    simulation: "common.apply"
 };
+
+// Деталь можно и сохранить в базу, и только применить к расчёту. Что этому мешает — по черновику (null — ничего)
+const PART_ACTIONS = { saveProblem: partSaveProblem, applyProblem: partProblem };
+const extraActions = { "part-edit": PART_ACTIONS, "part-new": PART_ACTIONS };
 
 export default function DialogManager() {
     const { t } = useTranslation();
@@ -139,6 +143,8 @@ export default function DialogManager() {
         return null;
     }
 
+    const actions = extraActions[dialog.dialogType];
+
     return (
         <MyDialog
             // своё окно — свой черновик: открытое поверх окно не получает черновик нижнего
@@ -150,6 +156,12 @@ export default function DialogManager() {
             onClose={() => dispatch(closeDialog())}
             onApply={value => dispatch(closeDialog({ value }))}
             applyLabel={t(applyLabels[dialog.dialogType] ?? "common.save")}
+            saveDisabled={Boolean(actions?.saveProblem(t, dialog.draft))}
+            secondaryAction={actions && {
+                label: t("common.apply"),
+                disabled: Boolean(actions.applyProblem(t, dialog.draft)),
+                onClick: value => dispatch(closeDialog({ value, onlyApply: true }))
+            }}
             renderContent={({ value, onChange }) => (
                 <Content
                     {...dialog.data}
