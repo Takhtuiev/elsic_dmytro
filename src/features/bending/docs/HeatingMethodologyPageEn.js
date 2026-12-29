@@ -481,23 +481,25 @@ const sections = [
                     bending zone, at the end of heating and at the moment of bending; the largest value is shown.
                 </P>
                 <P>
-                    The estimate was checked on 616 calculations that were repeated on meshes three times finer and with finer
-                    time steps. 336 of them cover ordinary conditions: two lines, sheets of 2–10 mm, a pause of 10 s, all accuracy
-                    modes, with and without oscillation of the heater temperature, various distances and slot widths. The actual
-                    error was never greater than the one shown: in the least favourable case it reached 0.95 of it. The other 280
-                    cover extreme conditions: sheets up to 12 mm, no pause and pauses of 2 s and 60 s, weak heaters (heating up to
-                    31 minutes), half and three times the usual thermal conductivity. There the estimate was too low in 11 calculations
-                    out of 280: the temperature error reached 0.23 K with 0.12 K shown (12 mm sheet with half the thermal
-                    conductivity), and the error of the zone limit reached 0.08 mm with 0.04 mm shown (wide slot, pause of 2 s). The
+                    The estimate was checked on 756 calculations in all accuracy modes: each was repeated with a tolerance of
+                    0.003 K, that is, on much finer meshes and with finer time steps. 336 of them cover ordinary conditions: two
+                    lines, sheets of 2–10 mm, a pause of 10 s, with and without oscillation of the heater temperature, various
+                    distances and slot widths. The actual error was never greater than the one shown: in the least favourable
+                    case it reached 0.94 of it. The other 420 cover extreme conditions: sheets up to 12 mm, no pause and pauses of
+                    2 s and 60 s, weak heaters (heating up to 31 minutes), half and three times the usual thermal conductivity.
+                    There the estimate was too low in 18 calculations out of 420, most of all with half the thermal conductivity:
+                    the temperature error was 0.23 K with 0.12 K shown (12 mm sheet), and the error of the zone limit was 0.04 mm
+                    with 0.01 mm shown (8 mm sheet, wide slot). The
                     solution of the equations itself was compared with an independent
                     calculation by a different method (an explicit scheme on a fine mesh, 216 calculations).
                 </P>
                 <P>
                     An accuracy mode consists of two numbers that are the same for all heating targets: the largest temperature
                     error on the axis and at the limit of the bending zone, and the largest error of the heating time.{" "}
-                    <b>Fast</b> — 0.5 K and 1 s, <b>Optimal</b> — 0.15 K and 0.5 s, <b>Accurate</b> — 0.075 K and 0.25 s. The
-                    modes do not differ in anything else. At the machine the time is set in steps of 1 s, so there is usually no
-                    need to calculate more accurately than half a step. If the time is given (target <b>Time</b>), only the
+                    <b>Fast</b> — 0.15 K and 0.5 s, <b>Optimal</b> — 0.05 K and 0.25 s, <b>Accurate</b> — 0.02 K and 0.1 s. The
+                    modes do not differ in anything else. At the machine the time is set in steps of 1 s, and even in Fast mode the
+                    error is no more than half a step. The more accurate modes serve to compare similar settings: the difference
+                    between them should not be lost in the calculation error. If the time is given (target <b>Time</b>), only the
                     temperature error is limited.
                 </P>
                 <Formula
@@ -625,7 +627,7 @@ export default function HeatingMethodologyPageEn() {
                     ["Task", "To determine how long the sheet must be heated in the machine so that the bending zone reaches forming temperature through its whole thickness without overheating the surface."],
                     ["Method", "Physical model of heat transfer: numerical solution of the heat conduction equation in the cross-section of the sheet, with radiation and convection from the heating boxes. The scientific basis is the work of KU Leuven (Katholieke Universiteit Leuven, Belgium), Buffel et al."],
                     ["Result", "Heating time, temperature through the thickness and across the width of the sheet at the moment of bending, width of the bending zone."],
-                    ["Accuracy", "The numerical error is estimated in every calculation. Meshes and time step are chosen for the tolerances of the mode: for the temperature (0.075–0.5 K) and for the heating time (0.25–1 s); the results show whether they are met."],
+                    ["Accuracy", "The numerical error is estimated in every calculation. Meshes and time step are chosen for the tolerances of the mode: for the temperature (0.02–0.15 K) and for the heating time (0.1–0.5 s); the results show whether they are met."],
                     ["Status", "The model is implemented in the program. Next step: calibration of the machine parameters against measurements on a test sheet with thermocouples."]
                 ]
             }}

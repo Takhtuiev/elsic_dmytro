@@ -4,7 +4,7 @@
 export const formatTime = (seconds, units = { h: "h", m: "m", s: "s" }) => {
     if (!seconds || seconds < 0) return `0${units.s}`;
 
-    const totalSeconds = Math.floor(seconds);
+    const totalSeconds = Math.round(seconds);
     const hours = Math.floor(totalSeconds / 3600);
     const minutes = Math.floor((totalSeconds % 3600) / 60);
     const secs = totalSeconds % 60;

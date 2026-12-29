@@ -27,12 +27,12 @@ import { coldestPoint, lagrangeStencil, lagrangeWeights } from "./thicknessProfi
 // temperatureK — допустимая ошибка температуры (К) в выходных точках (ось и граница зоны гибки): части — сетка по
 // толщине, по ширине, шаг по времени — складываются как независимые (combinedError). Модель сама делит её между частями так, чтобы
 // нагрузка была наименьшей (planErrorBudget).
-// heatingTimeS — допустимая ошибка времени нагрева (с), если оно не задано. Шаг таймера станка — 1 с,
-// точность — половина шага
+// heatingTimeS — допустимая ошибка времени нагрева (с), если оно не задано. Шаг таймера станка — 1 с: в режиме fast
+// ошибка — не больше половины шага, более точные режимы — для сравнения близких вариантов настройки
 export const ACCURACY_TOLERANCES = {
-    fast: { temperatureK: 0.5, heatingTimeS: 1 },
-    optimal: { temperatureK: 0.15, heatingTimeS: 0.5 },
-    accurate: { temperatureK: 0.075, heatingTimeS: 0.25 }
+    fast: { temperatureK: 0.15, heatingTimeS: 0.5 },
+    optimal: { temperatureK: 0.05, heatingTimeS: 0.25 },
+    accurate: { temperatureK: 0.02, heatingTimeS: 0.1 }
 };
 export const ACCURACY_MODES = Object.keys(ACCURACY_TOLERANCES);
 // Предупреждение о чувствительности: время нагрева сдвигается больше чем на столько секунд на 1 K

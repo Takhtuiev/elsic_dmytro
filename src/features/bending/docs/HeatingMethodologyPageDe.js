@@ -481,25 +481,27 @@ const sections = [
                     an der Biegezonengrenze, am Ende der Erwärmung und im Moment des Biegens; angezeigt wird der größte.
                 </P>
                 <P>
-                    Die Abschätzung wurde an 616 Rechnungen geprüft, die auf dreifach feineren Gittern und mit feineren
-                    Zeitschritten wiederholt wurden. 336 davon betreffen übliche Bedingungen: zwei Linien, Platten 2–10 mm,
-                    Pause 10 s, alle Genauigkeitsmodi, mit und ohne Schwankungen der Heizkörpertemperatur, verschiedene
-                    Abstände und Schlitzbreiten. Der tatsächliche Fehler lag nie über dem angezeigten: Im ungünstigsten Fall
-                    erreichte er das 0,95-Fache davon. Die übrigen 280 betreffen Grenzbedingungen: Platten bis 12 mm, ohne Pause
-                    und mit 2 s und 60 s Pause, schwache Heizkörper (Erwärmung bis 31 Minuten), halbe und dreifache
-                    Wärmeleitfähigkeit. Dort war die Abschätzung in 11 von 280 Rechnungen zu niedrig: Der Temperaturfehler
-                    betrug bis zu 0,23 K bei angezeigten 0,12 K (12-mm-Platte mit halber Wärmeleitfähigkeit), der Fehler der
-                    Biegezonengrenze bis zu 0,08 mm bei angezeigten 0,04 mm (breiter Schlitz, Pause 2 s). Die Lösung der
+                    Die Abschätzung wurde an 756 Rechnungen in allen Genauigkeitsmodi geprüft: Jede wurde mit einer Toleranz von
+                    0,003 K wiederholt, also auf wesentlich feineren Gittern und mit feineren Zeitschritten. 336 davon betreffen
+                    übliche Bedingungen: zwei Linien, Platten 2–10 mm, Pause 10 s, mit und ohne Schwankungen der
+                    Heizkörpertemperatur, verschiedene Abstände und Schlitzbreiten. Der tatsächliche Fehler lag nie über dem
+                    angezeigten: Im ungünstigsten Fall erreichte er das 0,94-Fache davon. Die übrigen 420 betreffen
+                    Grenzbedingungen: Platten bis 12 mm, ohne Pause und mit 2 s und 60 s Pause, schwache Heizkörper (Erwärmung
+                    bis 31 Minuten), halbe und dreifache Wärmeleitfähigkeit. Dort war die Abschätzung in 18 von 420 Rechnungen
+                    zu niedrig, am stärksten bei halber Wärmeleitfähigkeit: Der Temperaturfehler betrug 0,23 K bei angezeigten
+                    0,12 K (12-mm-Platte), der Fehler der Biegezonengrenze 0,04 mm bei angezeigten 0,01 mm (8-mm-Platte,
+                    breiter Schlitz). Die Lösung der
                     Gleichungen selbst wurde mit einer unabhängigen Rechnung nach einem anderen Verfahren verglichen
                     (explizites Schema auf feinem Gitter, 216 Rechnungen).
                 </P>
                 <P>
                     Der Genauigkeitsmodus besteht aus zwei Zahlen, die für alle Heizziele gleich sind: dem größten
                     Temperaturfehler auf der Achse und an der Biegezonengrenze und dem größten Fehler der Heizzeit.{" "}
-                    <b>Schnell</b> — 0,5 K und 1 s, <b>Optimal</b> — 0,15 K und 0,5 s, <b>Genau</b> — 0,075 K und 0,25 s.
-                    Sonst unterscheiden sich die Modi nicht. Die Zeit wird an der Maschine in Schritten von 1 s
-                    eingestellt — genauer als ein halber Schritt muss meist nicht gerechnet werden. Ist die Zeit
-                    vorgegeben (Ziel <b>Zeit</b>), wird nur die Temperatur begrenzt.
+                    <b>Schnell</b> — 0,15 K und 0,5 s, <b>Optimal</b> — 0,05 K und 0,25 s, <b>Genau</b> — 0,02 K und 0,1 s.
+                    Sonst unterscheiden sich die Modi nicht. Die Zeit wird an der Maschine in Schritten von 1 s eingestellt,
+                    und schon im Modus Schnell ist der Fehler höchstens ein halber Schritt. Die genaueren Modi dienen dazu,
+                    ähnliche Einstellungen zu vergleichen: Der Unterschied zwischen ihnen soll nicht im Rechenfehler
+                    untergehen. Ist die Zeit vorgegeben (Ziel <b>Zeit</b>), wird nur die Temperatur begrenzt.
                 </P>
                 <Formula
                     title="Fehler der Heizzeit und der Zonengrenze"
@@ -626,7 +628,7 @@ export default function HeatingMethodologyPageDe() {
                     ["Aufgabe", "Bestimmen, wie lange die Platte in der Maschine erwärmt werden muss, damit die Biegezone über die ganze Dicke Umformtemperatur erreicht, ohne die Oberfläche zu überhitzen."],
                     ["Verfahren", "Physikalisches Wärmeübertragungsmodell: numerische Lösung der Wärmeleitungsgleichung im Plattenquerschnitt mit Strahlung und Konvektion der Heizkästen. Wissenschaftliche Grundlage sind Arbeiten der KU Leuven (Katholieke Universiteit Leuven, Belgien), Buffel et al."],
                     ["Ergebnis", "Heizzeit, Temperatur über Dicke und Breite der Platte im Moment des Biegens, Breite der Biegezone."],
-                    ["Genauigkeit", "Der numerische Fehler wird in jeder Rechnung abgeschätzt. Gitter und Zeitschritt werden auf die Toleranzen des Modus ausgelegt: für die Temperatur (0,075–0,5 K) und für die Heizzeit (0,25–1 s); ob sie eingehalten sind, zeigt das Ergebnis an."],
+                    ["Genauigkeit", "Der numerische Fehler wird in jeder Rechnung abgeschätzt. Gitter und Zeitschritt werden auf die Toleranzen des Modus ausgelegt: für die Temperatur (0,02–0,15 K) und für die Heizzeit (0,1–0,5 s); ob sie eingehalten sind, zeigt das Ergebnis an."],
                     ["Stand", "Das Modell ist im Programm umgesetzt. Nächster Schritt: Abgleich der Maschinenparameter an Messungen mit einer Testplatte mit Thermoelementen."]
                 ]
             }}
