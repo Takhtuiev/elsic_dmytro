@@ -7,6 +7,7 @@ import { alpha } from "@mui/material/styles";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 
 import PrintButton from "./PrintButton";
+import { printSx } from "./printFit";
 import ProfileDrawing from "./ProfileDrawing";
 import SvgLineChart from "../../../shared/charts/SvgLineChart";
 import { validateProfile } from "../geometry/profileValidation";
@@ -109,14 +110,16 @@ const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const fixed = (v, digits) => (isNum(v) ? formatNumber(v, digits) : null);
 
 
-// --- Шапка: деталь, материал и состояние расчёта ------------------------------
+// --- Шапка: деталь, материал, машина ------------------------------
 
+// Состояние расчёта — в заголовке нагрева. На бумаге — только если с расчётом что-то не так
 const StatusBadge = ({ isCalculating, progress, status }) => {
     const { t } = useTranslation();
     const tone = isCalculating ? "info" : status?.type === "error" ? "error" : status?.type === "warn" ? "warning" : "success";
     const text = isCalculating ? `${progress}%` : status?.type === "error" ? t("view.error") : status?.type === "warn" ? t("view.warning") : status ? t("view.ready") : "—";
     return (
         <Box
+            className={!isCalculating && status?.type === "ok" ? "no-print" : undefined}
             sx={(theme) => ({
                 display: "inline-flex",
                 alignItems: "center",
@@ -139,18 +142,24 @@ const StatusBadge = ({ isCalculating, progress, status }) => {
 
 // Для чего расчёт: деталь, материал, машина. Каждая выбирается на месте из списка (openChoice(вид) — обработчик нажатия,
 // openedChoice — чей список открыт). unsaved — что с деталью не так (не сохранена, изменена), точкой у названия.
-// В узком блоке материал и машина — второй строкой; ширина берётся у самого блока, а не у экрана: на бумагу с телефона он
-// выводится широким. На бумаге вместо «Готово» — дата, а у машины её данные, от которых зависят размеры
-const NARROW_HEADER = "@container (max-width: 34rem)";
-const PartHeader = React.memo(({ partName, unsaved, materialName, machine, isCalculating, progress, status, openChoice, openedChoice }) => {
+// Все три — в одной строке, пока помещаются: на следующую сначала уходит печать; слишком длинное название детали
+// обрезается. Ширина берётся у самого блока, а не у экрана: на бумагу с телефона он выводится широким. На бумаге справа —
+// дата, а у машины её данные, от которых зависят размеры
+const NARROW_HEADER = "@container (max-width: 40rem)";
+const PartHeader = React.memo(({ partName, unsaved, materialName, machine, openChoice, openedChoice }) => {
     const { t } = useTranslation();
-    const isReady = !isCalculating && status?.type === "ok";
     const name = partName || t("part.untitled");
     return (
         <Box sx={{ containerType: "inline-size", flexShrink: 0 }}>
-            <Box className="bend-preview-header" sx={{ px: 1.5, py: 0.75, display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 3, rowGap: 0.5, borderBottom: "1px solid", borderColor: "divider" }}>
-                {/* на бумаге название детали крупнее остального */}
-                <Box sx={{ display: "flex", minWidth: 0, [NARROW_HEADER]: { flex: 1, "--plate": "5px" }, "@media print": { "--figure-size": "1.1rem" } }}>
+            <Box
+                className="bend-preview-header"
+                sx={{
+                    px: 1.5, py: 0.75, display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 3, rowGap: 0.5, borderBottom: "1px solid", borderColor: "divider",
+                    [NARROW_HEADER]: { columnGap: "14px", "--plate": "5px", "--figure-size": "0.8rem" }
+                }}
+            >
+                {/* на бумаге название детали крупнее остального и всегда целиком */}
+                <Box sx={{ display: "flex", minWidth: 0, maxWidth: "24rem", [NARROW_HEADER]: { maxWidth: "100%" }, ...printSx({ maxWidth: "100%", "--figure-size": "1.1rem" }) }}>
                     <Figure
                         isName
                         label={t("parts.part")}
@@ -161,15 +170,12 @@ const PartHeader = React.memo(({ partName, unsaved, materialName, machine, isCal
                         onClick={openChoice("part")}
                     />
                 </Box>
-                <Box sx={{ display: "flex", alignItems: "center", columnGap: 3, minWidth: 0, [NARROW_HEADER]: { order: 1, width: "100%", columnGap: "14px", "--plate": "5px", "--figure-size": "0.8rem" } }}>
-                    <Figure isName label={t("material.title")} value={materialName || "—"} title={materialName} isOpen={openedChoice === "material"} onClick={openChoice("material")} />
-                    <Figure isName label={t("machine.title")} value={machine?.name || "—"} title={machine?.name} isOpen={openedChoice === "machine"} onClick={openChoice("machine")} />
-                    {isNum(machine?.rTool) && <Figure className="print-only" label={`${t("machine.toolRadius")}, ${t("units.mm")}`} value={formatNumber(machine.rTool)} />}
-                    {isNum(machine?.kFactor) && <Figure className="print-only" label={t("machine.kFactor")} value={formatNumber(machine.kFactor)} />}
-                </Box>
-                <Box sx={{ ml: "auto", flexShrink: 0, display: "flex", alignItems: "center", gap: 1 }}>
-                    <Box className={isReady ? "no-print" : undefined}><StatusBadge isCalculating={isCalculating} progress={progress} status={status} /></Box>
-                    {isReady && <Typography className="print-only" sx={{ fontSize: "0.8rem", color: "text.secondary" }}>{formatDate(Date.now())}</Typography>}
+                <Figure isName label={t("material.title")} value={materialName || "—"} title={materialName} isOpen={openedChoice === "material"} onClick={openChoice("material")} />
+                <Figure isName label={t("machine.title")} value={machine?.name || "—"} title={machine?.name} isOpen={openedChoice === "machine"} onClick={openChoice("machine")} />
+                {isNum(machine?.rTool) && <Figure className="print-only" label={`${t("machine.toolRadius")}, ${t("units.mm")}`} value={formatNumber(machine.rTool)} />}
+                {isNum(machine?.kFactor) && <Figure className="print-only" label={t("machine.kFactor")} value={formatNumber(machine.kFactor)} />}
+                <Box sx={{ ml: "auto", flexShrink: 0 }}>
+                    <Typography className="print-only" sx={{ fontSize: "0.8rem", color: "text.secondary" }}>{formatDate(Date.now())}</Typography>
                     <PrintButton />
                 </Box>
             </Box>
@@ -832,9 +838,6 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                 unsaved={unsaved}
                 materialName={profile?.material?.name}
                 machine={profile?.machine}
-                isCalculating={isCalculating}
-                progress={progress}
-                status={status}
                 openChoice={openChoice}
                 openedChoice={openedChoice}
             />
@@ -860,7 +863,7 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                         )}
 
                         <Box>
-                            <SectionHeader title={t("heating.title")} action={simulationSettingsButton} />
+                            <SectionHeader title={t("heating.title")} action={<><StatusBadge isCalculating={isCalculating} progress={progress} status={status} />{simulationSettingsButton}</>} />
                             {/* Зона: «need» — нужная ширина по самому требовательному гибу (при нескольких — его номер)
                                 и запас; полностью — в подсказке */}
                             <StatPanel>

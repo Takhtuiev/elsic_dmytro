@@ -25,7 +25,6 @@ const COST = {
     extCrossesExt: 40,     // выносные линии двух размеров пересекаются
     arrowOnLine: 700,      // стрелка лежит на линии другого размера (сливается с ней)
     ambiguous: 60,         // текст ближе к чужому элементу, чем к своему
-    acrossSheet: 15,       // размер внутренней грани вынесен через толщину листа наружу
     offsetStep: 5,         // каждая ступень удаления размерной линии от детали
     closeToPart: 10,       // тесный чертёж: линия или дуга ближе к детали, чем принято
     textShift: 6,          // текст сдвинут от середины размерной линии
@@ -178,18 +177,16 @@ function shelfCandidates(d) {
     const up = { x: u.y, y: -u.x };
 
     const offsets = [
-        { D0: NEXT_LINE * fontSize, cost: COST.closeToPart },
-        ...[0, 1, 2].map((k) => ({ D0: (FIRST_LINE + k * NEXT_LINE) * fontSize, cost: k * COST.offsetStep }))
+        { D: NEXT_LINE * fontSize, cost: COST.closeToPart },
+        ...[0, 1, 2].map((k) => ({ D: (FIRST_LINE + k * NEXT_LINE) * fontSize, cost: k * COST.offsetStep }))
     ];
-    // Размерная линия — со стороны размерной грани или, через толщину листа, с противоположной:
-    // так внутренние размеры выносятся наружу и не пересекаются внутри профиля
-    const sides = [{ n: d.n, sheet: 0, cost: 0 }, { n: { x: -d.n.x, y: -d.n.y }, sheet: d.thickness, cost: COST.acrossSheet }];
-    sides.forEach(({ n, sheet, cost: sideCost }) => offsets.forEach(({ D0, cost: offsetCost }) => {
-        const textBelowLine = up.x * n.x + up.y * n.y < 0;
-        const D = sheet + D0;
+    // Размерная линия — всегда со стороны размерной грани: по ней видно, с какой стороны полка измерена
+    const { n } = d;
+    const textBelowLine = up.x * n.x + up.y * n.y < 0;
+    offsets.forEach(({ D, cost: offsetCost }) => {
         const extensionLine = (vertex, next) => {
             // Без зазора: у гиба — от апекса (пересечения граней), у торца — от угла детали
-            const from = next ? faceAlong(vertex, next, n) : sheet;
+            const from = next ? faceAlong(vertex, next, n) : 0;
             const to = D + extOver;
             return from < to ? [add(vertex, n, from), add(vertex, n, to)] : null;
         };
@@ -213,18 +210,18 @@ function shelfCandidates(d) {
             out.push({
                 x: text.x,
                 y: text.y,
-                cost: sideCost + offsetCost + sh.cost,
+                cost: offsetCost + sh.cost,
                 lines: [...extLines, [lineStart, lineEnd]],
                 dimLine: [lineStart, lineEnd],
                 extLines,
-                reach: [add(mid, n, sheet), add(mid, n, D)],
+                reach: [mid, add(mid, n, D)],
                 arrows: (arrowsInside
                     ? [{ tip: a0, dir: { x: -u.x, y: -u.y } }, { tip: a1, dir: u }]
                     : [{ tip: a0, dir: u }, { tip: a1, dir: { x: -u.x, y: -u.y } }]
                 ).map((ar) => ({ ...ar, len: arrowL, half: ARROW_WIDTH * fontSize }))
             });
         }
-    }));
+    });
     return out;
 }
 
@@ -364,8 +361,8 @@ function solveLayers(targets, context, fixed, refine) {
             cost += (under / d.fontSize) * COST.textOnLine;
             for (const [p, q] of partLines) {
                 if (c.dimLine && segmentsCross(c.dimLine[0], c.dimLine[1], p, q)) cost += COST.dimCrossesPart;
-                // от своих граней линии размера начинаются, а вынесенного через толщину — и пересекают их
-                if (d.segment && [d.segment, d.opposite].some(([f0, f1]) => p === f0 && q === f1)) continue;
+                // от своей грани линии размера начинаются
+                if (d.segment && p === d.segment[0] && q === d.segment[1]) continue;
                 for (const e of c.extLines) if (segmentsCross(e[0], e[1], p, q)) cost += COST.extCrossesPart;
                 // между полкой и её размерной линией — другая часть детали: размер читается как чужой
                 if (c.reach && segmentsCross(c.reach[0], c.reach[1], p, q)) cost += COST.dimCrossesPart;

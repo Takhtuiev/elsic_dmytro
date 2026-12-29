@@ -157,7 +157,6 @@ function shelfDimension(f0, f1, o0, o1, lengthText, fontSize, thickness, beyond)
         length: len,
         thickness,
         segment: [f0, f1],
-        opposite: [o0, o1],
         beyond // [до начала, после конца]: следующая вершина той же стороны за гибом; undefined — торец детали
     };
 }

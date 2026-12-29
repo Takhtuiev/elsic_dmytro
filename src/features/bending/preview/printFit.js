@@ -14,6 +14,9 @@ const FIT_RESERVE = 0.02;
 // графики стоят по два в ряд, а панель близка по пропорциям к A4
 const PRINT_LAYOUT_WIDTH_PX = 1100;
 const PRINT_LAYOUT = { width: `${PRINT_LAYOUT_WIDTH_PX}px`, "max-width": "none" };
+// Стили только для бумаги действуют и при замере высоты до печати — иначе лист посчитается по экранному виду
+const PRINT_ATTRIBUTE = "data-print-layout";
+export const printSx = (styles) => ({ "@media print": styles, [`[${PRINT_ATTRIBUTE}] &`]: styles });
 // наименьшая высота чертежа профиля при печати — как на компьютере (верхний предел DRAWING_HEIGHT в ProfileDrawing)
 const PRINT_DRAWING_HEIGHT_PX = 440;
 // Время на перерисовку под новый размер (ResizeObserver → кадр анимации → рендер React)
@@ -44,12 +47,21 @@ function setStyles(el, styles) {
     return () => saved.forEach(([name, value]) => el.style.setProperty(name, value));
 }
 
+// Панель раскладывается под лист: ширина листа и вид, который стили дают только бумаге (printSx).
+// Возвращает функцию «как было»
+function setPrintLayout(preview) {
+    const restore = setStyles(preview, PRINT_LAYOUT);
+    const wasPrintLayout = preview.hasAttribute(PRINT_ATTRIBUTE);
+    preview.setAttribute(PRINT_ATTRIBUTE, "");
+    return () => { preview.toggleAttribute(PRINT_ATTRIBUTE, wasPrintLayout); restore(); };
+}
+
 export function fitPrintToPage() {
     const root = document.documentElement;
     const preview = document.querySelector(".bend-preview");
     if (!preview) return;
     const drawing = preview.querySelector(".bend-preview-drawing");
-    const restore = setStyles(preview, PRINT_LAYOUT);
+    const restore = setPrintLayout(preview);
     const { width, height } = measurePrinted(preview);
     const drawingHeight = drawing?.offsetHeight;
     restore();
@@ -80,7 +92,7 @@ export async function printOnePage(holdLight) {
         holdLight(true);
         restores.push(() => holdLight(false));
         if (preview.offsetWidth > 0) {
-            setStyle(preview, PRINT_LAYOUT);
+            restores.push(setPrintLayout(preview));
             const drawing = preview.querySelector(".bend-preview-drawing");
             if (drawing) {
                 setStyle(drawing, { height: `${PRINT_DRAWING_HEIGHT_PX}px` });
