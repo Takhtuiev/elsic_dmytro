@@ -318,8 +318,7 @@
     "width": "Breite, mm",
     "thickness": "Dicke, mm",
     "mass": "Masse, kg",
-    "otherThickness": "Andere Dicke",
-    "edit": "Ändern"
+    "otherThickness": "Andere Dicke"
   },
   "part": {
     "name": "Teilename",

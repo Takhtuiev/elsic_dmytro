@@ -328,8 +328,7 @@
     "width": "Ширина, мм",
     "thickness": "Товщина, мм",
     "mass": "Маса, кг",
-    "otherThickness": "Інша товщина",
-    "edit": "Редагувати"
+    "otherThickness": "Інша товщина"
   },
   "part": {
     "name": "Назва деталі",

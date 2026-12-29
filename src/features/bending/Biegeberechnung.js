@@ -13,7 +13,6 @@ import {
     useMediaQuery
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
-import EditIcon from "@mui/icons-material/EditOutlined";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import TuneIcon from "@mui/icons-material/Tune";
 import InsightsIcon from "@mui/icons-material/Insights";
@@ -127,7 +126,7 @@ const lastPartId = () => { try { return window.localStorage.getItem(LAST_PART_KE
 const toolSx = { textTransform: "none", [TOUCH]: { minHeight: TOUCH_SIZE } };
 
 // Строка под чертежом: заготовка — длина, ширина, толщина — и её масса. Ширина и толщина меняются прямо здесь.
-// На узком экране (onToggle) строка открывает и закрывает ввод
+// На узком экране (onToggle) строка открывает и закрывает ввод: справа — «Профиль» со стрелкой
 const isPositive = (v) => Number(v) > 0;
 const BlankBar = ({ isOpen, onToggle, blankLength, width, thickness, mass, onChange }) => {
     const { t } = useTranslation();
@@ -145,21 +144,19 @@ const BlankBar = ({ isOpen, onToggle, blankLength, width, thickness, mass, onCha
             }}
         >
             {onToggle && (
-                <>
-                    {/* кнопка во всю строку; поверх неё — только ширина и толщина */}
-                    <ButtonBase className="no-print" aria-label={t("bar.edit")} aria-expanded={isOpen} onClick={onToggle} sx={{ position: "absolute", inset: 0 }} />
-                    <Box className="no-print" aria-hidden sx={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
-                        <EditIcon sx={{ fontSize: "1.1rem" }} />
-                        {/* на самом узком экране место нужно числам — остаётся карандаш */}
-                        <Typography sx={{ ...CAPTION_SX, color: "inherit", fontWeight: 600, [SMALLEST]: { display: "none" } }}>{t("bar.edit")}</Typography>
-                    </Box>
-                </>
+                // кнопка во всю строку; поверх неё — только ширина и толщина
+                <ButtonBase className="no-print" aria-label={t("profile.title")} aria-expanded={isOpen} onClick={onToggle} sx={{ position: "absolute", inset: 0 }} />
             )}
             <Figure label={t("bar.blank")} value={Number.isFinite(blankLength) ? formatNumber(blankLength, 2) : "—"} />
             <Figure label={t("bar.width")} value={size(width)} title={t("profile.widthHint")} isOpen={open?.what === "width"} onClick={show("width")} />
             <Figure label={t("bar.thickness")} value={size(thickness)} isOpen={open?.what === "thickness"} onClick={show("thickness")} />
             <Figure label={t("bar.mass")} value={Number.isFinite(mass) ? formatNumber(mass, 3) : "—"} />
-            {onToggle && <KeyboardArrowDownIcon className="no-print" sx={{ transform: isOpen ? "rotate(180deg)" : "none", transition: (theme) => theme.transitions.create("transform") }} />}
+            {onToggle && (
+                <Box className="no-print" aria-hidden sx={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+                    <Typography sx={{ ...CAPTION_SX, color: "inherit", fontWeight: 600 }}>{t("profile.title")}</Typography>
+                    <KeyboardArrowDownIcon sx={{ my: "-2px", transform: isOpen ? "rotate(180deg)" : "none", transition: (theme) => theme.transitions.create("transform") }} />
+                </Box>
+            )}
 
             {open?.what === "width" && (
                 <DraftPopover anchor={open.anchor} initial={width} isValid={isPositive} onApply={(value) => onChange({ width: value })} onClose={close}>
