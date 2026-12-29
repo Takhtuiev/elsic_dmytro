@@ -92,30 +92,17 @@ const ChartsMenu = ({ hidden, has2D, onToggle, saveError }) => {
 // Одна оценка зоны — у показателя и у требуемой ширины на графике
 const ZONE_VERDICT = { success: "heating.zoneOk", warning: "heating.zoneLimit", error: "heating.zoneNarrow" };
 
-const CHART_HEIGHT = 200;
+// на бумаге — выше (см. printFit)
+const CHART_HEIGHT = 156;
 // Широкая панель: все данные слева, чертёж справа, графики под ними во всю ширину. Колонка данных — по самой широкой
 // из них, таблице нагрева; остальное — чертежу. Ширина берётся у самой панели, а не у экрана: на бумагу она выводится у́же — там всё друг под другом
 const TWO_COLUMNS = "@container preview (min-width: 72rem)";
 const DATA_WIDTH = "36rem";
-// Карточка графика не у́же полутора своих высот (с заголовком). Все стоят в один ряд, если так хватает ширины, иначе в два — поровну или в первом на один
-// больше, без пустого места в конце. Размеры в rem: карточка, промежуток, поля панели
-const CHART_TITLE_HEIGHT = 32;
-const CHART_MIN_WIDTH = (1.5 * (CHART_HEIGHT + CHART_TITLE_HEIGHT)) / 16;
-const CHART_GAP = 0.625;
-const CHARTS_PADDING = 1.5;
-const chartsInRow = (count) => {
-    const first = Math.ceil(count / 2);
-    const second = count - first;
-    const row = `@container preview (min-width: ${count * CHART_MIN_WIDTH + (count - 1) * CHART_GAP + CHARTS_PADDING}rem)`;
-    return {
-        [TWO_COLUMNS]: count < 4 ? { gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` } : {
-            gridTemplateColumns: `repeat(${first * second}, minmax(0, 1fr))`,
-            "& > *": { gridColumn: `span ${second}` },
-            [`& > :nth-last-of-type(-n + ${second})`]: { gridColumn: `span ${first}` }
-        },
-        ...(count >= 4 && { [row]: { gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))`, [`& > *, & > :nth-last-of-type(-n + ${second})`]: { gridColumn: "auto" } } })
-    };
-};
+// Все графики одной ширины, сколько их ни показано: на широкой панели в ряд встают ровно все, на у́зкой график не у́же
+// полутора своих высот. CHART_FRAME — поля и рамка карточки
+const CHART_GAP = 10;
+const CHART_FRAME = 12;
+const CHART_MIN_WIDTH = `max(1.5 * var(--chart-height, ${CHART_HEIGHT}px) + ${CHART_FRAME}px, 100% / ${CHARTS.length} - ${CHART_GAP}px)`;
 
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const fixed = (v, digits) => (isNum(v) ? formatNumber(v, digits) : null);
@@ -963,9 +950,8 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                                 <Box
                                     sx={{
                                         display: "grid",
-                                        gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${CHART_MIN_WIDTH}rem), 1fr))`,
-                                        ...chartsInRow(charts.length),
-                                        gap: `${CHART_GAP}rem`,
+                                        gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${CHART_MIN_WIDTH}), 1fr))`,
+                                        gap: `${CHART_GAP}px`,
                                         opacity: isCalculating && rawData ? 0.55 : 1,
                                         transition: "opacity 0.2s ease"
                                     }}

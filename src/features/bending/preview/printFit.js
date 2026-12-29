@@ -13,7 +13,9 @@ const FIT_RESERVE = 0.02;
 // компьютере — два столбца. На бумаге ширина одна: всё идёт друг под другом (меньше TWO_COLUMNS в BendingPreview),
 // графики стоят по три в ряд, а панель близка по пропорциям к A4
 const PRINT_LAYOUT_WIDTH_PX = 1100;
-const PRINT_LAYOUT = { width: `${PRINT_LAYOUT_WIDTH_PX}px`, maxWidth: "none" };
+const PRINT_LAYOUT = { width: `${PRINT_LAYOUT_WIDTH_PX}px`, "max-width": "none" };
+// Графики на бумаге выше экранных: лист уменьшает панель
+const PRINT_CHART_HEIGHT_PX = 200;
 // наименьшая высота чертежа профиля при печати — как на компьютере (верхний предел DRAWING_HEIGHT в ProfileDrawing)
 const PRINT_DRAWING_HEIGHT_PX = 440;
 // Время на перерисовку под новый размер (ResizeObserver → кадр анимации → рендер React)
@@ -37,16 +39,22 @@ function measurePrinted(preview) {
     return size;
 }
 
+// Стили (и переменные CSS) элементу на время; возвращает функцию «как было»
+function setStyles(el, styles) {
+    const saved = Object.keys(styles).map((name) => [name, el.style.getPropertyValue(name)]);
+    Object.entries(styles).forEach(([name, value]) => el.style.setProperty(name, value));
+    return () => saved.forEach(([name, value]) => el.style.setProperty(name, value));
+}
+
 export function fitPrintToPage() {
     const root = document.documentElement;
     const preview = document.querySelector(".bend-preview");
     if (!preview) return;
     const drawing = preview.querySelector(".bend-preview-drawing");
-    const { width: screenWidth, maxWidth } = preview.style;
-    Object.assign(preview.style, PRINT_LAYOUT);
+    const restore = setStyles(preview, PRINT_LAYOUT);
     const { width, height } = measurePrinted(preview);
     const drawingHeight = drawing?.offsetHeight;
-    Object.assign(preview.style, { width: screenWidth, maxWidth });
+    restore();
     if (!width || !height) return;
     const zoom = Math.min(pageWidthPx() / width, pageHeightPx() / height) * (1 - FIT_RESERVE);
     root.style.setProperty("--print-width", `${width}px`);
@@ -69,16 +77,12 @@ const settle = async () => { await nextFrame(); await nextFrame(); await wait(RE
 export async function printOnePage(holdLight) {
     const preview = document.querySelector(".bend-preview");
     const restores = [];
-    const setStyle = (el, props) => {
-        const saved = Object.fromEntries(Object.keys(props).map((k) => [k, el.style[k]]));
-        Object.assign(el.style, props);
-        restores.push(() => Object.assign(el.style, saved));
-    };
+    const setStyle = (el, styles) => restores.push(setStyles(el, styles));
     if (preview) {
         holdLight(true);
         restores.push(() => holdLight(false));
-        if (preview.offsetWidth > 0 && preview.offsetWidth !== PRINT_LAYOUT_WIDTH_PX) {
-            setStyle(preview, PRINT_LAYOUT);
+        if (preview.offsetWidth > 0) {
+            setStyle(preview, { ...PRINT_LAYOUT, "--chart-height": `${PRINT_CHART_HEIGHT_PX}px` });
             const drawing = preview.querySelector(".bend-preview-drawing");
             if (drawing) {
                 setStyle(drawing, { height: `${PRINT_DRAWING_HEIGHT_PX}px` });

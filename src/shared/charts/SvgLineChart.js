@@ -911,7 +911,8 @@ const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
                 ...(framed ? {} : { border: 0, borderRadius: 0, bgcolor: "transparent" }),
                 boxShadow: "none",
                 width: "100%",
-                height: `${height}px`,
+                // своя высота — переменной у блока вокруг (так на бумаге)
+                height: `var(--chart-height, ${height}px)`,
                 boxSizing: "border-box",
                 overflow: "hidden",
                 bgcolor: "background.paper",
