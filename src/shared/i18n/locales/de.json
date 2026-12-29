@@ -558,6 +558,9 @@
   },
   "solution": {
     "title": "Berechnung",
+    "expand": "Berechnungsdetails einblenden",
+    "collapse": "Berechnungsdetails ausblenden",
+    "solver": "Löser",
     "mesh": "Netz",
     "meshBoth": "Netz (Heizen→Pause)",
     "steps": "Zeitschritte",
@@ -566,6 +569,7 @@
     "perStep": "{{n}}/Schritt",
     "workload": "Rechenaufwand",
     "wallTime": "Rechenzeit",
+    "accuracy": "Genauigkeit",
     "errTime": "Zeit",
     "errThickness": "Dicke",
     "errWidth": "Breite",

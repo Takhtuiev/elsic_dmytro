@@ -153,9 +153,8 @@ export const SelectorField = memo(({ label, value, onOpen, icon }) => {
 SelectorField.displayName = "SelectorField";
 
 // Карточка графика: заголовок и (необязательно) пояснение справа
-export const ChartCard = memo(({ title, note, tone, className, children }) => (
+export const ChartCard = memo(({ title, note, tone, children }) => (
     <Box
-        className={className}
         sx={{
             minWidth: 0,
             border: "1px solid",

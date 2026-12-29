@@ -558,6 +558,9 @@
   },
   "solution": {
     "title": "Solution",
+    "expand": "Expand solution details",
+    "collapse": "Collapse solution details",
+    "solver": "Solver",
     "mesh": "Mesh",
     "meshBoth": "Mesh (heat→pause)",
     "steps": "Time steps",
@@ -566,6 +569,7 @@
     "perStep": "{{n}}/step",
     "workload": "Workload",
     "wallTime": "Wall time",
+    "accuracy": "Accuracy",
     "errTime": "time",
     "errThickness": "thickness",
     "errWidth": "width",
