@@ -357,7 +357,7 @@ const sections = [
                 <Bullets
                     items={[
                         <><b>Mean at bending</b> (default) — at the moment of bending (after the pause) the temperature profile through the thickness is as close as possible to the given temperature, by default the middle of the material's forming range: the mean temperature through the thickness on the axis equals this temperature. The heating time is found with calculations on coarse meshes, followed by one full calculation. The remaining deviation — usually a fraction of a second of heating time — is removed by shifting the end of heating: the temperatures are converted with the rate at which they depend on the heating time. If the shift needed is too large, the full calculation is repeated. If part of the thickness lies outside the range, a warning appears ({OWN});</>,
-                        <><b>Min. temperature</b> — the coldest point through the thickness on the slot axis reaches the target. The minimum is taken from the continuous profile — the vertex of the parabola through the coldest node and its neighbours, not only from the nodes ({OWN});</>,
+                        <><b>Min. temperature</b> — the coldest point through the thickness on the slot axis reaches the target. The minimum is taken from the continuous profile — a cubic interpolation through the four nearest nodes, not only from the nodes ({OWN});</>,
                         <><b>Surface</b> — the hotter surface on the axis reaches the target;</>,
                         <><b>Time</b> — heating lasts for the given time.</>
                     ]}
@@ -384,8 +384,8 @@ const sections = [
                 <P first>
                     The sheet can be bent where the whole thickness is no colder than the minimum forming temperature: below
                     it, but above the glass transition, the material is still stiff, and bending leaves stresses. For each
-                    section across the width the coldest layer through the thickness at the moment of bending is therefore
-                    considered:
+                    section across the width the coldest point through the thickness at the moment of bending is therefore
+                    considered, between the mesh nodes as well:
                 </P>
                 <Formula
                     title="Half-width of the bending zone"
@@ -474,9 +474,9 @@ const sections = [
                     different method (an explicit scheme on a fine mesh); a further 252 were repeated on meshes three times
                     finer and with finer time steps: two lines, sheets of 2–10 mm, a pause of 10 s, all accuracy modes, with
                     and without oscillation of the heater temperature. The actual error was never greater than the one shown:
-                    in the least favourable case it reached 0.91 of it. Outside these conditions the estimate can be too low:
+                    in the least favourable case it reached 0.89 of it. Outside these conditions the estimate can be too low:
                     with 18–31 minutes of heating by weak heaters the temperature error reached 0.14 K with 0.07 K shown, and
-                    when bending without a pause the error of the zone limit reached 0.2 mm with 0.08 mm shown.
+                    with a pause of 2 s the error of the zone limit reached 0.09 mm with 0.07 mm shown.
                 </P>
                 <P>
                     An accuracy mode consists of two numbers that are the same for all heating targets: the largest temperature

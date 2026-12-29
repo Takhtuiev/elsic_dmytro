@@ -15,6 +15,7 @@
  * свои координаты по толщине.
  */
 import { formatTime } from "../../../shared/i18n/duration";
+import { coldestPoint, lagrangeStencil, lagrangeWeights } from "./thicknessProfile";
 
 // ===========================================================================
 // 1. КОНСТАНТЫ И ПАРАМЕТРЫ КОНФИГУРАЦИИ
@@ -102,7 +103,7 @@ export const ERROR_RESOLUTION_K = 0.001;
 //    разложения ошибки шага (nextOrderSource, поле M).
 // Коэффициенты сеток — по 252 расчётам (обе линии, 2–10 мм, с колебаниями ТЭНов и без, 118–133 °C, пауза 10 с, все
 // режимы), повторённым на втрое более мелких сетках и с более мелким шагом: фактическая ошибка — не больше
-// 0,91 оценки. Итог сверен с независимым эталоном (явная схема)
+// 0,89 оценки. Итог сверен с независимым эталоном (явная схема)
 const REMAINDER_SHARE = 0.05;
 const REMAINDER_X_PER_K = 0.2;
 const REMAINDER_Y_PER_K = 3;
@@ -312,15 +313,6 @@ function gridFromCoordinatesX(coords) {
         if (i < nodeCount - 1) invDxR[i] = 1000.0 / dx[i];
     }
     return { x, dx, dxHat, invDxH, invDxL, invDxR, nodeCount };
-}
-
-// Интерполяция Лагранжа по n ближайшим узлам xs в точке xq: номера узлов и веса
-function lagrangeStencil(xs, xq, n) {
-    let k = 0;
-    while (k < xs.length - 2 && xs[k + 1] < xq) k++;
-    const first = Math.max(0, Math.min(k - ((n >> 1) - 1), xs.length - n));
-    const nodes = Array.from({ length: n }, (_, a) => first + a);
-    return { nodes, w: lagrangeWeights(nodes.map((m) => xs[m]), xq) };
 }
 
 function uniformCoordinatesX(thicknessMm, intervals) {
@@ -1109,17 +1101,7 @@ function cubicStencilY(y, j) {
     return { ys, cols };
 }
 
-// Веса интерполяции Лагранжа по узлам nodes в точке at и веса её производной
-function lagrangeWeights(nodes, at) {
-    const n = nodes.length, w = new Float64Array(n);
-    for (let a = 0; a < n; a++) {
-        let L = 1;
-        for (let b = 0; b < n; b++) if (b !== a) L *= (at - nodes[b]) / (nodes[a] - nodes[b]);
-        w[a] = L;
-    }
-    return w;
-}
-
+// Веса производной интерполяции Лагранжа по узлам nodes в точке at
 function lagrangeDerivWeights(nodes, at) {
     const n = nodes.length, d = new Float64Array(n);
     for (let a = 0; a < n; a++) {
@@ -1848,29 +1830,9 @@ function buildAccuracyMetrics(mode, maxLinearResidual, maxPicardError, outputs, 
     };
 }
 
-// Минимум температуры по толщине (на оси y = 0) — минимум непрерывного профиля, а не только узлов:
-// у самого холодного узла через него и двух соседей строится парабола, берётся её вершина,
-// если она лежит между соседями. Иначе момент достижения цели зависел бы от того, попал ли узел
-// в точку минимума
-function minAcrossThicknessK(T, xCoords, Nx, strideX) {
-    let iMin = 0;
-    let minK = T[0];
-    for (let i = 1; i < Nx; i++) {
-        const v = T[i * strideX];
-        if (v < minK) { minK = v; iMin = i; }
-    }
-    if (iMin === 0 || iMin === Nx - 1) return minK;
-    const x0 = xCoords[iMin - 1], x1 = xCoords[iMin], x2 = xCoords[iMin + 1];
-    const f0 = T[(iMin - 1) * strideX], f1 = minK, f2 = T[(iMin + 1) * strideX];
-    const d01 = (f1 - f0) / (x1 - x0), d12 = (f2 - f1) / (x2 - x1);
-    const a = (d12 - d01) / (x2 - x0);
-    if (a <= 0) return minK;
-    const b = d01 - a * (x0 + x1);
-    const xv = -b / (2 * a);
-    if (xv <= x0 || xv >= x2) return minK;
-    const vertex = f1 + (xv - x1) * (d01 + a * (xv - x0)) ;
-    return Math.min(minK, vertex);
-}
+// Минимум температуры по толщине на оси — по профилю, а не только по узлам (coldestPoint): иначе момент достижения
+// цели зависел бы от того, попал ли узел в точку минимума
+const minAcrossThicknessK = (T, xCoords, Nx, strideX) => coldestPoint(xCoords, Nx, (i) => T[i * strideX]).value;
 
 // Величина, по которой проверяется цель нагрева: минимум по толщине (на оси) или
 // наибольшая из температур поверхностей
@@ -3412,22 +3374,24 @@ export function simulate2DHeating(args) {
         }
         gridErr.now = evaluateOutputs(Tout);
     };
+    // Значение поля в точке, по которой задана цель: самая холодная точка толщины на оси или узел поверхности
+    const criticalValueOf = (T, target) => {
+        if (target.criticalIdx >= 0) return (field) => field[target.criticalIdx];
+        const { nodes, w } = lagrangeStencil(gridX.x, coldestPoint(gridX.x, Nx, (i) => T[i * strideX]).x, 4);
+        return (field) => nodes.reduce((sum, i, m) => sum + w[m] * field[i * strideX], 0);
+    };
     // Нагрев кончается не в заданное время, а в момент достижения цели. Ошибка в критической точке
     // сдвигает этот момент (её и показывает ошибка времени прогрева), а профиль в момент цели отличается
     // от точного только на e(x) − Ṫ(x)·e_крит/Ṫ_крит: общий уровень ошибки уходит в сдвиг момента.
     // Пауза отсчитывается от момента цели — дальше переносится ошибка именно такого профиля
     const rebaseErrorsToTarget = (Tout, Told, target) => {
-        let c = target.criticalIdx;
-        if (c < 0) {
-            c = 0;
-            for (let i = 1; i < Nx; i++) if (Tout[i * strideX] < Tout[c]) c = i * strideX;
-        }
+        const atCritical = criticalValueOf(Tout, target);
         const F = target.fullT, h = target.fullDt;
-        const rateC = (F[c] - Told[c]) / h;
+        const rateC = (atCritical(F) - atCritical(Told)) / h;
         if (!(rateC > 0)) return;
         for (const k of ERROR_FIELDS) {
             for (const layer of gridErr.e[k]) {
-                const shift = layer[c] / rateC;
+                const shift = atCritical(layer) / rateC;
                 for (let n = 0; n < size2D; n++) {
                     const shifted = (F[n] - Told[n]) / h * shift;
                     // остаток — по модулю: в точке и в критической точке он одного знака, и модуль разности
@@ -3490,17 +3454,17 @@ export function simulate2DHeating(args) {
         // граница зоны гибки — там, где самый холодный слой сечения опускается до T min формования
         // (как зона считается в интерфейсе: вся толщина не холоднее T min); ошибка — у этого слоя
         if (!cfg.is1D && Ny >= 4) {
-            const coldest = (j) => {
-                let iMin = 0;
-                for (let i = 1; i <= lastX; i++) if (T[i * strideX + j * strideY] < T[iMin * strideX + j * strideY]) iMin = i;
-                return iMin;
+            const cold = Array.from({ length: Ny }, (_, j) => coldestPoint(gridX.x, Nx, (i) => T[i * strideX + j * strideY]));
+            const coldK = Float64Array.from(cold, (c) => c.value);
+            // значение поля в самой холодной точке сечения j
+            const atCold = (j) => {
+                const { nodes, w } = lagrangeStencil(gridX.x, cold[j].x, 4);
+                return (field) => { let v = 0; for (let m = 0; m < 4; m++) v += w[m] * field[nodes[m] * strideX + j * strideY]; return v; };
             };
             // Граница — по кубической интерполяции Лагранжа самого холодного слоя через 4 сечения вокруг
             // неё (с зеркалом через ось y = 0): той же точности, что и реконструкция в источниках ошибки.
             // Линейная интерполяция между сечениями сама даёт ошибку положения границы того же порядка,
             // что и сетка, и её в оценке нет. Так же границу ищет интерфейс (findFullThicknessHalfWidth)
-            const cold = new Int32Array(Ny), coldK = new Float64Array(Ny);
-            for (let j = 0; j < Ny; j++) { cold[j] = coldest(j); coldK[j] = T[cold[j] * strideX + j * strideY]; }
             for (let j = 0; j + 1 < Ny; j++) {
                 if (!(coldK[j] >= formingBoundaryK && coldK[j + 1] < formingBoundaryK)) continue;
                 const stencil = cubicStencilY(Y, j);
@@ -3512,16 +3476,16 @@ export function simulate2DHeating(args) {
                 const heatingRate = gridErr.rate?.[1];
                 let x = 0, y = 0, t = 0, rest = 0, q = 0, slope = 0, dTdt = 0;
                 for (let m = 0; m < 4; m++) {
-                    const c = stencil.cols[m], k = cold[c] * strideX + c * strideY;
-                    if (heatingRate) dTdt += w[m] * heatingRate[k];
-                    x += w[m] * eX[k]; y += w[m] * eY[k]; t += w[m] * eT[k]; rest += w[m] * eM[k]; q += w[m] * eQ[k];
+                    const c = stencil.cols[m], at = atCold(c);
+                    if (heatingRate) dTdt += w[m] * at(heatingRate);
+                    x += w[m] * at(eX); y += w[m] * at(eY); t += w[m] * at(eT); rest += w[m] * at(eM); q += w[m] * at(eQ);
                     slope += dw[m] * coldK[c];
                 }
                 const dTdyAbs = Math.abs(slope);
                 // У границы ошибка по ширине меняет знак, и точно на ней бывает случайно близка к нулю, а
                 // неточность оценки — нет: остаток — по наибольшей ошибке от оси до границы
                 let yScale = Math.abs(y);
-                for (let c = 0; c <= j; c++) yScale = Math.max(yScale, Math.abs(eY[cold[c] * strideX + c * strideY]));
+                for (let c = 0; c <= j; c++) yScale = Math.max(yScale, Math.abs(atCold(c)(eY)));
                 const px = partX(x), py = corrected ? partY(yScale, true) : partY(y), pt = partT(t, rest);
                 out.X = Math.max(out.X, px);
                 out.Y = Math.max(out.Y, py);
@@ -3547,12 +3511,8 @@ export function simulate2DHeating(args) {
     };
     // Ошибка момента достижения цели: e в критической точке / скорость её нагрева
     const heatingTimeError = (field, target) => {
-        let idx = target.criticalIdx;
-        if (idx < 0) { // минимум по толщине на оси
-            idx = 0;
-            for (let i = 1; i < Nx; i++) if (field[i * strideX] < field[idx]) idx = i * strideX;
-        }
-        const eX = gridErr.e.X[1][idx], eY = gridErr.e.Y[1][idx], eT = gridErr.e.T[1][idx], M = Math.max(0, gridErr.e.M[1][idx]);
+        const at = criticalValueOf(field, target);
+        const eX = at(gridErr.e.X[1]), eY = at(gridErr.e.Y[1]), eT = at(gridErr.e.T[1]), M = Math.max(0, at(gridErr.e.M[1]));
         if (!(target.rateKps > 0)) return null;
         // как и итоговая ошибка — оценка сверху (сумма частей)
         // части — для плана сеток (допуск по времени нагрева): до переноса ошибки в сдвиг момента цели

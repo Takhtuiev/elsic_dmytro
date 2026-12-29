@@ -5,11 +5,11 @@ import {
     buildSectionField,
     findFullThicknessHalfWidth,
     hermite,
-    parabolaTangents,
-    thicknessFractionAtLeast
+    parabolaTangents
 } from "./IsothermsModel";
 import { temperatureLevels, temperatureZoneBands } from "../charts/temperatureZones";
 import { midThicknessAt } from "./heating2DModel";
+import { fractionAtLeast } from "./thicknessProfile";
 
 // Профиль по толщине — гладкой кривой между узлами, как и поле сечения (parabolaTangents). Монотонная
 // интерполяция графика ставит нулевой наклон в узле с наименьшим значением, и минимум между узлами (у
@@ -122,17 +122,17 @@ export function prepareGeometryData(material, result2D) {
     // --- Гибочная зона (в момент гибки, после паузы) ---
     // Гнуть можно только там, где ВСЯ толщина не холоднее нижней температуры формования
     // (minFormingTemp): между Tg и ней материал ещё жёсткий, гибка оставляет напряжения.
-    // По ширине берётся самый холодный слой каждого сечения.
+    // По ширине берётся самая холодная точка толщины в каждом сечении.
     const glassTransition = Number(material?.glassTransitionTemp);
     const formingMin = Number(material?.minFormingTemp);
     const bendZoneLevel = Number.isFinite(formingMin) ? formingMin : glassTransition;
     const bendZoneHalfWidth = Number.isFinite(bendZoneLevel)
-        ? findFullThicknessHalfWidth(pause, Nx, Ny, yCoordinatesMm, bendZoneLevel)
+        ? findFullThicknessHalfWidth(pause, Nx, Ny, xCoordinatesMm, yCoordinatesMm, bendZoneLevel)
         : null;
     // Доля толщины не холоднее этого уровня по ширине: [[y, доля], …] — сколько толщины готово к гибке
     // на краю требуемой зоны, если вся толщина не прогрелась
     const formingFractionY = Number.isFinite(bendZoneLevel)
-        ? Array.from({ length: Ny }, (_, j) => [yCoordinatesMm[j], thicknessFractionAtLeast(pause, Nx, Ny, xCoordinatesMm, j, bendZoneLevel)])
+        ? Array.from({ length: Ny }, (_, j) => [yCoordinatesMm[j], fractionAtLeast(xCoordinatesMm, Nx, (i) => pause[i * Ny + j], bendZoneLevel)])
         : null;
 
     // --- CHART 4 (Contours & Polygons) ---

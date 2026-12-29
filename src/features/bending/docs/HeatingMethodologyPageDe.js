@@ -355,7 +355,7 @@ const sections = [
                 <Bullets
                     items={[
                         <><b>Mittel beim Biegen</b> (Standard) — im Moment des Biegens (nach der Pause) liegt das Temperaturprofil über die Dicke so nah wie möglich an der vorgegebenen Temperatur, standardmäßig an der Mitte des Umformbereichs des Werkstoffs: Die mittlere Temperatur über die Dicke auf der Achse ist gleich dieser Temperatur. Die Heizzeit wird mit Rechnungen auf groben Gittern gesucht, danach folgt eine vollständige Rechnung. Die verbleibende Abweichung — meist Bruchteile einer Sekunde Heizzeit — wird durch Verschieben des Heizendes beseitigt: Die Temperaturen werden mit der Rate umgerechnet, mit der sie von der Heizzeit abhängen. Ist die Verschiebung dafür zu groß, wird die vollständige Rechnung wiederholt. Liegt ein Teil der Dicke außerhalb des Bereichs, erscheint eine Warnung ({OWN});</>,
-                        <><b>Mindesttemperatur</b> — der kälteste Punkt über die Dicke auf der Schlitzachse erreicht das Ziel. Das Minimum wird am stetigen Profil bestimmt — Scheitel der Parabel durch den kältesten Knoten und seine Nachbarn, nicht nur an den Knoten ({OWN});</>,
+                        <><b>Mindesttemperatur</b> — der kälteste Punkt über die Dicke auf der Schlitzachse erreicht das Ziel. Das Minimum wird am stetigen Profil bestimmt — kubische Interpolation über die vier nächsten Knoten, nicht nur an den Knoten ({OWN});</>,
                         <><b>Oberfläche</b> — die heißere Oberfläche auf der Achse erreicht das Ziel;</>,
                         <><b>Zeit</b> — die Erwärmung dauert die vorgegebene Zeit.</>
                     ]}
@@ -382,8 +382,8 @@ const sections = [
                 <P first>
                     Gebogen werden kann dort, wo die gesamte Dicke nicht kälter als die minimale Umformtemperatur ist:
                     Unterhalb dieser, aber oberhalb des Glasübergangs ist der Werkstoff noch steif, das Biegen
-                    hinterlässt Spannungen. Deshalb wird für jeden Querschnitt über die Breite die kälteste Schicht über
-                    die Dicke im Moment des Biegens herangezogen:
+                    hinterlässt Spannungen. Deshalb wird für jeden Querschnitt über die Breite der kälteste Punkt über
+                    die Dicke im Moment des Biegens herangezogen, auch zwischen den Gitterknoten:
                 </P>
                 <Formula
                     title="Halbe Breite der Biegezone"
@@ -475,10 +475,10 @@ const sections = [
                     nach einem anderen Verfahren verglichen (explizites Schema auf feinem Gitter), weitere 252 wurden auf
                     dreifach feineren Gittern und mit feineren Zeitschritten wiederholt: zwei Linien, Platten 2–10 mm,
                     Pause 10 s, alle Genauigkeitsmodi, mit und ohne Schwankungen der Heizkörpertemperatur. Der tatsächliche
-                    Fehler lag nie über dem angezeigten: Im ungünstigsten Fall erreichte er das 0,91-Fache davon. Außerhalb
+                    Fehler lag nie über dem angezeigten: Im ungünstigsten Fall erreichte er das 0,89-Fache davon. Außerhalb
                     dieser Bedingungen kann die Abschätzung zu niedrig ausfallen: Bei 18–31 Minuten Erwärmung mit schwachen
-                    Heizkörpern betrug der Temperaturfehler bis zu 0,14 K bei angezeigten 0,07 K, beim Biegen ohne Pause der
-                    Fehler der Biegezonengrenze bis zu 0,2 mm bei angezeigten 0,08 mm.
+                    Heizkörpern betrug der Temperaturfehler bis zu 0,14 K bei angezeigten 0,07 K, bei 2 s Pause der
+                    Fehler der Biegezonengrenze bis zu 0,09 mm bei angezeigten 0,07 mm.
                 </P>
                 <P>
                     Der Genauigkeitsmodus besteht aus zwei Zahlen, die für alle Heizziele gleich sind: dem größten
