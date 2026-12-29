@@ -174,7 +174,7 @@ export default function NavigationMenu() {
                 {/* Заголовок с кнопкой назад */}
                 <ListItemButton
                     onClick={() => setDrawerOpen(false)}
-                    sx={{ px: 1, py: 1, color: "primary.main" }}
+                    sx={{ flexGrow: 0, px: 1, py: 1, color: "primary.main" }}
                 >
                     <ChevronLeftIcon sx={{ mr: 1 }} />
                     <Typography variant="h6" color="primary">{t("nav.menu")}</Typography>
