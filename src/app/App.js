@@ -17,6 +17,7 @@ import {Box} from "@mui/system";
 import {ColorModeContextProvider} from "../shared/theme/ColorModeProvider";
 import NavigationTabs from "../shared/layout/navigation/NavigationTabs";
 import Footer from "../shared/layout/Footer";
+import {PageActionsProvider} from "../shared/layout/PageActions";
 import ScrollToTop from "../shared/layout/ScrollToTop";
 import Protect from "../shared/auth/Protect";
 
@@ -58,7 +59,7 @@ const WIDE_PATHS=["/biegeberechnung"];
 function AppLayout(){
     const {pathname}=useLocation();
     return(
-        <>
+        <PageActionsProvider>
             <ScrollToTop/>
 
             <Box
@@ -174,7 +175,7 @@ function AppLayout(){
             </Box>
 
             <DialogManager/>
-        </>
+        </PageActionsProvider>
     );
 }
 

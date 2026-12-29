@@ -17,6 +17,7 @@ import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 
 import { TOP_MENU } from './topMenu';
 import { useAuth } from '../../auth/AuthProvider';
+import { PageActionsSlot } from '../PageActions';
 import UserBar from './UserBar';
 import ThemeSwitch from './ThemeSwitch';
 import LanguageSwitch, { LanguageToggle } from './LanguageSwitch';
@@ -85,7 +86,7 @@ export default function NavigationMenu() {
             component={Link}
             to="/"
             sx={{
-                px: 2,
+                px: { xs: 0, sm: 2 },
                 py: 1,
                 textDecoration: 'none',
                 color: theme.palette.text.primary,
@@ -119,126 +120,99 @@ export default function NavigationMenu() {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                px: { xs: 2, sm: 4 },
+                gap: { xs: 1, sm: 2 },
+                px: { xs: 2, md: 4 },
                 py: 1,
                 backgroundColor: theme.palette.background.paper,
                 color: theme.palette.text.primary,
                 zIndex: 10,
             }}
         >
-            {/* --- Desktop menu --- */}
-            <Box
-                sx={{
-                    display: { xs: 'none', sm: 'flex' },
-                    width: '100%',
-                    gap: 2,
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    zIndex: 1,
-                }}
+            {/* на телефоне пункты меню — в выдвижной панели, на широком экране — в строке */}
+            <IconButton
+                size="large"
+                onClick={() => setDrawerOpen(true)}
+                sx={{ display: { sm: 'none' }, color: theme.palette.text.primary }}
+                aria-label={t("nav.openMenu")}
             >
-                {homeLinkElement}
+                <MenuIcon />
+            </IconButton>
 
-                <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', rowGap: 0 }}>
-                    {menuItems}
-                </Box>
+            {homeLinkElement}
 
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Box sx={{ display: { xs: 'none', sm: 'flex' }, columnGap: { md: 2 }, flexWrap: 'wrap' }}>
+                {menuItems}
+            </Box>
+
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Box sx={{ display: { xs: 'none', sm: 'flex' } }}>
                     <LanguageSwitch />
-                    <ThemeSwitch />
-                    <UserBar />
                 </Box>
+                <PageActionsSlot />
+                <ThemeSwitch />
+                <UserBar />
             </Box>
 
-            {/* --- Mobile menu --- */}
-            <Box
-                sx={{
-                    display: { xs: 'flex', sm: 'none' },
-                    alignItems: 'center',
-                    width: '100%',
-                    justifyContent: 'space-between',
-                    zIndex: 1,
-                    gap: 1,
+            {/* Drawer меню */}
+            <Drawer
+                anchor="left"
+                open={drawerOpen}
+                onClose={() => setDrawerOpen(false)}
+                slotProps={{
+                    paper: {
+                        sx: {
+                            width: 240,
+                            backgroundColor: theme.palette.background.paper,
+                            pt: 2,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            height: '100%',
+                        },
+                    },
                 }}
             >
-                {/* Кнопка меню */}
-                <IconButton
-                    size="large"
-                    onClick={() => setDrawerOpen(true)}
-                    sx={{ color: theme.palette.text.primary }}
-                    aria-label={t("nav.openMenu")}
+                {/* Заголовок с кнопкой назад */}
+                <ListItemButton
+                    onClick={() => setDrawerOpen(false)}
+                    sx={{ px: 1, py: 1, color: "primary.main" }}
                 >
-                    <MenuIcon />
-                </IconButton>
+                    <ChevronLeftIcon sx={{ mr: 1 }} />
+                    <Typography variant="h6" color="primary">{t("nav.menu")}</Typography>
+                </ListItemButton>
 
-                {homeLinkElement}
-
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <ThemeSwitch />
-                    <UserBar />
+                {/* Список пунктов */}
+                <Box sx={{ flexGrow: 1, overflowY: 'auto' }}>
+                    <List disablePadding>
+                        {menu.map(({ name, href }) => (
+                            <ListItemButton
+                                key={href}
+                                component={Link}
+                                to={href}
+                                onClick={() => setDrawerOpen(false)}
+                                sx={{ px: 2, py: 1.2 }}
+                            >
+                                <ListItemText primary={t(name)} />
+                            </ListItemButton>
+                        ))}
+                    </List>
                 </Box>
 
-                {/* Drawer меню */}
-                <Drawer
-                    anchor="left"
-                    open={drawerOpen}
-                    onClose={() => setDrawerOpen(false)}
-                    slotProps={{
-                        paper: {
-                            sx: {
-                                width: 240,
-                                backgroundColor: theme.palette.background.paper,
-                                pt: 2,
-                                display: 'flex',
-                                flexDirection: 'column',
-                                height: '100%',
-                            },
-                        },
-                    }}
-                >
-                    {/* Заголовок с кнопкой назад */}
-                    <ListItemButton
+                {/* Язык: в шапке телефона для него нет места */}
+                <LanguageToggle />
+
+                {/* Кнопка закрытия */}
+                <Box sx={{ p: 2 }}>
+                    <Button
+                        variant="contained"
+                        color="primary"
+                        size="small"
+                        fullWidth
                         onClick={() => setDrawerOpen(false)}
-                        sx={{ px: 1, py: 1, color: "primary.main" }}
                     >
-                        <ChevronLeftIcon sx={{ mr: 1 }} />
-                        <Typography variant="h6" color="primary">{t("nav.menu")}</Typography>
-                    </ListItemButton>
-
-                    {/* Список пунктов */}
-                    <Box sx={{ flexGrow: 1, overflowY: 'auto' }}>
-                        <List disablePadding>
-                            {menu.map(({ name, href }) => (
-                                <ListItemButton
-                                    key={href}
-                                    component={Link}
-                                    to={href}
-                                    onClick={() => setDrawerOpen(false)}
-                                    sx={{ px: 2, py: 1.2 }}
-                                >
-                                    <ListItemText primary={t(name)} />
-                                </ListItemButton>
-                            ))}
-                        </List>
-                    </Box>
-
-                    {/* Язык: в шапке телефона для него нет места */}
-                    <LanguageToggle />
-
-                    {/* Кнопка закрытия */}
-                    <Box sx={{ p: 2 }}>
-                        <Button
-                            variant="contained"
-                            color="primary"
-                            size="small"
-                            fullWidth
-                            onClick={() => setDrawerOpen(false)}
-                        >
-                            {t("common.close")}
-                        </Button>
-                    </Box>
-                </Drawer>
-            </Box>
+                        {t("common.close")}
+                    </Button>
+                </Box>
+            </Drawer>
         </Box>
     );
 }

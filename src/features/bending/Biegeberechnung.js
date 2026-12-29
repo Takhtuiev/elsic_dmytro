@@ -10,6 +10,7 @@ import { useNavigate } from "react-router-dom";
 import { ANGLE_PRESETS } from "./editor/ProfileRow";
 import useProfileEditing, { INITIAL_VIEW, generalView, profileOf } from "./editor/useProfileEditing";
 import BendingPreview from "./preview/BendingPreview";
+import PrintButton from "./preview/PrintButton";
 import Figure from "./ui/Figure";
 import { PresetPopover, ValuePopover } from "./ui/DraftPopover";
 import SimulationBar from "./settings/SimulationBar";
@@ -38,6 +39,7 @@ import { BayesianLogDialog } from "./optimizer/BayesianLogDialog";
 import { getApplicableTasks } from "./optimizer/optimizer.config";
 import { createSimulation, retargetSimulation, savedSimulation } from "./simulation/simulationSettings";
 import { useAuth } from "../../shared/auth/AuthProvider";
+import { PageActions } from "../../shared/layout/PageActions";
 
 const PAGE_GAP = 1.5;
 const THICKNESS_PRESETS = [2, 3, 4, 5, 6, 8, 10];
@@ -384,6 +386,7 @@ function BendingWorkspace({ initialState }) {
 
     return (
         <Box className="biege-main-page" sx={{ m: { xs: 0.5, sm: PAGE_GAP } }}>
+            <PageActions><PrintButton /></PageActions>
             <Paper variant="outlined" className="bending-preview-paper" sx={{ display: "flex", flexDirection: "column", overflow: "clip", minWidth: 0 }}>
                 <Box className="bending-preview-content" sx={{ flex: 1, minHeight: 0, minWidth: 0, overflow: "clip" }}>
                     <BendingPreview

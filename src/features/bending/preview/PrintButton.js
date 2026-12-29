@@ -3,7 +3,6 @@ import React, { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { IconButton, Tooltip } from "@mui/material";
 import PrintIcon from "@mui/icons-material/Print";
-import { TOUCH, TOUCH_SIZE } from "../ui/uiKit";
 import { useColorMode } from "../../../shared/theme/ColorModeProvider";
 import { printOnePage } from "./printFit";
 
@@ -27,8 +26,8 @@ export default function PrintButton() {
 
     return (
         <Tooltip title={t("view.printHint")}>
-            <IconButton className="no-print" size="small" aria-label={t("view.print")} onClick={() => printOnePage(holdLight)} sx={{ [TOUCH]: { width: TOUCH_SIZE, height: TOUCH_SIZE } }}>
-                <PrintIcon fontSize="small" />
+            <IconButton aria-label={t("view.print")} onClick={() => printOnePage(holdLight)}>
+                <PrintIcon />
             </IconButton>
         </Tooltip>
     );

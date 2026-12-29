@@ -6,7 +6,6 @@ import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import { alpha } from "@mui/material/styles";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 
-import PrintButton from "./PrintButton";
 import { printSx } from "./printFit";
 import ProfileDrawing from "./ProfileDrawing";
 import SvgLineChart from "../../../shared/charts/SvgLineChart";
@@ -142,9 +141,9 @@ const StatusBadge = ({ isCalculating, progress, status }) => {
 
 // Для чего расчёт: деталь, материал, машина. Каждая выбирается на месте из списка (openChoice(вид) — обработчик нажатия,
 // openedChoice — чей список открыт). unsaved — что с деталью не так (не сохранена, изменена), точкой у названия.
-// Все три — в одной строке, пока помещаются: на следующую сначала уходит печать; слишком длинное название детали
-// обрезается. Ширина берётся у самого блока, а не у экрана: на бумагу с телефона он выводится широким. На бумаге справа —
-// дата, а у машины её данные, от которых зависят размеры
+// Все три — в одной строке, пока помещаются; слишком длинное название детали обрезается. Ширина берётся у самого блока,
+// а не у экрана: на бумагу с телефона он выводится широким. На бумаге справа — дата, а у машины её данные, от которых
+// зависят размеры
 const NARROW_HEADER = "@container (max-width: 40rem)";
 const PartHeader = React.memo(({ partName, unsaved, materialName, machine, openChoice, openedChoice }) => {
     const { t } = useTranslation();
@@ -174,10 +173,7 @@ const PartHeader = React.memo(({ partName, unsaved, materialName, machine, openC
                 <Figure isName label={t("machine.title")} value={machine?.name || "—"} title={machine?.name} isOpen={openedChoice === "machine"} onClick={openChoice("machine")} />
                 {isNum(machine?.rTool) && <Figure className="print-only" label={`${t("machine.toolRadius")}, ${t("units.mm")}`} value={formatNumber(machine.rTool)} />}
                 {isNum(machine?.kFactor) && <Figure className="print-only" label={t("machine.kFactor")} value={formatNumber(machine.kFactor)} />}
-                <Box sx={{ ml: "auto", flexShrink: 0 }}>
-                    <Typography className="print-only" sx={{ fontSize: "0.8rem", color: "text.secondary" }}>{formatDate(Date.now())}</Typography>
-                    <PrintButton />
-                </Box>
+                <Typography className="print-only" sx={{ ml: "auto", fontSize: "0.8rem", color: "text.secondary" }}>{formatDate(Date.now())}</Typography>
             </Box>
         </Box>
     );
