@@ -819,7 +819,8 @@ function ViewSwitch({ views, active, onSelect, width, palette }) {
 // Компонент
 // ============================================================================
 // framed=false — без собственной рамки (когда график уже в карточке)
-const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
+// sizeSx — высота от ширины (aspectRatio с пределами) вместо постоянной maxHeight
+const SvgLineChart = ({ chart, maxHeight, sizeSx, framed = true }) => {
     const { i18n } = useTranslation(); // при смене языка — новые подписи делений
     const theme = useTheme();
     const palette = theme.palette;
@@ -911,8 +912,7 @@ const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
                 ...(framed ? {} : { border: 0, borderRadius: 0, bgcolor: "transparent" }),
                 boxShadow: "none",
                 width: "100%",
-                // своя высота — переменной у блока вокруг (так на бумаге)
-                height: `var(--chart-height, ${height}px)`,
+                ...(sizeSx ?? { height: `${height}px` }),
                 boxSizing: "border-box",
                 overflow: "hidden",
                 bgcolor: "background.paper",
@@ -925,8 +925,7 @@ const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
                 // обычно масштаб 1:1; при печати из меню браузера блок меняет ширину без перерисовки — тогда график вписывается в него целиком
                 <svg
                     viewBox={`0 0 ${model.width} ${model.height}`}
-                    height={model.height}
-                    style={{ display: "block", width: "100%", fontFamily: FONT_FAMILY, fontVariantNumeric: "tabular-nums" }}
+                    style={{ display: "block", width: "100%", height: "100%", fontFamily: FONT_FAMILY, fontVariantNumeric: "tabular-nums" }}
                     shapeRendering="geometricPrecision"
                     textRendering="optimizeLegibility"
                 >

@@ -11,11 +11,9 @@ const FIT_RESERVE = 0.02;
 
 // Панель в экранной ширине по пропорциям не похожа на лист: на телефоне это узкая высокая колонка, на
 // компьютере — два столбца. На бумаге ширина одна: всё идёт друг под другом (меньше TWO_COLUMNS в BendingPreview),
-// графики стоят по три в ряд, а панель близка по пропорциям к A4
+// графики стоят по два в ряд, а панель близка по пропорциям к A4
 const PRINT_LAYOUT_WIDTH_PX = 1100;
 const PRINT_LAYOUT = { width: `${PRINT_LAYOUT_WIDTH_PX}px`, "max-width": "none" };
-// Графики на бумаге выше экранных: лист уменьшает панель
-const PRINT_CHART_HEIGHT_PX = 200;
 // наименьшая высота чертежа профиля при печати — как на компьютере (верхний предел DRAWING_HEIGHT в ProfileDrawing)
 const PRINT_DRAWING_HEIGHT_PX = 440;
 // Время на перерисовку под новый размер (ResizeObserver → кадр анимации → рендер React)
@@ -82,7 +80,7 @@ export async function printOnePage(holdLight) {
         holdLight(true);
         restores.push(() => holdLight(false));
         if (preview.offsetWidth > 0) {
-            setStyle(preview, { ...PRINT_LAYOUT, "--chart-height": `${PRINT_CHART_HEIGHT_PX}px` });
+            setStyle(preview, PRINT_LAYOUT);
             const drawing = preview.querySelector(".bend-preview-drawing");
             if (drawing) {
                 setStyle(drawing, { height: `${PRINT_DRAWING_HEIGHT_PX}px` });

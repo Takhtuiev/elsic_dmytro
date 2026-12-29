@@ -39,11 +39,11 @@ import {
 const ENOUGH_THICKNESS = 0.95;
 const NEARLY_FULL_THICKNESS = 0.8;
 
-// Графики в порядке показа; needs2D — в 1D-модели данных по ширине нет
+// Графики в порядке показа; needs2D — в 1D-модели данных по ширине нет. Их четыре: на любой ширине ложатся ровно —
+// в ряд, по два или по одному. Температуры ТЭНов — вторым видом графика по времени: ось у них общая
 const CHARTS = [
     { key: "slice", title: "charts.slice" },
     { key: "contours", title: "charts.contours", needs2D: true },
-    { key: "heaters", title: "charts.heaters" },
     { key: "time", title: "charts.time" },
     { key: "width", title: "charts.width", needs2D: true }
 ];
@@ -92,17 +92,19 @@ const ChartsMenu = ({ hidden, has2D, onToggle, saveError }) => {
 // Одна оценка зоны — у показателя и у требуемой ширины на графике
 const ZONE_VERDICT = { success: "heating.zoneOk", warning: "heating.zoneLimit", error: "heating.zoneNarrow" };
 
-// на бумаге — выше (см. printFit)
-const CHART_HEIGHT = 156;
+// Высота графика — от его ширины: пропорция 7:4, пока не слишком низко и не слишком высоко
+const CHART_SIZE = { aspectRatio: "7 / 4", minHeight: 180, maxHeight: 240 };
 // Широкая панель: все данные слева, чертёж справа, графики под ними во всю ширину. Колонка данных — по самой широкой
 // из них, таблице нагрева; остальное — чертежу. Ширина берётся у самой панели, а не у экрана: на бумагу она выводится у́же — там всё друг под другом
 const TWO_COLUMNS = "@container preview (min-width: 72rem)";
 const DATA_WIDTH = "36rem";
-// Все графики одной ширины, сколько их ни показано: на широкой панели в ряд встают ровно все, на у́зкой график не у́же
-// полутора своих высот. CHART_FRAME — поля и рамка карточки
-const CHART_GAP = 10;
-const CHART_FRAME = 12;
-const CHART_MIN_WIDTH = `max(1.5 * var(--chart-height, ${CHART_HEIGHT}px) + ${CHART_FRAME}px, 100% / ${CHARTS.length} - ${CHART_GAP}px)`;
+// Все графики одной ширины. Если часть скрыта, остальные занимают ряд, но не крупнее трети панели
+const TWO_CHARTS = "@container preview (min-width: 40rem)";
+const chartColumns = (count) => ({
+    gridTemplateColumns: "minmax(0, 1fr)",
+    [TWO_CHARTS]: { gridTemplateColumns: "repeat(2, minmax(0, 1fr))" },
+    [TWO_COLUMNS]: { gridTemplateColumns: `repeat(${Math.max(3, count)}, minmax(0, 1fr))` }
+});
 
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const fixed = (v, digits) => (isNum(v) ? formatNumber(v, digits) : null);
@@ -813,11 +815,15 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
     useEffect(() => { onHeatingTimeChange(shownTimeS); }, [onHeatingTimeChange, shownTimeS]);
     const zoneMargin = Number.isFinite(plasticZoneWidth) && Number.isFinite(requiredZoneWidth) ? plasticZoneWidth - requiredZoneWidth : null;
 
+    const timeChart = useMemo(
+        () => ({ ...timeDynamicsChart, views: [{ key: "sheet", label: t("charts.sheet"), ...timeDynamicsChart }, { key: "heaters", label: t("charts.heaters"), ...heaterDynamicsChart }] }),
+        [timeDynamicsChart, heaterDynamicsChart, t]
+    );
+
     const chartData = {
         slice: spatialCharts?.verticalSlice,
         contours: contoursChart,
-        heaters: heaterDynamicsChart,
-        time: timeDynamicsChart,
+        time: timeChart,
         width: widthChart
     };
     const charts = CHARTS
@@ -842,13 +848,13 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
 
             {/* Порядок: чертёж → заготовка → гибы и настройка станка → нагрев (от чего зависит, главный результат,
                 предупреждения) → детали решения → графики → оптимизатор и методика. */}
-            <Box sx={{ [TWO_COLUMNS]: { display: "grid", gridTemplateColumns: `${DATA_WIDTH} minmax(0, 1fr)` } }}>
+            <Box sx={{ pb: 1.5, [TWO_COLUMNS]: { display: "grid", gridTemplateColumns: `${DATA_WIDTH} minmax(0, 1fr)`, gridTemplateRows: "auto 1fr auto", gridTemplateAreas: '"data drawing" "tools drawing" "charts charts"' } }}>
                 {/* рядом с данными чертёж — их высоты (своей у него тогда нет), на высоком экране — выше */}
-                <Box sx={{ minWidth: 0, [TWO_COLUMNS]: { "--drawing-height": "100%", contain: "size", minHeight: "clamp(20rem, 45vh, 30rem)", order: 1, borderLeft: "1px solid", borderColor: "divider" } }}>
+                <Box sx={{ minWidth: 0, [TWO_COLUMNS]: { "--drawing-height": "100%", contain: "size", minHeight: "clamp(20rem, 45vh, 30rem)", gridArea: "drawing", borderLeft: "1px solid", borderColor: "divider" } }}>
                     <ProfileDrawing profile={profile} geometry={geometry} activeField={activeField} onPressField={onPressField} />
                 </Box>
 
-                <Box sx={{ minWidth: 0, [TWO_COLUMNS]: { pb: 1.5, "& > :first-of-type": { borderTop: 0 } } }}>
+                <Box sx={{ minWidth: 0, [TWO_COLUMNS]: { gridArea: "data", "& > :first-of-type": { borderTop: 0 } } }}>
                     {blankBar}
                     <Box sx={{ borderTop: "1px solid", borderColor: "divider", "@media print": { borderTop: 0 } }}>
                         {bendSetups?.length > 0 && !validationError && (
@@ -932,7 +938,7 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                     </Box>
                 </Box>
 
-                <Box sx={{ minWidth: 0, pb: 1.5, [TWO_COLUMNS]: { order: 2, gridColumn: "1 / -1", borderTop: "1px solid", borderColor: "divider" } }}>
+                <Box sx={{ minWidth: 0, [TWO_COLUMNS]: { gridArea: "charts", borderTop: "1px solid", borderColor: "divider" } }}>
                     <Box className={charts.length ? undefined : "no-print"}>
                         <SectionHeader title={t("charts.title")} action={<ChartsMenu hidden={hiddenCharts} has2D={hasWidthField} onToggle={toggleChart} saveError={settingsError} />} />
                     </Box>
@@ -950,15 +956,15 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                                 <Box
                                     sx={{
                                         display: "grid",
-                                        gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${CHART_MIN_WIDTH}), 1fr))`,
-                                        gap: `${CHART_GAP}px`,
+                                        ...chartColumns(charts.length),
+                                        gap: 1.25,
                                         opacity: isCalculating && rawData ? 0.55 : 1,
                                         transition: "opacity 0.2s ease"
                                     }}
                                 >
                                     {charts.map(({ key, title, chart }) => (
                                         <ChartCard key={key} title={t(title)}>
-                                            <SvgLineChart chart={chart} maxHeight={CHART_HEIGHT} framed={false} />
+                                            <SvgLineChart chart={chart} sizeSx={CHART_SIZE} framed={false} />
                                         </ChartCard>
                                     ))}
                                 </Box>
@@ -973,9 +979,9 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                             <LinearProgress variant="determinate" value={progress} aria-label={t("view.progress")} sx={{ height: 3, borderRadius: 1 }} />
                         </Box>
                     )}
-
-                    {tools}
                 </Box>
+
+                <Box sx={{ [TWO_COLUMNS]: { gridArea: "tools", alignSelf: "end", pb: 1 } }}>{tools}</Box>
             </Box>
         </Box>
     );
