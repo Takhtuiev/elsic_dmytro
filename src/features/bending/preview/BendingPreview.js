@@ -17,7 +17,8 @@ import { useAuth } from "../../../shared/auth/AuthProvider";
 import { useHeatingSimulation } from "../simulation/useHeatingSimulation";
 import { physicsProfileOf } from "../simulation/physicsProfile";
 import { resolveMachine, useCatalog } from "../data/catalog";
-import Figure from "../ui/Figure";
+import Figure, { PLATE_SX, PlateArrow } from "../ui/Figure";
+import { ValuePopover } from "../ui/DraftPopover";
 import Notice from "../ui/Notice";
 import { ChartCard, NUMERIC_SX, SectionHeader, TOUCH, TOUCH_SIZE } from "../ui/uiKit";
 import { ACCURACY_MODES, FORMING_CENTER_TARGET, HEATING_TIME_SENSITIVITY_WARNING_S_PER_K } from "../simulation/heating2DModel";
@@ -92,19 +93,29 @@ const ChartsMenu = ({ hidden, has2D, onToggle, saveError }) => {
 const ZONE_VERDICT = { success: "heating.zoneOk", warning: "heating.zoneLimit", error: "heating.zoneNarrow" };
 
 const CHART_HEIGHT = 200;
-// Широкая панель: чертёж слева, все данные справа, графики под ними во всю ширину — пока таблице нагрева хватает
-// половины. Ширина берётся у самой панели, а не у экрана: на бумагу она выводится у́же — там всё друг под другом
+// Широкая панель: все данные слева, чертёж справа, графики под ними во всю ширину. Колонка данных — по самой широкой
+// из них, таблице нагрева; остальное — чертежу. Ширина берётся у самой панели, а не у экрана: на бумагу она выводится у́же — там всё друг под другом
 const TWO_COLUMNS = "@container preview (min-width: 72rem)";
-// Все графики в один ряд; пока панель у́же, пять графиков стоят как три и два — без пустого места в конце
-const ONE_CHART_ROW = "@container preview (min-width: 91.5rem)";
-const chartsInRow = (count) => ({
-    [TWO_COLUMNS]: count < 5 ? { gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` } : {
-        gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
-        "& > *": { gridColumn: "span 2" },
-        "& > :nth-last-of-type(-n + 2)": { gridColumn: "span 3" }
-    },
-    ...(count >= 5 && { [ONE_CHART_ROW]: { gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))`, "& > *, & > :nth-last-of-type(-n + 2)": { gridColumn: "auto" } } })
-});
+const DATA_WIDTH = "36rem";
+// Карточка графика не у́же полутора своих высот (с заголовком). Все стоят в один ряд, если так хватает ширины, иначе в два — поровну или в первом на один
+// больше, без пустого места в конце. Размеры в rem: карточка, промежуток, поля панели
+const CHART_TITLE_HEIGHT = 32;
+const CHART_MIN_WIDTH = (1.5 * (CHART_HEIGHT + CHART_TITLE_HEIGHT)) / 16;
+const CHART_GAP = 0.625;
+const CHARTS_PADDING = 1.5;
+const chartsInRow = (count) => {
+    const first = Math.ceil(count / 2);
+    const second = count - first;
+    const row = `@container preview (min-width: ${count * CHART_MIN_WIDTH + (count - 1) * CHART_GAP + CHARTS_PADDING}rem)`;
+    return {
+        [TWO_COLUMNS]: count < 4 ? { gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` } : {
+            gridTemplateColumns: `repeat(${first * second}, minmax(0, 1fr))`,
+            "& > *": { gridColumn: `span ${second}` },
+            [`& > :nth-last-of-type(-n + ${second})`]: { gridColumn: `span ${first}` }
+        },
+        ...(count >= 4 && { [row]: { gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))`, [`& > *, & > :nth-last-of-type(-n + ${second})`]: { gridColumn: "auto" } } })
+    };
+};
 
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const fixed = (v, digits) => (isNum(v) ? formatNumber(v, digits) : null);
@@ -295,9 +306,15 @@ const AccuracyPanel = ({ accuracy }) => {
 
 // Показатель: подпись сверху (обычным шрифтом — прописные только у заголовков), значение
 // моноширинным, единица и пояснение в скобках — мельче и серым, sub — вторая строка пояснения
-// hero — главная величина (как итоговая ошибка в Accuracy)
-const Stat = ({ label, value, unit, note, sub, subTitle, tone, emphasis, hero, span, badge }) => (
-    <Box sx={{ minWidth: 0, gridColumn: span ? `span ${span}` : undefined }}>
+// hero — главная величина (как итоговая ошибка в Accuracy). onClick — меняется на месте: весь блок в рамке, как Figure
+const Stat = ({ label, value, unit, note, sub, subTitle, tone, emphasis, hero, span, badge, onClick, isOpen, title }) => (
+    <Box
+        {...(onClick && { component: ButtonBase, onClick, title, "aria-haspopup": "true", "aria-expanded": Boolean(isOpen) })}
+        sx={{
+            minWidth: 0, gridColumn: span ? `span ${span}` : undefined,
+            ...(onClick && { ...PLATE_SX, my: "-3px", py: "3px", display: "block", textAlign: "left", justifySelf: "start" })
+        }}
+    >
         <Typography noWrap sx={{ fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.4 }}>
             {label}
         </Typography>
@@ -319,6 +336,7 @@ const Stat = ({ label, value, unit, note, sub, subTitle, tone, emphasis, hero, s
                 <Box component="span" sx={{ fontWeight: 400, fontSize: "0.75rem", color: "text.secondary" }}>{` (${note})`}</Box>
             )}
             {badge && <Box component="span" sx={{ ml: 0.75 }}>{badge}</Box>}
+            {onClick && <PlateArrow />}
         </Typography>
         {sub && (
             <Typography title={subTitle} sx={{ ...NUMERIC_SX, fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.35, overflowWrap: "anywhere" }}>
@@ -406,14 +424,14 @@ const HeatingSummary = ({ mean, phaseRange, view, onChange, decompositionC, form
                 display: "grid", columnGap: { xs: 0.25, sm: 0.5 }, rowGap: 0.5, alignItems: "center", justifyContent: "start", minWidth: 0,
                 // на телефоне столбцы сжимаются до ширины значения (≈ 4.1rem), промежутки — меньше: вся таблица ≈ 270 px
                 gridTemplateColumns: showPhase
-                    ? { xs: "auto minmax(4.1rem, 9rem) 0 minmax(4.1rem, 8rem) 0.6rem minmax(4.1rem, 8rem)", sm: "auto minmax(7rem, 9rem) 1.5rem minmax(6.5rem, 8rem) 1.25rem minmax(6.5rem, 8rem)" }
+                    ? { xs: "auto minmax(4.1rem, 9rem) 0 minmax(4.1rem, 8rem) 0.6rem minmax(4.1rem, 8rem)", sm: "auto minmax(6rem, 9rem) 1rem minmax(6rem, 8rem) 1rem minmax(6rem, 8rem)" }
                     : { xs: "auto minmax(4.1rem, 9rem)", sm: "auto 9rem" }
             }}>
                 <span />
-                {caption(t("phase.mean"), { px: { xs: 0.5, sm: 1 } }, true)}
+                {caption(t("phase.mean"), { px: { xs: 0.5, sm: 0 }, whiteSpace: "normal" }, true)}
                 {showPhase && <>
                     <span />
-                    {caption(t("phase.byPhase"), { gridColumn: "span 3", px: { xs: 0.5, sm: 1 } }, true)}
+                    {caption(t("phase.byPhase"), { gridColumn: "span 3", px: { xs: 0.5, sm: 0 }, whiteSpace: "normal" }, true)}
                 </>}
                 {rows.map((row, i) => (
                     <React.Fragment key={row.label}>
@@ -528,7 +546,7 @@ const BendSetupPrint = ({ rows }) => (
 );
 
 // Рамка секции с сеткой показателей
-const StatPanel = ({ children, columns = "repeat(auto-fill, minmax(8.5rem, 1fr))" }) => (
+const StatPanel = ({ children, columns = "repeat(auto-fill, minmax(8rem, 1fr))" }) => (
     <Box
         sx={(theme) => ({
             // на телефоне — уже поля, чтобы содержимое (таблица нагрева) влезло в ширину экрана
@@ -653,7 +671,7 @@ const SolutionSection = React.memo(({ metrics, thickness }) => {
 });
 SolutionSection.displayName = "SolutionSection";
 
-const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulation, onHeatingTimeChange, activeField, onPressField, unsaved, openChoice, openedChoice, partNotice, blankBar, simulationBar, simulationSettingsButton, tools }) => {
+const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulation, onHeatingTimeChange, activeField, onPressField, unsaved, openChoice, openedChoice, partNotice, blankBar, simulationBar, onPauseChange, simulationSettingsButton, tools }) => {
     const { t } = useTranslation();
     const theme = useTheme();
     const hasWidthField = simulation?.oneDimensional !== true;
@@ -800,6 +818,9 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
     const status = result2D?.status;
     const heatingDeltaT = rawData?.heatingDeltaT;
     const pauseDeltaT = rawData?.pauseDeltaT;
+    const deltaText = (delta) => (isNum(delta) ? <>{"ΔT = "}<SubNum>{formatNumber(delta, 1)} °C</SubNum></> : undefined);
+    const pauseTimeS = simulation?.cooling?.timeSeconds;
+    const [pauseAnchor, setPauseAnchor] = useState(null);
     const shownTimeS = isNum(meanResult?.timeS) ? meanResult.timeS
         : (result2D?.viewPhase === null && isNum(result2D?.heatingTimeSeconds) ? result2D.heatingTimeSeconds : null);
     useEffect(() => { onHeatingTimeChange(shownTimeS); }, [onHeatingTimeChange, shownTimeS]);
@@ -834,9 +855,9 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
 
             {/* Порядок: чертёж → заготовка → гибы и настройка станка → нагрев (от чего зависит, главный результат,
                 предупреждения) → детали решения → графики → оптимизатор и методика. */}
-            <Box sx={{ [TWO_COLUMNS]: { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))" } }}>
-                {/* рядом с данными чертёж — их высоты (своей у него тогда нет) */}
-                <Box sx={{ minWidth: 0, [TWO_COLUMNS]: { "--drawing-height": "100%", contain: "size", minHeight: "20rem", borderRight: "1px solid", borderColor: "divider" } }}>
+            <Box sx={{ [TWO_COLUMNS]: { display: "grid", gridTemplateColumns: `${DATA_WIDTH} minmax(0, 1fr)` } }}>
+                {/* рядом с данными чертёж — их высоты (своей у него тогда нет), на высоком экране — выше */}
+                <Box sx={{ minWidth: 0, [TWO_COLUMNS]: { "--drawing-height": "100%", contain: "size", minHeight: "clamp(20rem, 45vh, 30rem)", order: 1, borderLeft: "1px solid", borderColor: "divider" } }}>
                     <ProfileDrawing profile={profile} geometry={geometry} activeField={activeField} onPressField={onPressField} />
                 </Box>
 
@@ -859,17 +880,26 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                                 <Stat
                                     label={t("heating.time")}
                                     value={isNum(shownTimeS) ? formatDuration(shownTimeS) : null}
-                                    sub={isNum(heatingDeltaT) ? <>{"ΔT = "}<SubNum>{formatNumber(heatingDeltaT, 1)} °C</SubNum></> : undefined}
+                                    sub={deltaText(heatingDeltaT)}
                                     tone={status?.type === "error" ? "error" : undefined}
                                     hero
                                 />
-                                <Stat label={t("heating.deltaAfterPause")} value={fixed(pauseDeltaT, 1)} unit="°C" emphasis />
+                                <Stat
+                                    label={t("sim.pause")}
+                                    value={isNum(pauseTimeS) ? (Number.isInteger(pauseTimeS) ? formatDuration(pauseTimeS) : `${formatNumber(pauseTimeS)}${unitText("s")}`) : null}
+                                    sub={deltaText(pauseDeltaT)}
+                                    subTitle={t("heating.deltaAfterPause")}
+                                    title={t("sim.pauseHint")}
+                                    isOpen={Boolean(pauseAnchor)}
+                                    onClick={(e) => setPauseAnchor(e.currentTarget)}
+                                    hero
+                                />
                                 <Stat
                                     label={t("heating.zone")}
                                     value={rawData && hasWidthField ? (Number.isFinite(plasticZoneWidth) ? fixed(plasticZoneWidth, 1) : formatNumber(0, 1)) : null}
                                     unit="mm"
                                     badge={zoneTone && <Chip tone={zoneTone}>{t(ZONE_VERDICT[zoneTone])}</Chip>}
-                                    emphasis
+                                    hero
                                     sub={rawData && !hasWidthField ? t("heating.needs2D") : rawData && Number.isFinite(requiredZoneWidth) ? (
                                         <>
                                             {t("heating.need")} <SubNum>{fixed(requiredZoneWidth, 1)}</SubNum>
@@ -889,6 +919,10 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                                                 decompositionC={decompositionC}
                                                 formingRangeC={[Number(profile?.material?.minFormingTemp), Number(profile?.material?.maxFormingTemp)]} />
                             </StatPanel>
+                            {pauseAnchor && (
+                                <ValuePopover anchor={pauseAnchor} initial={pauseTimeS} label={t("sim.pauseBefore")} unit="s"
+                                              isValid={(v) => isNum(v) && v >= 0} onApply={onPauseChange} onClose={() => setPauseAnchor(null)} />
+                            )}
 
                             {phaseOverheat && (
                                 <Notice type="warn">
@@ -911,7 +945,7 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                     </Box>
                 </Box>
 
-                <Box sx={{ minWidth: 0, pb: 1.5, [TWO_COLUMNS]: { gridColumn: "1 / -1", borderTop: "1px solid", borderColor: "divider" } }}>
+                <Box sx={{ minWidth: 0, pb: 1.5, [TWO_COLUMNS]: { order: 2, gridColumn: "1 / -1", borderTop: "1px solid", borderColor: "divider" } }}>
                     <Box className={charts.length ? undefined : "no-print"}>
                         <SectionHeader title={t("charts.title")} action={<ChartsMenu hidden={hiddenCharts} has2D={hasWidthField} onToggle={toggleChart} saveError={settingsError} />} />
                     </Box>
@@ -929,9 +963,9 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                                 <Box
                                     sx={{
                                         display: "grid",
-                                        gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 20rem), 1fr))",
+                                        gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${CHART_MIN_WIDTH}rem), 1fr))`,
                                         ...chartsInRow(charts.length),
-                                        gap: 1.25,
+                                        gap: `${CHART_GAP}rem`,
                                         opacity: isCalculating && rawData ? 0.55 : 1,
                                         transition: "opacity 0.2s ease"
                                     }}

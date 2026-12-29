@@ -401,6 +401,7 @@ function BendingWorkspace({ initialState }) {
                         partNotice={partNotice}
                         blankBar={<BlankBar blankLength={blankLength} width={width} thickness={thickness} mass={mass} onChange={updateGeometry} />}
                         simulationBar={<SimulationBar simulation={simulation} material={material} heatingTimeS={heatingTimeS} onChange={applySimulation} saveError={settingsError} />}
+                        onPauseChange={(timeSeconds) => applySimulation({ ...simulation, cooling: { ...simulation.cooling, timeSeconds } })}
                         simulationSettingsButton={(
                             <IconButton className="no-print" size="small" color="primary" aria-label={t("sim.all")} title={t("sim.all")} onClick={openSimulationDialog}
                                         sx={{ my: -1, [TOUCH]: { width: TOUCH_SIZE, height: TOUCH_SIZE } }}>
