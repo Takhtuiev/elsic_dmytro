@@ -508,13 +508,11 @@
     "pauseTimeHint": "transfer from heater to bending",
     "convection": "Air convection",
     "convectionHint": "heat transfer coefficient",
-    "savedNote": "Saved to your account for the next calculations, except the target value, target time, 1D model and custom accuracy.",
+    "savedNote": "Saved to your account for the next calculations, except the target value, target time and 1D model.",
     "resetDefaults": "Reset to defaults",
     "fast": "Fast",
     "optimal": "Optimal",
-    "accurate": "Accurate",
-    "custom": "Custom",
-    "perPart": "per part"
+    "accurate": "Accurate"
   },
   "target": {
     "mean": {

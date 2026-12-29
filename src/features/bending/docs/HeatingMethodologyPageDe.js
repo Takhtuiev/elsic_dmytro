@@ -557,7 +557,7 @@ const sections = [
     },
     {
         part: PARTS[3],
-        title: "Reglerphase und Parameteroptimierung",
+        title: "Reglerphase",
         content: (
             <>
                 <P first>
@@ -570,8 +570,7 @@ const sections = [
                     wiederholt; eine Rechnung in einem Zyklus verbessert daher auch die Vorhersage für die übrigen.
                 </P>
                 <P>
-                    Mit denselben Mitteln wird das Gitter gewählt: geringster Aufwand bei zulässigem Fehler oder
-                    geringster Fehler. Der Optimierer ist bayessch: Modell der Zielfunktion ist ein Gauß-Prozess{" "}
+                    Der Optimierer ist bayessch: Modell der Zielfunktion ist ein Gauß-Prozess{" "}
                     <Cite k="rasmussen" />, gesucht wird in mehreren Vertrauensbereichen nach dem TuRBO-Verfahren
                     (Trust Region Bayesian Optimization) <Cite k="eriksson" />.
                 </P>

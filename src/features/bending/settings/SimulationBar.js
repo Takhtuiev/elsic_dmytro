@@ -7,7 +7,7 @@ import Figure from "../ui/Figure";
 import { formatDuration, formatNumber, unitText } from "../../../shared/i18n/format";
 import { NUMERIC_SX } from "../ui/uiKit";
 import { changedConditions, defaultTargetValue } from "../simulation/simulationSettings";
-import { TARGET_TYPES, accuracyChoice, areTemperaturesLinked, targetTypeOf, withAmbient } from "./simulationOptions";
+import { TARGET_TYPES, accuracyOptions, areTemperaturesLinked, targetTypeOf, withAmbient } from "./simulationOptions";
 
 // Число в маленьком окне; 1rem — мельче iPhone при вводе увеличивает страницу. isFocused — курсор сразу в поле:
 // клавиатура на телефоне появляется, только если он встал в этом же нажатии, поэтому useLayoutEffect
@@ -68,10 +68,10 @@ export default function SimulationBar({ simulation, material, heatingTimeS, onCh
     const show = (what) => (e) => setOpen({ what, anchor: e.currentTarget });
     const update = (patch) => onChange({ ...simulation, ...patch });
 
-    const { target, cooling, temperatures, oneDimensional } = simulation;
+    const { target, cooling, temperatures, oneDimensional, accuracyMode } = simulation;
     const targetType = targetTypeOf(target);
-    const accuracy = accuracyChoice(t, simulation);
-    const accuracyLabel = accuracy.options.find((o) => o.value === accuracy.value)?.label ?? "—";
+    const accuracies = accuracyOptions(t, target);
+    const accuracyLabel = accuracies.find((o) => o.value === accuracyMode)?.label ?? "—";
     const areLinked = areTemperaturesLinked(temperatures);
     // то, что видно в самой строке, не повторяется
     const shown = ["timeSeconds", "ambientC", ...(areLinked ? ["ambientRadiationC", "initialC"] : [])];
@@ -144,8 +144,8 @@ export default function SimulationBar({ simulation, material, heatingTimeS, onCh
                 </DraftPopover>
             )}
             <Menu anchorEl={open?.anchor} open={open?.what === "accuracy"} onClose={close}>
-                {accuracy.options.map((o) => (
-                    <MenuItem key={o.value} dense selected={o.value === accuracy.value} onClick={() => { update(accuracy.choose(o.value)); close(); }} sx={{ justifyContent: "space-between", gap: 2 }}>
+                {accuracies.map((o) => (
+                    <MenuItem key={o.value} dense selected={o.value === accuracyMode} onClick={() => { update({ accuracyMode: o.value }); close(); }} sx={{ justifyContent: "space-between", gap: 2 }}>
                         {o.label}
                         <Box component="span" sx={{ ...NUMERIC_SX, fontSize: "0.75rem", color: "text.secondary" }}>{o.hint}</Box>
                     </MenuItem>

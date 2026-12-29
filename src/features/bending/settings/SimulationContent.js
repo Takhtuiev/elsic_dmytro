@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, Button, FormControlLabel, Switch, Typography } from "@mui/material";
 import { createSimulation, defaultTargetValue } from "../simulation/simulationSettings";
-import { TARGET_TYPES, accuracyChoice, areTemperaturesLinked, targetTypeOf, withAmbient } from "./simulationOptions";
+import { TARGET_TYPES, accuracyOptions, areTemperaturesLinked, targetTypeOf, withAmbient } from "./simulationOptions";
 import { NumberRow, SegmentedRow, SettingsSection, ToggleRow } from "./settingsKit";
 
 // material и heatingTimeS (последний расчёт этой детали) — для значения цели при её выборе
@@ -16,6 +16,7 @@ export default function SimulationContent({ value = {}, onChange, material, heat
         target,
         stopAtMaxTemperature,
         maxTimeSeconds,
+        accuracyMode,
         oneDimensional = false
     } = value;
 
@@ -26,7 +27,6 @@ export default function SimulationContent({ value = {}, onChange, material, heat
     const update = useCallback((patch) => onChange?.({ ...value, ...(typeof patch === "function" ? patch(value) : patch) }), [value, onChange]);
 
     const targetType = targetTypeOf(target);
-    const accuracy = accuracyChoice(t, value);
 
     const setTemp = (key) => (v) => update((prev) => ({
         temperatures: key === "ambientC" ? withAmbient(prev.temperatures, v, linkTemps) : { ...prev.temperatures, [key]: v }
@@ -66,7 +66,7 @@ export default function SimulationContent({ value = {}, onChange, material, heat
                 </SettingsSection>
 
                 <SettingsSection title={t("sim.solver")}>
-                    <SegmentedRow label={t("sim.accuracyLong")} value={accuracy.value} options={accuracy.options} onChange={(v) => update(accuracy.choose(v))} />
+                    <SegmentedRow label={t("sim.accuracyLong")} value={accuracyMode} options={accuracyOptions(t, target)} onChange={(v) => update({ accuracyMode: v })} />
                     <NumberRow
                         label={t("sim.maxTime")}
                         hint={t("sim.maxTimeHint")}

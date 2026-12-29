@@ -557,7 +557,7 @@ const sections = [
     },
     {
         part: PARTS[3],
-        title: "Regulator phase and parameter optimisation",
+        title: "Regulator phase",
         content: (
             <>
                 <P first>
@@ -569,8 +569,7 @@ const sections = [
                     with its own period, so a calculation in one cycle also improves the prediction for the others.
                 </P>
                 <P>
-                    The mesh is chosen with the same means: the least work for a permissible error, or the smallest error. The
-                    optimizer is Bayesian: the objective function is modelled by a Gaussian process <Cite k="rasmussen" />, and
+                    The optimizer is Bayesian: the objective function is modelled by a Gaussian process <Cite k="rasmussen" />, and
                     the search runs in several trust regions by the TuRBO method (Trust Region Bayesian Optimization){" "}
                     <Cite k="eriksson" />.
                 </P>

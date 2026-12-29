@@ -1145,17 +1145,10 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
         setTimer({ startedAt: performance.now(), baseSeconds: 0 });
         appendLog({ type: "info", stepMode: "SYSTEM", text: `Started: ${activeTask.label}` });
 
-        // В режиме 1D сетки по ширине нет — её плотность не подбирается
-        const oneDimensional = baseParams.simulation.oneDimensional === true;
-        const paramOverrides = Object.fromEntries(
-            Object.entries(activeTask.parameters)
-                .filter(([key]) => !(oneDimensional && key === "gridErrorYK"))
-                .map(([key, { label, path, unit, min, max, step }]) => [key, { label, path, unit, min, max, step }])
-        );
         workerRef.current.postMessage({
             command: "start",
             baseParams: { ...baseParams, material: { ...baseParams.material }, machine: { ...baseParams.machine } },
-            options: { taskId: selectedTaskId, paramOverrides }
+            options: { taskId: selectedTaskId }
         });
     }, [isRunning, resetRunView, budget.totalIterations, appendLog, activeTask, baseParams, selectedTaskId]);
 
@@ -1266,11 +1259,9 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
         if (!params) return;
         setParentState((prev) => {
             const next = { ...prev };
-            let isGridTask = false;
             for (const [key, val] of Object.entries(params)) {
                 const path = activeTask.parameters[key]?.path;
                 if (!path) continue;
-                if (path.startsWith("simulation.accuracyMode")) isGridTask = true;
                 const parts = path.split(".");
                 let curr = next;
                 for (let i = 0; i < parts.length - 1; i++) {
@@ -1278,9 +1269,6 @@ export function BayesianLogDialog({ open, onClose, parentState, setParentState }
                     curr = curr[parts[i]];
                 }
                 curr[parts[parts.length - 1]] = val;
-            }
-            if (isGridTask) {
-                next.simulation = { ...next.simulation, accuracyMode: { ...params }, customAccuracyParams: { ...params } };
             }
             return next;
         });

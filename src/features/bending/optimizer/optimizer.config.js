@@ -1,5 +1,3 @@
-import { ERROR_RESOLUTION_K } from "../simulation/heating2DModel";
-
 // ============================================================================
 // ЗАДАЧИ ОПТИМИЗАЦИИ
 //
@@ -55,93 +53,6 @@ export function getPidPhaseRangeSeconds(baseParams, fallback = 245.0, maxCycles 
     // Несоизмеримые периоды дают огромный НОК — ограничиваем разумным числом циклов
     return Math.min(lcm / 10, Math.max(...periods) * maxCycles);
 }
-
-// ============================================================================
-// ЗАДАЧА: сетка — минимум нагрузки при допустимой ошибке
-// ============================================================================
-export const GRID_LOAD_TASK = defineTask({
-    id: "grid_load",
-    label: "Grid: minimum load",
-
-    params: {
-        gridErrorXK: {
-            label: "Grid error X",
-            path: "simulation.accuracyMode.gridErrorXK",
-            // Допустимая ошибка сетки по толщине: число узлов по толщине модель подбирает сама
-            // (1D-расчётами оси), поэтому одна и та же цель держится на любой толщине и паузе.
-            // Шаг — разрешение оценки ошибки
-            unit: "K",
-            min: 0.01,
-            max: 1,
-            step: ERROR_RESOLUTION_K
-        },
-        gridErrorYK: {
-            label: "Grid error Y",
-            path: "simulation.accuracyMode.gridErrorYK",
-            // Допустимая ошибка сетки по ширине: число интервалов зоны нагрева модель подбирает сама
-            // (грубыми 2D-расчётами). Шаг — разрешение оценки ошибки
-            unit: "K",
-            min: 0.01,
-            max: 1,
-            step: ERROR_RESOLUTION_K
-        },
-        timeToleranceK: {
-            label: "Time tolerance",
-            path: "simulation.accuracyMode.timeToleranceK",
-            unit: "K",
-            // Допуск ошибки по времени в конце нагрева и в момент гибки (верхняя граница: итоговая
-            // ошибка по времени в несколько раз меньше). Шаг по времени модель выбирает сама
-            // Нижняя граница: у задачи «минимум ошибки» лучшие точки упирались в прежние 0.1
-            min: 0.02,
-            max: 5,
-            step: 0.01
-        }
-    },
-
-    metrics: {
-        cpuLoad: {
-            label: "Load",
-            // «Операции» решателя и переноса ошибки: 1 млн ≈ 1,2 мс расчёта (80 млн ≈ 0,1 с)
-            read: (res) => res?.technicalMetrics?.cpuWorkloadUnits,
-            unit: "ops",
-            // Число шагов по времени целое: разница нагрузки, делённая на цену шага, — на сколько шагов
-            // различаются точки. Округляем до целого: меньше половины цены шага — тот же набор шагов
-            // (разница от итераций Пикара), от половины — точка экономит шаг. Порог «целая цена шага»
-            // отбрасывал как раз экономию в один шаг: шаги стоят по-разному, и она выходит чуть меньше средней
-            resolution: (res) => {
-                const it = res?.technicalMetrics?.iterations;
-                return it?.totalTimeSteps > 0 ? 0.5 * res.technicalMetrics.cpuWorkloadUnits / it.totalTimeSteps : NaN;
-            },
-            max: 200e6,
-            growsOnly: true
-        },
-        errorScore: {
-            label: "Error",
-            // Погрешность результата, та же, что показывает интерфейс: найденная ошибка (сетка по толщине,
-            // по ширине, шаг по времени) вычтена, это оценка остатка — наибольшая на оси и на границе зоны
-            // гибки, части сложены без гашения
-            read: (res) => res?.technicalMetrics?.accuracy?.errorBoundC,
-            unit: "K",
-            // Разрешение оценки ошибки модели: варианты сетки у предела нагрузки отличаются по ошибке
-            // на тысячные доли — при 0.005 поиск останавливался, считая такие улучшения несущественными
-            resolution: ERROR_RESOLUTION_K,
-            // как у режима Fast
-            max: 0.15
-        }
-    },
-
-    minimize: "cpuLoad"
-});
-
-// ============================================================================
-// ЗАДАЧА: сетка — минимум ошибки при допустимой нагрузке
-// ============================================================================
-export const GRID_ERROR_TASK = defineTask({
-    extends: GRID_LOAD_TASK,
-    id: "grid_error",
-    label: "Grid: minimum error",
-    minimize: "errorScore"
-});
 
 // ============================================================================
 // ЗАДАЧА: сдвиг фазы ПИД — максимум температуры поверхности
@@ -236,10 +147,10 @@ export const PID_TEMP_TIME_TASK = defineTask({
 // РЕЕСТР ЗАДАЧ
 // ============================================================================
 export const OPTIMIZER_TASKS = Object.fromEntries(
-    [GRID_LOAD_TASK, GRID_ERROR_TASK, PID_MAX_TEMP_TASK, PID_MIN_TEMP_TASK, PID_RANGE_TASK, PID_TEMP_TIME_TASK].map(t => [t.id, t])
+    [PID_MAX_TEMP_TASK, PID_MIN_TEMP_TASK, PID_RANGE_TASK, PID_TEMP_TIME_TASK].map(t => [t.id, t])
 );
 
-export const DEFAULT_TASK_ID = GRID_LOAD_TASK.id;
+export const DEFAULT_TASK_ID = PID_MAX_TEMP_TASK.id;
 
 // Задачи, доступные для текущих параметров (для списка задач в интерфейсе)
 export function getApplicableTasks(baseParams) {
@@ -250,24 +161,21 @@ export function getApplicableTasks(baseParams) {
 export function resolveOptimizerTask(
     taskId = DEFAULT_TASK_ID,
     baseParams = {},
-    paramOverrides = null,
     settingsOverrides = null
 ) {
     const task = OPTIMIZER_TASKS[taskId];
     if (!task) {
         throw new Error(`Неизвестная задача оптимизации: ${taskId}`);
     }
-    return resolveTaskObject(task, baseParams, paramOverrides, settingsOverrides);
+    return resolveTaskObject(task, baseParams, settingsOverrides);
 }
 
-function resolveTaskObject(task, baseParams, paramOverrides, settingsOverrides) {
-
+function resolveTaskObject(task, baseParams, settingsOverrides) {
     const resolvedParameters = {};
-    for (const [key, override] of Object.entries(paramOverrides || task.parameters)) {
-        const template = task.parameters[key] || {};
+    for (const [key, template] of Object.entries(task.parameters)) {
         // Поле — число или функция от параметров листа и машины
         const field = (name) => {
-            const v = override[name] ?? template[name];
+            const v = template[name];
             return typeof v === "function" ? v(baseParams) : v;
         };
         const min = field("min");
@@ -278,7 +186,7 @@ function resolveTaskObject(task, baseParams, paramOverrides, settingsOverrides) 
         resolvedParameters[key] = {
             label: template.label || key,
             unit: template.unit,
-            path: template.path || override.path,
+            path: template.path,
             min: hasStep && Number.isFinite(min) ? alignToStep(min, step) : min,
             max,
             ...(hasStep ? { step } : {}),
@@ -296,7 +204,7 @@ function resolveTaskObject(task, baseParams, paramOverrides, settingsOverrides) 
     const goalCount = resolved.goals ? resolved.goals.length : 1;
     resolved.budget = { initPoints, iterations: totalIterations / goalCount };
     if (resolved.goals) {
-        resolved.goals = resolved.goals.map((g) => ({ ...g, task: resolveTaskObject(g.task, baseParams, paramOverrides, settingsOverrides) }));
+        resolved.goals = resolved.goals.map((g) => ({ ...g, task: resolveTaskObject(g.task, baseParams, settingsOverrides) }));
     }
     return resolved;
 }

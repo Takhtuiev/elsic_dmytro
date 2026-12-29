@@ -10,7 +10,7 @@ export const DEFAULT_SIMULATION = {
     cooling: { timeSeconds: 10, convectiveHeatTransferCoefficient: 8 },
     stopAtMaxTemperature: false,
     maxTimeSeconds: 1800,
-    accuracyMode: "optimal"                    // "fast" | "optimal" | "accurate" | объект своих параметров
+    accuracyMode: "optimal"                    // "fast" | "optimal" | "accurate"
 };
 
 // Время цели, пока для детали ещё нет расчёта, с
@@ -58,10 +58,9 @@ const numbersOnly = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([,
 export function savedSimulation(simulation, previous = {}) {
     const { target, accuracyMode, maxTimeSeconds, stopAtMaxTemperature, temperatures, cooling } = simulation;
     const targetType = target?.type === "time" ? previous.targetType : target?.type;
-    const accuracy = typeof accuracyMode === "string" ? accuracyMode : previous.accuracyMode;
     return {
         ...(targetType && { targetType }),
-        ...(accuracy && { accuracyMode: accuracy }),
+        accuracyMode,
         stopAtMaxTemperature: Boolean(stopAtMaxTemperature),
         ...(maxTimeSeconds > 0 && { maxTimeSeconds }),
         temperatures: numbersOnly(temperatures),

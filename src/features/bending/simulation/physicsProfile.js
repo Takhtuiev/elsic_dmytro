@@ -7,16 +7,14 @@ export const valueKey = (value) => JSON.stringify(value, (_, v) => (
     v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v
 ));
 
-// Полки и углы на нагрев не влияют. Имена и служебные поля справочника, а также запасной режим точности
-// (customAccuracyParams) в ключ не входят
+// Полки и углы на нагрев не влияют. Имена и служебные поля справочника в ключ не входят
 export function physicsProfileOf({ thickness, material, machine, simulation }) {
     if (!(Number(thickness) > 0) || !material || !machine || !simulation) return null;
-    const { customAccuracyParams, ...used } = simulation;
     return {
         thickness: Number(thickness),
         material,
         machine,
         simulation,
-        key: valueKey([Number(thickness), dataOf(material), dataOf(machine), used])
+        key: valueKey([Number(thickness), dataOf(material), dataOf(machine), simulation])
     };
 }

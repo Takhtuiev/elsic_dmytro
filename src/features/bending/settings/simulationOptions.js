@@ -18,28 +18,9 @@ const toleranceHint = (mode, targetType) => {
     return targetType === "time" ? temperature : `${temperature} · ±${formatNumber(heatingTimeS)}\u00A0${unitText("s")}`;
 };
 
-// Пояснение к своему режиму точности: общая цель или заданные части
-const customHint = (t, p) => {
-    if (!p) return null;
-    if (Number.isFinite(p.errorTargetK)) return `±${formatNumber(p.errorTargetK)} ${unitText("K")}`;
-    const parts = [p.gridErrorXK, p.gridErrorYK, p.timeToleranceK].filter(Number.isFinite);
-    return parts.length ? t("sim.perPart") : null;
-};
-
-// Точность: режим из списка или свой (объект параметров, обычно из оптимизатора). Свой остаётся в списке и после
-// перехода на готовый режим. choose(режим) — изменения для параметров симуляции
-export function accuracyChoice(t, simulation) {
-    const { accuracyMode = "optimal", customAccuracyParams = null, target } = simulation ?? {};
-    const isCustom = typeof accuracyMode === "object" && accuracyMode !== null;
-    const custom = isCustom ? accuracyMode : customAccuracyParams;
-    return {
-        value: isCustom ? "custom" : accuracyMode,
-        options: [
-            ...ACCURACY_MODES.map((m) => ({ value: m, label: t(`sim.${m}`), hint: toleranceHint(m, targetTypeOf(target).value) })),
-            ...(custom ? [{ value: "custom", label: t("sim.custom"), hint: customHint(t, custom) }] : [])
-        ],
-        choose: (v) => (v === "custom" ? { accuracyMode: custom } : { accuracyMode: v, ...(custom ? { customAccuracyParams: custom } : {}) })
-    };
+// Точность: режимы и их допуски
+export function accuracyOptions(t, target) {
+    return ACCURACY_MODES.map((m) => ({ value: m, label: t(`sim.${m}`), hint: toleranceHint(m, targetTypeOf(target).value) }));
 }
 
 // Воздух, окружение (излучение) и лист до нагрева обычно одной температуры — тогда меняются вместе с воздухом

@@ -49,7 +49,7 @@ import { validateProfile } from "./geometry/profileValidation";
 import { errorText } from "../../shared/i18n/errorText";
 import { formatNumber } from "../../shared/i18n/format";
 import { BayesianLogDialog } from "./optimizer/BayesianLogDialog";
-import { ACCURACY_MODES } from "./simulation/heating2DModel";
+import { getApplicableTasks } from "./optimizer/optimizer.config";
 import { createSimulation, retargetSimulation, savedSimulation } from "./simulation/simulationSettings";
 import { useAuth } from "../../shared/auth/AuthProvider";
 
@@ -871,7 +871,10 @@ function BendingWorkspace({ initialState }) {
                         )}
                         tools={(
                             <Box className="no-print" sx={{ px: { xs: 0.75, sm: 1.5 }, pt: 1, display: "flex", flexWrap: "wrap", gap: 1 }}>
-                                <Button size="small" startIcon={<InsightsIcon />} onClick={() => setIsLogOpen(true)} sx={toolSx}>{t("tools.optimizer")}</Button>
+                                {/* оптимизировать нечего, если у ТЭНов станка нет ПИД-колебаний */}
+                                {getApplicableTasks({ machine }).length > 0 && (
+                                    <Button size="small" startIcon={<InsightsIcon />} onClick={() => setIsLogOpen(true)} sx={toolSx}>{t("tools.optimizer")}</Button>
+                                )}
                                 <Button size="small" startIcon={<MenuBookIcon />} onClick={() => navigate("/heating-methodology")} sx={toolSx}>{t("tools.methodology")}</Button>
                             </Box>
                         )}
@@ -911,7 +914,6 @@ function BendingWorkspace({ initialState }) {
                 onClose={() => setIsLogOpen(false)}
                 parentState={state}
                 setParentState={setState}
-                accuracyModes={ACCURACY_MODES}
             />
         </Box>
     );

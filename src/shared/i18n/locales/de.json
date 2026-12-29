@@ -508,13 +508,11 @@
     "pauseTimeHint": "Weg vom Heizen zum Biegen",
     "convection": "Konvektion an Luft",
     "convectionHint": "Wärmeübergangskoeffizient",
-    "savedNote": "Wird für die nächsten Berechnungen in Ihrem Konto gespeichert, außer Zielwert, Zielzeit, 1D-Modell und eigener Genauigkeit.",
+    "savedNote": "Wird für die nächsten Berechnungen in Ihrem Konto gespeichert, außer Zielwert, Zielzeit und 1D-Modell.",
     "resetDefaults": "Standardwerte",
     "fast": "Schnell",
     "optimal": "Optimal",
-    "accurate": "Genau",
-    "custom": "Eigene",
-    "perPart": "je Anteil"
+    "accurate": "Genau"
   },
   "target": {
     "mean": {
