@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, Button, ButtonBase, Checkbox, IconButton, LinearProgress, ListItemText, Menu, MenuItem, Typography, useTheme } from "@mui/material";
+import EditIcon from "@mui/icons-material/EditOutlined";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import { alpha } from "@mui/material/styles";
@@ -136,11 +137,16 @@ const PartHeader = React.memo(({ partName, materialName, machine, isCalculating,
     const isReady = !isCalculating && status?.type === "ok";
     return (
         <Box sx={{ containerType: "inline-size", flexShrink: 0 }}>
-            <Box className="bend-preview-header" sx={{ px: 1.5, py: 0.75, display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 3, borderBottom: "1px solid", borderColor: "divider" }}>
-                <Typography noWrap title={partName} onClick={() => onEditField("name")} sx={{ fontSize: "0.95rem", fontWeight: 700, cursor: "pointer", flexShrink: 1, minWidth: 0, [NARROW_HEADER]: { flex: 1 } }}>
-                    {partName || t("part.untitled")}
-                </Typography>
-                <Box sx={{ display: "flex", alignItems: "center", columnGap: 3, minWidth: 0, [NARROW_HEADER]: { order: 1, width: "100%", mt: 0.25, columnGap: 1 } }}>
+            <Box className="bend-preview-header" sx={{ px: 1.5, py: 0.75, display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 3, rowGap: 0.5, borderBottom: "1px solid", borderColor: "divider" }}>
+                <ButtonBase
+                    title={partName}
+                    onClick={() => onEditField("name")}
+                    sx={{ gap: 0.75, minWidth: 0, borderRadius: 1, justifyContent: "flex-start", [NARROW_HEADER]: { flex: 1, [TOUCH]: { minHeight: 32 } } }}
+                >
+                    <Typography component="span" noWrap sx={{ fontSize: "1.1rem", fontWeight: 700, lineHeight: 1.3 }}>{partName || t("part.untitled")}</Typography>
+                    <EditIcon className="no-print" sx={{ fontSize: "1rem", color: "primary.main" }} />
+                </ButtonBase>
+                <Box sx={{ display: "flex", alignItems: "center", columnGap: 3, minWidth: 0, [NARROW_HEADER]: { order: 1, width: "100%", columnGap: "14px", "--plate": "5px", "--figure-size": "0.8rem" } }}>
                     <Figure isName label={t("material.title")} value={materialName || "—"} title={materialName} isOpen={openedChoice === "material"} onClick={openChoice("material")} />
                     <Figure isName label={t("machine.title")} value={machine?.name || "—"} title={machine?.name} isOpen={openedChoice === "machine"} onClick={openChoice("machine")} />
                     {isNum(machine?.rTool) && <Figure className="print-only" label={`${t("machine.toolRadius")}, ${t("units.mm")}`} value={formatNumber(machine.rTool)} />}

@@ -33,7 +33,7 @@ export default function SimulationBar({ simulation, material, heatingTimeS, onCh
 
     return (
         <Box sx={{ gridColumn: "1 / -1", minWidth: 0, pb: 0.75, borderBottom: "1px solid", borderColor: "divider" }}>
-            <Box sx={{ display: "flex", flexWrap: "wrap", justifyContent: { xs: "space-between", sm: "flex-start" }, columnGap: { xs: 1, sm: 4 } }}>
+            <Box sx={{ display: "flex", flexWrap: "wrap", justifyContent: { xs: "space-between", sm: "flex-start" }, columnGap: { xs: "10px", sm: 4 }, rowGap: 0.5, "--plate": { xs: "4px", sm: "6px" } }}>
                 <Figure label={`${t("sim.target")}, ${unitText(targetType.unit)}`} value={`${t(`${targetType.name}.short`)} ${isNumber(target?.value) ? formatNumber(target.value) : "—"}`} title={t(`${targetType.name}.label`)} isOpen={open?.what === "target"} onClick={show("target")} />
                 <Figure label={t("sim.pause")} value={secondsText(cooling?.timeSeconds)} title={t("sim.pauseHint")} isOpen={open?.what === "pause"} onClick={show("pause")} />
                 <Figure label={`${t("sim.air")}, °C`} value={isNumber(temperatures?.ambientC) ? formatNumber(temperatures.ambientC) : "—"} title={t("sim.ambientAir")} isOpen={open?.what === "air"} onClick={show("air")} />
