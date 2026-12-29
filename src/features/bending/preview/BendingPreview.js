@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Box, Button, ButtonBase, Checkbox, IconButton, LinearProgress, ListItemText, Menu, MenuItem, Typography, useTheme } from "@mui/material";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import { Box, Button, ButtonBase, Checkbox, LinearProgress, ListItemText, Menu, MenuItem, Typography, useTheme } from "@mui/material";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import { alpha } from "@mui/material/styles";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
@@ -39,11 +38,11 @@ import {
 const ENOUGH_THICKNESS = 0.95;
 const NEARLY_FULL_THICKNESS = 0.8;
 
-// Графики в порядке показа; needs2D — в 1D-модели данных по ширине нет. Их четыре: на любой ширине ложатся ровно —
-// в ряд, по два или по одному. Температуры ТЭНов — вторым видом графика по времени: ось у них общая
+// Графики в порядке показа; needs2D — в 1D-модели данных по ширине нет
 const CHARTS = [
     { key: "slice", title: "charts.slice" },
     { key: "contours", title: "charts.contours", needs2D: true },
+    { key: "heaters", title: "charts.heaters" },
     { key: "time", title: "charts.time" },
     { key: "width", title: "charts.width", needs2D: true }
 ];
@@ -92,19 +91,18 @@ const ChartsMenu = ({ hidden, has2D, onToggle, saveError }) => {
 // Одна оценка зоны — у показателя и у требуемой ширины на графике
 const ZONE_VERDICT = { success: "heating.zoneOk", warning: "heating.zoneLimit", error: "heating.zoneNarrow" };
 
-// Высота графика — от его ширины: пропорция 7:4, пока не слишком низко и не слишком высоко
-const CHART_SIZE = { aspectRatio: "7 / 4", minHeight: 180, maxHeight: 240 };
+// Высота графика — половина его ширины, но не слишком низко
+const CHART_SIZE = { aspectRatio: "2 / 1", minHeight: 160 };
 // Широкая панель: все данные слева, чертёж справа, графики под ними во всю ширину. Колонка данных — по самой широкой
 // из них, таблице нагрева; остальное — чертежу. Ширина берётся у самой панели, а не у экрана: на бумагу она выводится у́же — там всё друг под другом
 const TWO_COLUMNS = "@container preview (min-width: 72rem)";
 const DATA_WIDTH = "36rem";
-// Все графики одной ширины. Если часть скрыта, остальные занимают ряд, но не крупнее трети панели
-const TWO_CHARTS = "@container preview (min-width: 40rem)";
-const chartColumns = (count) => ({
+// Все карточки одной ширины. Их шесть — пять графиков и решение, — поэтому и по три, и по два в ряд ложатся ровно
+const CHARTS_GRID = {
     gridTemplateColumns: "minmax(0, 1fr)",
-    [TWO_CHARTS]: { gridTemplateColumns: "repeat(2, minmax(0, 1fr))" },
-    [TWO_COLUMNS]: { gridTemplateColumns: `repeat(${Math.max(3, count)}, minmax(0, 1fr))` }
-});
+    "@container preview (min-width: 40rem)": { gridTemplateColumns: "repeat(2, minmax(0, 1fr))" },
+    "@container preview (min-width: 60rem)": { gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }
+};
 
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const fixed = (v, digits) => (isNum(v) ? formatNumber(v, digits) : null);
@@ -192,23 +190,6 @@ const ERROR_PARTS = [
 // Целое с разделением разрядов узким пробелом: 20 368 581
 const formatGrouped = (v) => (isNum(v) ? Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, "\u202F") : null);
 
-const PanelTitle = ({ children, aside }) => (
-    <Box sx={{ display: "flex", alignItems: "baseline", gap: 1, mb: 0.5 }}>
-        <Typography
-            sx={{
-                fontSize: "0.75rem",
-                fontWeight: 700,
-                letterSpacing: "0.06em",
-                textTransform: "uppercase",
-                color: "text.secondary"
-            }}
-        >
-            {children}
-        </Typography>
-        {aside && <Box sx={{ ml: "auto" }}>{aside}</Box>}
-    </Box>
-);
-
 const Chip = ({ tone, children }) => (
     <Box
         component="span"
@@ -262,7 +243,6 @@ const AccuracyPanel = ({ accuracy }) => {
 
     return (
         <Box sx={{ minWidth: 0 }}>
-            <PanelTitle>{t("solution.accuracy")}</PanelTitle>
             <ErrorValue value={bound} unit="K" digits={3} tolerance={accuracy.errorTargetK} />
             {shown.length > 0 && (
                 <Typography sx={{ ...NUMERIC_SX, fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.35, mt: 0.25 }}>
@@ -569,7 +549,6 @@ const SolverPanel = ({ metrics }) => {
 
     return (
         <Box sx={{ minWidth: 0 }}>
-            <PanelTitle>{t("solution.solver")}</PanelTitle>
             <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", columnGap: 1.5, rowGap: 0.75 }}>
                 <Stat label={split ? t("solution.meshBoth") : t("solution.mesh")} value={meshValue} />
                 <Stat label={t("solution.steps")} value={isNum(steps) ? String(steps) : null} note={rejected > 0 ? t("solution.rejected", { n: rejected }) : undefined} />
@@ -585,80 +564,22 @@ const SolverPanel = ({ metrics }) => {
     );
 };
 
-// Секция «Solution»: точность слева, параметры решателя справа
-// По умолчанию свёрнута; выбор запоминается в браузере (может быть недоступно — тогда по умолчанию)
-const SOLUTION_OPEN_KEY = "bending.solution.open";
-const readSolutionOpen = () => {
-    try { return window.localStorage.getItem(SOLUTION_OPEN_KEY) === "1"; } catch { return false; }
-};
-
-const SolutionSection = React.memo(({ metrics, thickness }) => {
+// Карточка «Solution» — того же вида, что графики, и последней среди них: точность, под ней параметры решателя.
+// Справа в заголовке — режим точности
+const SolutionCard = React.memo(({ metrics }) => {
     const { t } = useTranslation();
-    const [open, setOpen] = useState(readSolutionOpen);
-    const toggle = () => setOpen((v) => {
-        try { window.localStorage.setItem(SOLUTION_OPEN_KEY, v ? "0" : "1"); } catch { /* недоступно */ }
-        return !v;
-    });
-    if (!metrics) return null;
-    const accuracy = metrics.accuracy;
-    const summary = [
-        isNum(accuracy?.errorBoundC) && `±${formatNumber(accuracy.errorBoundC, 3)} ${unitText("K")}`,
-        isNum(accuracy?.heatingTimeErrorS) && `±${formatNumber(accuracy.heatingTimeErrorS, 2)} ${unitText("s")}`,
-        isNum(metrics.calculationTimeMs) && `${metrics.calculationTimeMs.toFixed(0)} ${unitText("ms")}`
-    ].filter(Boolean).join(" · ");
-    const mode = ACCURACY_MODES.includes(accuracy?.accuracyMode) ? t(`sim.${accuracy.accuracyMode}`) : null;
+    const { accuracy } = metrics;
+    const mode = ACCURACY_MODES.includes(accuracy?.accuracyMode) ? t(`sim.${accuracy.accuracyMode}`) : undefined;
     return (
-        <Box className="no-print">
-            <SectionHeader
-                title={t("solution.title")}
-                action={(
-                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
-                        {!open && summary && (
-                            <Typography sx={{ ...NUMERIC_SX, fontSize: "0.75rem", color: "text.secondary" }}>{summary}</Typography>
-                        )}
-                        {mode && (
-                            <Box
-                                component="span"
-                                sx={(theme) => ({
-                                    px: 0.75,
-                                    py: 0.1,
-                                    borderRadius: 0.75,
-                                    fontSize: "0.75rem",
-                                    fontWeight: 600,
-                                    bgcolor: alpha(theme.palette.primary.main, 0.1),
-                                    color: "primary.main"
-                                })}
-                            >
-                                {mode}
-                            </Box>
-                        )}
-                        <IconButton className="no-print" size="small" onClick={toggle} aria-label={open ? t("solution.collapse") : t("solution.expand")} aria-expanded={open} sx={{ p: 0.25 }}>
-                            <ExpandMoreIcon fontSize="small" sx={{ transform: open ? "rotate(180deg)" : "none", transition: "transform 0.15s" }} />
-                        </IconButton>
-                    </Box>
-                )}
-            />
-            {open && <Box
-                sx={{
-                    mx: 1.5,
-                    px: 1.25,
-                    py: 1,
-                    borderRadius: 1,
-                    border: "1px solid",
-                    borderColor: "divider",
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 16rem), 1fr))",
-                    columnGap: 2.5,
-                    rowGap: 1.25
-                }}
-            >
+        <ChartCard className="no-print" title={t("solution.title")} note={mode}>
+            <Box sx={{ px: 0.75, py: 0.5, display: "flex", flexDirection: "column", gap: 1 }}>
                 <AccuracyPanel accuracy={accuracy} />
                 <SolverPanel metrics={metrics} />
-            </Box>}
-        </Box>
+            </Box>
+        </ChartCard>
     );
 });
-SolutionSection.displayName = "SolutionSection";
+SolutionCard.displayName = "SolutionCard";
 
 const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulation, onHeatingTimeChange, activeField, onPressField, unsaved, openChoice, openedChoice, partNotice, blankBar, simulationBar, onPauseChange, simulationSettingsButton, tools }) => {
     const { t } = useTranslation();
@@ -815,15 +736,11 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
     useEffect(() => { onHeatingTimeChange(shownTimeS); }, [onHeatingTimeChange, shownTimeS]);
     const zoneMargin = Number.isFinite(plasticZoneWidth) && Number.isFinite(requiredZoneWidth) ? plasticZoneWidth - requiredZoneWidth : null;
 
-    const timeChart = useMemo(
-        () => ({ ...timeDynamicsChart, views: [{ key: "sheet", label: t("charts.sheet"), ...timeDynamicsChart }, { key: "heaters", label: t("charts.heaters"), ...heaterDynamicsChart }] }),
-        [timeDynamicsChart, heaterDynamicsChart, t]
-    );
-
     const chartData = {
         slice: spatialCharts?.verticalSlice,
         contours: contoursChart,
-        time: timeChart,
+        heaters: heaterDynamicsChart,
+        time: timeDynamicsChart,
         width: widthChart
     };
     const charts = CHARTS
@@ -847,7 +764,7 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
             {partNotice}
 
             {/* Порядок: чертёж → заготовка → гибы и настройка станка → нагрев (от чего зависит, главный результат,
-                предупреждения) → детали решения → графики → оптимизатор и методика. */}
+                предупреждения) → графики и решение → оптимизатор и методика */}
             <Box sx={{ pb: 1.5, [TWO_COLUMNS]: { display: "grid", gridTemplateColumns: `${DATA_WIDTH} minmax(0, 1fr)`, gridTemplateRows: "auto 1fr auto", gridTemplateAreas: '"data drawing" "tools drawing" "charts charts"' } }}>
                 {/* рядом с данными чертёж — их высоты (своей у него тогда нет), на высоком экране — выше */}
                 <Box sx={{ minWidth: 0, [TWO_COLUMNS]: { "--drawing-height": "100%", contain: "size", minHeight: "clamp(20rem, 45vh, 30rem)", gridArea: "drawing", borderLeft: "1px solid", borderColor: "divider" } }}>
@@ -933,8 +850,6 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                             )}
                             {(result2D?.warnings || []).map((w, i) => <Notice key={i} type="warn">{modelMessage(t, w)}</Notice>)}
                         </Box>
-
-                        <SolutionSection metrics={result2D?.technicalMetrics} thickness={profileThickness} />
                     </Box>
                 </Box>
 
@@ -942,7 +857,7 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                     <Box className={charts.length ? undefined : "no-print"}>
                         <SectionHeader title={t("charts.title")} action={<ChartsMenu hidden={hiddenCharts} has2D={hasWidthField} onToggle={toggleChart} saveError={settingsError} />} />
                     </Box>
-                    {charts.length > 0 && (
+                    {(charts.length > 0 || result2D?.technicalMetrics) && (
                             <Box sx={{ position: "relative", px: 1.5 }}>
                                 {isCalculating && (
                                     <LinearProgress
@@ -956,7 +871,7 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                                 <Box
                                     sx={{
                                         display: "grid",
-                                        ...chartColumns(charts.length),
+                                        ...CHARTS_GRID,
                                         gap: 1.25,
                                         opacity: isCalculating && rawData ? 0.55 : 1,
                                         transition: "opacity 0.2s ease"
@@ -967,6 +882,7 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                                             <SvgLineChart chart={chart} sizeSx={CHART_SIZE} framed={false} />
                                         </ChartCard>
                                     ))}
+                                    {result2D?.technicalMetrics && <SolutionCard metrics={result2D.technicalMetrics} />}
                                 </Box>
                             </Box>
                     )}

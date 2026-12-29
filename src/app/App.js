@@ -52,7 +52,7 @@ function AppContent(){
     );
 }
 
-// Расчёт гибки занимает весь обычный экран (1920: пять графиков в ряд), остальные страницы — обычной ширины
+// Расчёт гибки использует широкий экран (три графика в ряд), остальные страницы — обычной ширины
 const WIDE_PATHS=["/biegeberechnung"];
 
 function AppLayout(){
@@ -74,7 +74,7 @@ function AppLayout(){
                     sx={{
                         width:"100%",
                         minHeight:"100vh",
-                        maxWidth:WIDE_PATHS.includes(pathname)?1920:"lg",
+                        maxWidth:WIDE_PATHS.includes(pathname)?1680:"lg",
                         mx:"auto"
                     }}
                 >
