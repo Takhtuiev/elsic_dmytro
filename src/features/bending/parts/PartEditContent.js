@@ -1,5 +1,5 @@
 // Окно детали: чертёж — тот же, что на странице расчёта, — название, полки и гибы. Правка — в черновике:
-// { name, part, geometry, view, material, machine }. На телефоне чертёж стоит вверху, а поля листаются под ним
+// { name, part, geometry, view, material, machine }. Поля слева, чертёж справа; на телефоне чертёж вверху, а поля листаются под ним
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDispatch } from "react-redux";
@@ -97,7 +97,7 @@ export default function PartEditContent({ value, onChange, selectName }) {
     };
 
     return (
-        <Box sx={{ display: "flex", flexDirection: "column", [WIDE]: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) 22rem", columnGap: 2.5, alignItems: "start" } }}>
+        <Box sx={{ display: "flex", flexDirection: "column", [WIDE]: { display: "grid", gridTemplateColumns: "22rem minmax(0, 1fr)", columnGap: 2.5, alignItems: "start" } }}>
             {/* поля окна — под чертёж: он во всю ширину и стоит вверху, пока листаются поля. Если экран в ширину больше,
                 чем в высоту (телефон боком, открыта клавиатура), места на это нет */}
             <Box
@@ -105,7 +105,7 @@ export default function PartEditContent({ value, onChange, selectName }) {
                     bgcolor: "background.paper",
                     mx: -2, mt: -2.5, borderBottom: "1px solid", borderColor: "divider",
                     "@media (orientation: portrait)": { position: "sticky", top: (theme) => theme.spacing(-2.5), zIndex: 2 },
-                    [WIDE]: { m: 0, border: "1px solid", borderColor: "divider", borderRadius: 1, position: "sticky", top: 0 }
+                    [WIDE]: { order: 1, m: 0, border: "1px solid", borderColor: "divider", borderRadius: 1, position: "sticky", top: 0 }
                 }}
             >
                 <ProfileDrawing profile={profile} geometry={geometry} activeField={activeField} onPressField={focusField} />
