@@ -1,12 +1,9 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { Box, Divider, IconButton, Slider, Tooltip, Typography } from "@mui/material";
+import { Box, IconButton, Slider, Tooltip, Typography } from "@mui/material";
 import FlipIcon from "@mui/icons-material/Flip";
-import PrintIcon from "@mui/icons-material/Print";
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
 import { NUMERIC_SX, TOUCH, TOUCH_SIZE } from "../ui/uiKit";
-import { printOnePage } from "./printFit";
-import { useColorMode } from "../../../shared/theme/ColorModeProvider";
 
 // Угол в пределах −180…180°: в виде гиба поворот считается без ограничения (например, −360°)
 const viewAngle = (value) => {
@@ -18,7 +15,7 @@ const formatAngle = (value) => {
     return `${v > 0 ? "+" : ""}${v}°`;
 };
 
-// Панель вида: поворот (с числовым значением), сброс, зеркало, печать.
+// Панель вида у чертежа в окне детали: поворот (с числовым значением), сброс, зеркало.
 // Пока выбран гиб, вид задаётся гибом — поворот и зеркало недоступны.
 const PreviewToolbar = React.memo(({
     rotation,
@@ -30,20 +27,15 @@ const PreviewToolbar = React.memo(({
 }) => {
     const { t } = useTranslation();
     const locked = bendIndex >= 0;
-    const { holdLight } = useColorMode();
 
     return (
         <Box
-            className="bending-preview-toolbar"
             sx={{
                 px: 1.25,
                 minHeight: 40,
                 display: "flex",
                 alignItems: "center",
                 gap: { xs: 0.5, sm: 1 },
-                flexShrink: 0,
-                borderBottom: "1px solid",
-                borderColor: "divider",
                 [TOUCH]: { "& .MuiIconButton-root": { width: TOUCH_SIZE, height: TOUCH_SIZE } }
             }}
         >
@@ -102,14 +94,6 @@ const PreviewToolbar = React.memo(({
                         <FlipIcon fontSize="small" sx={{ transform: mirrored ? "scaleX(-1)" : "none" }} />
                     </IconButton>
                 </span>
-            </Tooltip>
-
-            <Divider orientation="vertical" flexItem sx={{ my: 1 }} />
-
-            <Tooltip title={t("view.printHint")}>
-                <IconButton size="small" aria-label={t("view.print")} onClick={() => printOnePage(holdLight)}>
-                    <PrintIcon fontSize="small" />
-                </IconButton>
             </Tooltip>
         </Box>
     );

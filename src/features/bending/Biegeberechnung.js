@@ -9,7 +9,6 @@ import { useNavigate } from "react-router-dom";
 
 import { ANGLE_PRESETS } from "./editor/ProfileRow";
 import useProfileEditing, { INITIAL_VIEW, generalView, profileOf } from "./editor/useProfileEditing";
-import PreviewToolbar from "./preview/PreviewToolbar";
 import BendingPreview from "./preview/BendingPreview";
 import Figure from "./ui/Figure";
 import { PresetPopover, ValuePopover } from "./ui/DraftPopover";
@@ -223,7 +222,6 @@ function BendingWorkspace({ initialState }) {
         }
     }, [catalog.materials, catalog.machines, state.material, state.machine]);
     const [isLogOpen, setIsLogOpen] = useState(false);
-    const [rotationPreview, setRotationPreview] = useState(null);
 
     useEffect(() => {
         dispatch(setProfile(state));
@@ -334,17 +332,11 @@ function BendingWorkspace({ initialState }) {
 
     const { material, machine, geometry, simulation, view } = state;
     const { thickness, width, shelves, bends } = geometry;
-    const { rotation, mirrored, bendIndex, bendSide } = view;
-    const { updateGeometry, selectBend, rotate, mirror } = useProfileEditing(setState);
+    const { bendIndex, bendSide } = view;
+    const { updateGeometry, selectBend } = useProfileEditing(setState);
 
     const geometryProfile = useMemo(() => profileOf(state), [state]);
     const builtGeometry = useMemo(() => buildProfileGeometry(geometryProfile), [geometryProfile]);
-
-    const handleRotationChange = useCallback((value) => setRotationPreview(Number(value)), []);
-    const handleRotationCommitted = useCallback((value) => {
-        rotate(value);
-        setRotationPreview(null);
-    }, [rotate]);
 
     // Настройка станка для каждого гиба: у выбранного — с открытой стороны, у остальных — с предпочтительной
     // (короткий конец у упора), как при открытии вида гиба
@@ -393,15 +385,6 @@ function BendingWorkspace({ initialState }) {
     return (
         <Box className="biege-main-page" sx={{ m: { xs: 0.5, sm: PAGE_GAP } }}>
             <Paper variant="outlined" className="bending-preview-paper" sx={{ display: "flex", flexDirection: "column", overflow: "clip", minWidth: 0 }}>
-                <PreviewToolbar
-                    rotation={rotationPreview ?? rotation}
-                    bendIndex={bendIndex}
-                    mirrored={mirrored}
-                    onRotationChange={handleRotationChange}
-                    onRotationCommitted={handleRotationCommitted}
-                    onMirror={mirror}
-                />
-
                 <Box className="bending-preview-content" sx={{ flex: 1, minHeight: 0, minWidth: 0, overflow: "clip" }}>
                     <BendingPreview
                         profile={geometryProfile}
@@ -410,7 +393,6 @@ function BendingWorkspace({ initialState }) {
                         onSelectBend={selectBend}
                         onHeatingTimeChange={setHeatingTimeS}
                         simulation={simulation}
-                        rotationPreview={rotationPreview}
                         activeField={dimension?.field}
                         onPressField={editDimension}
                         unsaved={unsaved}

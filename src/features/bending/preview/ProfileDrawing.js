@@ -12,7 +12,7 @@ import { validateProfile } from "../geometry/profileValidation";
 import { TOUCH_SIZE } from "../ui/uiKit";
 import Notice from "../ui/Notice";
 
-// Узкий экран — нижний предел, компьютер — верхний
+// Узкий экран — нижний предел, компьютер — верхний. Своя высота — переменной --drawing-height у блока вокруг
 export const DRAWING_HEIGHT = "clamp(220px, 42vw, 440px)";
 
 // Размер, на который нажали: ближайший текст не дальше половины обычной кнопки; мышью — сам текст
@@ -33,7 +33,7 @@ function pressedLabel(drawing, { clientX, clientY, nativeEvent }) {
     return label;
 }
 
-export default function ProfileDrawing({ profile, geometry, rotationPreview, activeField, onPressField, height = DRAWING_HEIGHT }) {
+export default function ProfileDrawing({ profile, geometry, rotationPreview, activeField, onPressField }) {
     const { t } = useTranslation();
     const { palette } = useTheme();
     const containerRef = useRef(null);
@@ -100,7 +100,7 @@ export default function ProfileDrawing({ profile, geometry, rotationPreview, act
                 const label = pressedLabel(e.currentTarget, e);
                 if (label) onPressField(label.dataset.field, label);
             }}
-            sx={{ height, width: "100%", minWidth: 0, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", position: "relative" }}
+            sx={{ height: `var(--drawing-height, ${DRAWING_HEIGHT})`, width: "100%", minWidth: 0, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", position: "relative" }}
         >
             {validationError && (
                 <Box sx={{ maxWidth: 420, px: 2 }}>

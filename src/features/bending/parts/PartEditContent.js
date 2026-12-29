@@ -1,4 +1,4 @@
-// Окно детали: чертёж — тот же, что на странице расчёта, — название, полки и гибы. Правка — в черновике:
+// Окно детали: чертёж — тот же, что на странице расчёта, — поворот, название, полки и гибы. Правка — в черновике:
 // { name, part, geometry, view, material, machine }. Поля слева, чертёж справа; на телефоне чертёж вверху, а поля листаются под ним
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,6 +15,7 @@ import ProfileRow from "../editor/ProfileRow";
 import useProfileEditing, { profileOf } from "../editor/useProfileEditing";
 import buildProfileGeometry from "../geometry/BuildProfileGeometry";
 import { validateProfile } from "../geometry/profileValidation";
+import PreviewToolbar from "../preview/PreviewToolbar";
 import ProfileDrawing, { DRAWING_HEIGHT } from "../preview/ProfileDrawing";
 import { SectionHeader } from "../ui/uiKit";
 
@@ -40,12 +41,17 @@ export default function PartEditContent({ value, onChange, selectName }) {
         latest.current.value = next;
         latest.current.onChange(next);
     }, []);
-    const { updateGeometry, selectBend, makeShelfVertical, verticalShelfIndex, addBend, removeBend } = useProfileEditing(setDraft);
+    const { updateGeometry, selectBend, makeShelfVertical, verticalShelfIndex, rotate, mirror, addBend, removeBend } = useProfileEditing(setDraft);
 
     const profile = useMemo(() => profileOf(value), [value]);
     const geometry = useMemo(() => buildProfileGeometry(profile), [profile]);
     const { shelves, bends, thickness } = value.geometry;
-    const { bendIndex, bendSide } = value.view;
+    const { rotation, mirrored, bendIndex, bendSide } = value.view;
+    const [rotationPreview, setRotationPreview] = useState(null); // поворот, пока тянут ползунок
+    const commitRotation = useCallback((angle) => {
+        rotate(angle);
+        setRotationPreview(null);
+    }, [rotate]);
 
     const saved = value.part ? parts.find((p) => p.id === value.part.id) : null;
     // Новая деталь: имя выделено — можно сразу ввести своё
@@ -98,17 +104,30 @@ export default function PartEditContent({ value, onChange, selectName }) {
 
     return (
         <Box sx={{ display: "flex", flexDirection: "column", [WIDE]: { display: "grid", gridTemplateColumns: "22rem minmax(0, 1fr)", columnGap: 2.5, alignItems: "start" } }}>
-            {/* поля окна — под чертёж: он во всю ширину и стоит вверху, пока листаются поля. Если экран в ширину больше,
-                чем в высоту (телефон боком, открыта клавиатура), места на это нет */}
-            <Box
-                sx={{
-                    bgcolor: "background.paper",
-                    mx: -2, mt: -2.5, borderBottom: "1px solid", borderColor: "divider",
-                    "@media (orientation: portrait)": { position: "sticky", top: (theme) => theme.spacing(-2.5), zIndex: 2 },
-                    [WIDE]: { order: 1, m: 0, border: "1px solid", borderColor: "divider", borderRadius: 1, position: "sticky", top: 0 }
-                }}
-            >
-                <ProfileDrawing profile={profile} geometry={geometry} activeField={activeField} onPressField={focusField} />
+            {/* в окне пошире чертёж с поворотом и зеркалом — справа и стоит на месте, пока листаются поля. На телефоне вверху
+                стоит только чертёж (во всю ширину, под него — поля окна); если экран в ширину больше, чем в высоту
+                (телефон боком, открыта клавиатура), места на это нет */}
+            <Box sx={{ display: "contents", [WIDE]: { display: "block", order: 1, position: "sticky", top: 0, border: "1px solid", borderColor: "divider", borderRadius: 1 } }}>
+                <Box
+                    sx={{
+                        bgcolor: "background.paper",
+                        mx: -2, mt: -2.5, borderBottom: "1px solid", borderColor: "divider",
+                        "@media (orientation: portrait)": { position: "sticky", top: (theme) => theme.spacing(-2.5), zIndex: 2 },
+                        [WIDE]: { m: 0, position: "static" }
+                    }}
+                >
+                    <ProfileDrawing profile={profile} geometry={geometry} rotationPreview={rotationPreview} activeField={activeField} onPressField={focusField} />
+                </Box>
+                <Box sx={{ mx: -1.25, [WIDE]: { mx: 0 } }}>
+                    <PreviewToolbar
+                        rotation={rotationPreview ?? rotation}
+                        bendIndex={bendIndex}
+                        mirrored={mirrored}
+                        onRotationChange={setRotationPreview}
+                        onRotationCommitted={commitRotation}
+                        onMirror={mirror}
+                    />
+                </Box>
             </Box>
 
             <Box
@@ -130,7 +149,7 @@ export default function PartEditContent({ value, onChange, selectName }) {
                     inputRef={nameRef}
                     error={!value.name?.trim()}
                     slotProps={{ htmlInput: { style: { fontWeight: 600 } } }}
-                    sx={{ mt: 2, [WIDE]: { mt: 0 } }}
+                    sx={{ mt: 1, [WIDE]: { mt: 0 } }}
                 />
                 <SectionHeader
                     title={t("profile.title")}

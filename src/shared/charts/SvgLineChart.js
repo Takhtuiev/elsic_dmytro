@@ -921,10 +921,11 @@ const SvgLineChart = ({ chart, maxHeight, framed = true }) => {
             }}
         >
             {model && (
+                // обычно масштаб 1:1; при печати из меню браузера блок меняет ширину без перерисовки — тогда график вписывается в него целиком
                 <svg
-                    width={model.width}
+                    viewBox={`0 0 ${model.width} ${model.height}`}
                     height={model.height}
-                    style={{ display: "block", fontFamily: FONT_FAMILY, fontVariantNumeric: "tabular-nums" }}
+                    style={{ display: "block", width: "100%", fontFamily: FONT_FAMILY, fontVariantNumeric: "tabular-nums" }}
                     shapeRendering="geometricPrecision"
                     textRendering="optimizeLegibility"
                 >

@@ -81,7 +81,6 @@ code{
     padding:0 !important;
   }
 
-  .bending-preview-toolbar,
   .no-print{
     display:none !important;
   }
@@ -118,10 +117,5 @@ code{
   /* чертёж — экранной высоты */
   .bend-preview-drawing{
     height:var(--print-drawing-height) !important;
-  }
-
-  .bend-preview-bottom{
-    display:flex !important;
-    border-top:0 !important;
   }
 }

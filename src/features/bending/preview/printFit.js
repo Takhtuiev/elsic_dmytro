@@ -10,10 +10,11 @@ const PAGE_MARGIN_MM = 10;
 const FIT_RESERVE = 0.02;
 
 // Панель в экранной ширине по пропорциям не похожа на лист: на телефоне это узкая высокая колонка, на
-// компьютере — графики в два ряда по два, и часть ширины листа пустует. Перед печатью панель временно
-// раскладывается в ширину, при которой графики стоят по три в ряд, а панель близка по пропорциям к A4
+// компьютере — два столбца. На бумаге ширина одна: всё идёт друг под другом (меньше TWO_COLUMNS в BendingPreview),
+// графики стоят по три в ряд, а панель близка по пропорциям к A4
 const PRINT_LAYOUT_WIDTH_PX = 1100;
-// наименьшая высота чертежа профиля при печати — как на компьютере (верхний предел DRAWING_HEIGHT в BendingPreview)
+const PRINT_LAYOUT = { width: `${PRINT_LAYOUT_WIDTH_PX}px`, maxWidth: "none" };
+// наименьшая высота чертежа профиля при печати — как на компьютере (верхний предел DRAWING_HEIGHT в ProfileDrawing)
 const PRINT_DRAWING_HEIGHT_PX = 440;
 // Время на перерисовку под новый размер (ResizeObserver → кадр анимации → рендер React)
 const RELAYOUT_WAIT_MS = 300;
@@ -41,16 +42,20 @@ export function fitPrintToPage() {
     const preview = document.querySelector(".bend-preview");
     if (!preview) return;
     const drawing = preview.querySelector(".bend-preview-drawing");
+    const { width: screenWidth, maxWidth } = preview.style;
+    Object.assign(preview.style, PRINT_LAYOUT);
     const { width, height } = measurePrinted(preview);
+    const drawingHeight = drawing?.offsetHeight;
+    Object.assign(preview.style, { width: screenWidth, maxWidth });
     if (!width || !height) return;
     const zoom = Math.min(pageWidthPx() / width, pageHeightPx() / height) * (1 - FIT_RESERVE);
     root.style.setProperty("--print-width", `${width}px`);
     root.style.setProperty("--print-zoom", String(zoom));
-    if (drawing) root.style.setProperty("--print-drawing-height", `${drawing.offsetHeight}px`);
+    if (drawing) root.style.setProperty("--print-drawing-height", `${drawingHeight}px`);
 }
 
 if (typeof window !== "undefined") {
-    // Печать из меню браузера (Ctrl+P) тоже вписывается в страницу (без подгонки — её нельзя дождаться)
+    // Печать из меню браузера тоже вписывается в страницу (без подгонки — её нельзя дождаться)
     window.addEventListener("beforeprint", fitPrintToPage);
 }
 
@@ -73,7 +78,7 @@ export async function printOnePage(holdLight) {
         holdLight(true);
         restores.push(() => holdLight(false));
         if (preview.offsetWidth > 0 && preview.offsetWidth !== PRINT_LAYOUT_WIDTH_PX) {
-            setStyle(preview, { width: `${PRINT_LAYOUT_WIDTH_PX}px`, maxWidth: "none" });
+            setStyle(preview, PRINT_LAYOUT);
             const drawing = preview.querySelector(".bend-preview-drawing");
             if (drawing) {
                 setStyle(drawing, { height: `${PRINT_DRAWING_HEIGHT_PX}px` });
