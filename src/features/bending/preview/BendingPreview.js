@@ -94,17 +94,22 @@ const ZONE_VERDICT = { success: "heating.zoneOk", warning: "heating.zoneLimit", 
 
 // Высота графика — от его ширины: пропорция 7:4, пока не слишком низко и не слишком высоко
 const CHART_SIZE = { aspectRatio: "7 / 4", minHeight: 180, maxHeight: 240 };
-// Широкая панель: все данные слева, чертёж справа, графики под ними во всю ширину. Колонка данных — по самой широкой
-// из них, таблице нагрева; остальное — чертежу. Ширина берётся у самой панели, а не у экрана: на бумагу она выводится у́же — там всё друг под другом
+// Широкая панель: слева чертёж и под ним все данные, справа графики столбцом. Левая часть короче и остаётся на экране, пока
+// листаются графики. Ширина берётся у самой панели, а не у экрана: на бумагу она выводится у́же — там всё друг под другом
 const TWO_COLUMNS = "@container preview (min-width: 72rem)";
-const DATA_WIDTH = "36rem";
-// Все графики одной ширины. Если часть скрыта, остальные занимают ряд, но не крупнее трети панели
+const CHARTS_WIDTH = "clamp(23rem, 27%, 30rem)";
+// Чертежу — высота экрана без шапок и данных под ним: числа видны без прокрутки
+const DRAWING_HEIGHT = "clamp(18rem, 100vh - 24.5rem, 44rem)";
+// Данные в два столбца: нагрев (ширина — по его таблице) рядом с остальным
+const TWO_DATA = "@container preview (min-width: 80rem)";
+const HEATING_WIDTH = "minmax(33rem, 36rem)";
+// Все графики одной ширины
 const TWO_CHARTS = "@container preview (min-width: 40rem)";
-const chartColumns = (count) => ({
+const CHARTS_GRID = {
     gridTemplateColumns: "minmax(0, 1fr)",
     [TWO_CHARTS]: { gridTemplateColumns: "repeat(2, minmax(0, 1fr))" },
-    [TWO_COLUMNS]: { gridTemplateColumns: `repeat(${Math.max(3, count)}, minmax(0, 1fr))` }
-});
+    [TWO_COLUMNS]: { gridTemplateColumns: "minmax(0, 1fr)" }
+};
 
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const fixed = (v, digits) => (isNum(v) ? formatNumber(v, digits) : null);
@@ -847,24 +852,24 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
             {partNotice}
 
             {/* Порядок: чертёж → заготовка → гибы и настройка станка → нагрев (от чего зависит, главный результат,
-                предупреждения) → детали решения → графики → оптимизатор и методика. */}
-            <Box sx={{ pb: 1.5, [TWO_COLUMNS]: { display: "grid", gridTemplateColumns: `${DATA_WIDTH} minmax(0, 1fr)`, gridTemplateRows: "auto 1fr auto", gridTemplateAreas: '"data drawing" "tools drawing" "charts charts"' } }}>
-                {/* рядом с данными чертёж — их высоты (своей у него тогда нет), на высоком экране — выше */}
-                <Box sx={{ minWidth: 0, [TWO_COLUMNS]: { "--drawing-height": "100%", contain: "size", minHeight: "clamp(20rem, 45vh, 30rem)", gridArea: "drawing", borderLeft: "1px solid", borderColor: "divider" } }}>
+                предупреждения) → детали решения → оптимизатор и методика → графики */}
+            <Box sx={{ [TWO_COLUMNS]: { display: "grid", gridTemplateColumns: `minmax(0, 1fr) ${CHARTS_WIDTH}` } }}>
+                <Box sx={{ minWidth: 0, [TWO_COLUMNS]: { "--drawing-height": DRAWING_HEIGHT, position: "sticky", top: 0, alignSelf: "start" } }}>
                     <ProfileDrawing profile={profile} geometry={geometry} activeField={activeField} onPressField={onPressField} />
-                </Box>
+                    <Box sx={{ [TWO_COLUMNS]: { borderBottom: "1px solid", borderColor: "divider" }, [TWO_DATA]: { display: "grid", gridTemplateColumns: `minmax(0, 1fr) ${HEATING_WIDTH}`, gridTemplateRows: "auto 1fr", gridTemplateAreas: '"part heating" "more heating"' } }}>
+                        <Box sx={{ minWidth: 0, [TWO_DATA]: { gridArea: "part" } }}>
+                            {blankBar}
+                            <Box sx={{ borderTop: "1px solid", borderColor: "divider", "@media print": { borderTop: 0 } }}>
+                                {bendSetups?.length > 0 && !validationError && (
+                                    <>
+                                        <BendSetupBar rows={bendSetups} onSelect={onSelectBend} />
+                                        <BendSetupPrint rows={bendSetups} />
+                                    </>
+                                )}
+                            </Box>
+                        </Box>
 
-                <Box sx={{ minWidth: 0, [TWO_COLUMNS]: { gridArea: "data", "& > :first-of-type": { borderTop: 0 } } }}>
-                    {blankBar}
-                    <Box sx={{ borderTop: "1px solid", borderColor: "divider", "@media print": { borderTop: 0 } }}>
-                        {bendSetups?.length > 0 && !validationError && (
-                            <>
-                                <BendSetupBar rows={bendSetups} onSelect={onSelectBend} />
-                                <BendSetupPrint rows={bendSetups} />
-                            </>
-                        )}
-
-                        <Box>
+                        <Box sx={{ minWidth: 0, [TWO_DATA]: { gridArea: "heating", pb: 1.5, borderTop: "1px solid", borderLeft: "1px solid", borderColor: "divider" } }}>
                             <SectionHeader title={t("heating.title")} action={simulationSettingsButton} />
                             {/* Зона: «need» — нужная ширина по самому требовательному гибу (при нескольких — его номер)
                                 и запас; полностью — в подсказке */}
@@ -934,11 +939,14 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                             {(result2D?.warnings || []).map((w, i) => <Notice key={i} type="warn">{modelMessage(t, w)}</Notice>)}
                         </Box>
 
-                        <SolutionSection metrics={result2D?.technicalMetrics} thickness={profileThickness} />
+                        <Box sx={{ minWidth: 0, [TWO_DATA]: { gridArea: "more" } }}>
+                            <SolutionSection metrics={result2D?.technicalMetrics} thickness={profileThickness} />
+                            {tools}
+                        </Box>
                     </Box>
                 </Box>
 
-                <Box sx={{ minWidth: 0, [TWO_COLUMNS]: { gridArea: "charts", borderTop: "1px solid", borderColor: "divider" } }}>
+                <Box sx={{ minWidth: 0, pb: 1.5, [TWO_COLUMNS]: { borderLeft: "1px solid", borderColor: "divider" } }}>
                     <Box className={charts.length ? undefined : "no-print"}>
                         <SectionHeader title={t("charts.title")} action={<ChartsMenu hidden={hiddenCharts} has2D={hasWidthField} onToggle={toggleChart} saveError={settingsError} />} />
                     </Box>
@@ -956,7 +964,7 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                                 <Box
                                     sx={{
                                         display: "grid",
-                                        ...chartColumns(charts.length),
+                                        ...CHARTS_GRID,
                                         gap: 1.25,
                                         opacity: isCalculating && rawData ? 0.55 : 1,
                                         transition: "opacity 0.2s ease"
@@ -980,8 +988,6 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                         </Box>
                     )}
                 </Box>
-
-                <Box sx={{ [TWO_COLUMNS]: { gridArea: "tools", alignSelf: "end", pb: 1 } }}>{tools}</Box>
             </Box>
         </Box>
     );
