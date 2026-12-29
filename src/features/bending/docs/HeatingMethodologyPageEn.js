@@ -4,7 +4,7 @@
 // this task; abbreviations are written out at first use
 import React from "react";
 import { Bullets, Cite, CrossSectionFigure, Formula, Legend, M, MethodologyPage, Note, P, REFERENCES, Steps } from "./MethodologyLayout";
-import { FORMULAS, errorBound } from "./formulas";
+import { FORMULAS } from "./formulas";
 
 const OWN = "developed for this task";
 
@@ -408,7 +408,7 @@ const sections = [
                         <><b>Time scheme</b> — the implicit BDF2 method (backward differentiation formula of second order) with a variable step, formulated for the enthalpy <Cite k="hairer" />. The first step of a phase and the steps after jumps in the boundary conditions use the implicit Euler method. BDF2 is applied when the ratio of neighbouring steps is <M>{String.raw`\omega<1+\sqrt2`}</M> — the limit of zero-stability of BDF2 on a variable grid <Cite k="grigorieff" />.</>,
                         <><b>Nonlinearity</b> (radiation <M>T^4</M>, heat capacity in the glass transition) — Picard iterations (fixed-point iteration: the coefficients are recalculated with the latest approximation) in every step <Cite k="patankar" />. The iterations continue while their remaining error (estimated from the speed of convergence) is greater than 1% of the tolerance of the time step: it is then small compared with the error of the step itself. The rule follows <Cite k="hairer" />, where 1–10% is recommended for this share.</>,
                         <><b>System of linear equations</b> in each step — a band matrix, LU decomposition (into a lower L and an upper U triangular matrix) <Cite k="press" />. The decomposition is reused for the error estimate.</>,
-                        <><b>Time step</b> — chosen automatically from the estimate of the local error <Cite k="hairer" />: small at the start of a phase (fast response of the surface), growing afterwards.</>,
+                        <><b>Time step</b> — chosen automatically from the estimate of the local error <Cite k="hairer" />: small at the start of a phase (fast response of the surface), growing afterwards — by a factor of at most <M>{String.raw`1+\sqrt2`}</M> per step.</>,
                         <><b>The moment at which the target is reached</b> is determined exactly ({OWN}): if a step overshoots the target by more than the same threshold — 1% of the tolerance of the time step — it is repeated with a shorter step.</>
                     ]}
                 />
@@ -434,49 +434,63 @@ const sections = [
                     The error is determined with its sign and is therefore removed from the result:{" "}
                     <M>{String.raw`e=e_x+e_y+e_t`}</M> is added to the temperature, and the heating time and the limit of the
                     bending zone are shifted accordingly ({OWN}). Only the inaccuracy of the estimate of <M>e</M> itself
-                    remains. It is different for each part, and the error shown is their sum:
+                    remains. It is different for each part. These inaccuracies are not related to each other: they come from different meshes and
+                    from the time step, each with its own sign. They are therefore combined like independent uncertainties — as the
+                    square root of the sum of the squares:
                 </P>
                 <Formula
-                    title="Upper bound of the error"
-                    tex={errorBound(false)}
-                    source={<>Form of the terms — the next terms in the error expansion of a second-order method; the coefficients of the mesh terms (for temperatures in kelvin) are {OWN}: from a comparison with calculations on fine meshes, with a margin.</>}
+                    title="Error shown"
+                    tex={FORMULAS.errorBound}
+                    source={<>Measure of mesh convergence <M>R_1</M> — Grid Convergence Index (GCI) <Cite k="roache" />; combination of independent uncertainties — <Cite k="gum" />; the application of the measure to a result from which the error has already been removed, and the quantity <M>r_t</M>, are {OWN}.</>}
                 >
                     <M>r_x</M>, <M>r_y</M>, <M>r_t</M> — inaccuracy of the estimate through the thickness, across the width and
-                    in time; <M>c_y</M> — 3 on the axis and 5 at the limit of the bending zone; <M>{String.raw`e_{t2}`}</M> — second
-                    term of the time error, <M>{String.raw`\widehat{|e_{t2}|}`}</M> — the largest value it reached during the
-                    calculation, allowing for its decay; <M>{String.raw`e_{Pic}`}</M> — remainder of
-                    the Picard iterations.
+                    in time; <M>R_k</M> — inaccuracy on trial mesh <M>k</M> (1 — the finest, each following one has half as many
+                    intervals); <M>{String.raw`\Delta_k`}</M> — largest difference between the results on meshes <M>k</M> and{" "}
+                    <M>k+1</M>; <M>p</M> — order at which the error itself decreases from mesh to mesh;{" "}
+                    <M>{String.raw`e_{t2}`}</M> — second term of the time error, <M>{String.raw`\widehat{|e_{t2}|}`}</M> — the
+                    largest value it reached during the calculation, allowing for its decay; <M>{String.raw`e_{Pic}`}</M> —
+                    remainder of the Picard iterations.
                 </Formula>
                 <P>
-                    The mesh error is proportional to the square of the mesh size, and the inaccuracy of its estimate to the
-                    fourth power, that is, to <M>e^2</M>; a further 5% of <M>e</M> is a margin for general inaccuracy. Across the
-                    width the coefficient is greater: at the edge of the slot the temperature changes over a distance of the
-                    order of the mesh size, and the limit of the bending zone lies close to this edge.
+                    The inaccuracy of the mesh terms is not specified in advance but measured for each problem ({OWN}). Before
+                    the full calculation the same problem is solved on trial meshes: three through the thickness (a calculation
+                    through the thickness only, on the axis) and two across the width, each with twice as many intervals as the
+                    previous one. Its own error is removed from each result; if that error were determined exactly, the results
+                    would agree. The estimate is as inaccurate as they differ.
                 </P>
                 <P>
-                    The time step has no fitted coefficients ({OWN}). Its error is split into two terms: the first follows from
-                    the third time derivative of the heat content, the second, an order of magnitude smaller, from the change of
-                    this derivative over one step. Both are subtracted, and the second shows how inaccurate the result still is.
+                    For the mesh of the full calculation the value between the trial meshes is taken, according to its error. If
+                    it is finer than all the trial meshes, the inaccuracy decreases as <M>e^2</M>: the mesh error is proportional
+                    to the square of the mesh size, and the inaccuracy of its estimate to the fourth power.
+                </P>
+                <P>
+                    For the time step the inaccuracy is calculated directly in the full calculation ({OWN}). The error is split
+                    into two terms: the first follows from the third time derivative of the heat content, the second, an order of
+                    magnitude smaller, from the change of this derivative over one step. Both are subtracted, and the second shows
+                    how inaccurate the result still is.
                 </P>
                 <P>
                     In places the error itself happens to be close to zero although the calculation is no more accurate there
                     than nearby: when the heater temperature oscillates, the time error changes its sign, and at the
                     limit of the bending zone the error across the width changes its sign. For time the largest value
-                    reached, allowing for its decay, is therefore used, and for the limit of the zone the largest absolute value{" "}
-                    <M>|e_y|</M> between the axis and the limit.
+                    reached, allowing for its decay, is therefore used; for the meshes, the largest error through the thickness
+                    of the sheet on the axis; and for the limit of the zone, the largest one between the axis and the limit.
                 </P>
                 <P>
-                    The bound is calculated at the points where the model gives results: on the axis and at the limit of the
+                    The error is estimated at the points where the model gives results: on the axis and at the limit of the
                     bending zone, at the end of heating and at the moment of bending; the largest value is shown.
                 </P>
                 <P>
-                    The estimate was checked in two ways. 216 calculations were compared with an independent calculation by a
-                    different method (an explicit scheme on a fine mesh); a further 252 were repeated on meshes three times
-                    finer and with finer time steps: two lines, sheets of 2–10 mm, a pause of 10 s, all accuracy modes, with
-                    and without oscillation of the heater temperature. The actual error was never greater than the one shown:
-                    in the least favourable case it reached 0.89 of it. Outside these conditions the estimate can be too low:
-                    with 18–31 minutes of heating by weak heaters the temperature error reached 0.14 K with 0.07 K shown, and
-                    with a pause of 2 s the error of the zone limit reached 0.09 mm with 0.07 mm shown.
+                    The estimate was checked on 616 calculations that were repeated on meshes three times finer and with finer
+                    time steps. 336 of them cover ordinary conditions: two lines, sheets of 2–10 mm, a pause of 10 s, all accuracy
+                    modes, with and without oscillation of the heater temperature, various distances and slot widths. The actual
+                    error was never greater than the one shown: in the least favourable case it reached 0.95 of it. The other 280
+                    cover extreme conditions: sheets up to 12 mm, no pause and pauses of 2 s and 60 s, weak heaters (heating up to
+                    31 minutes), half and three times the usual thermal conductivity. There the estimate was too low in 11 calculations
+                    out of 280: the temperature error reached 0.23 K with 0.12 K shown (12 mm sheet with half the thermal
+                    conductivity), and the error of the zone limit reached 0.08 mm with 0.04 mm shown (wide slot, pause of 2 s). The
+                    solution of the equations itself was compared with an independent
+                    calculation by a different method (an explicit scheme on a fine mesh, 216 calculations).
                 </P>
                 <P>
                     An accuracy mode consists of two numbers that are the same for all heating targets: the largest temperature
@@ -518,13 +532,17 @@ const sections = [
                 </P>
                 <P>
                     The trial calculations across the width start with a mesh half as fine, and the number of intervals is
-                    doubled until the error decreases regularly; the last pair shows how fast it decreases and which mesh is
-                    needed. If the mesh needed lies between two tested ones, its error is interpolated from them; if it lies
-                    outside, it is checked with one more trial calculation until the choice matches a tested mesh ({OWN}). The
-                    final mesh is thus always based on calculations and not on a far extrapolation.
+                    doubled until the error decreases regularly. They show how fast it decreases and which mesh is needed. If the
+                    mesh needed is more than twice as fine as the finest trial mesh, it is checked with one more trial calculation
+                    ({OWN}). The meshes through the thickness and the time step are checked with a fast calculation through the
+                    thickness on the axis — on the same meshes and with the same time step tolerance as in the full
+                    calculation — and
+                    adjusted until the choice no longer changes.
                 </P>
                 <P>
-                    At the end the error is estimated from the full calculation itself. If it still exceeds the tolerance, the
+                    At the end the error is estimated from the full calculation itself. To keep it within the tolerance at the
+                    first attempt, 5% of the tolerance is held in reserve when the meshes and the time step are chosen — for the
+                    difference between the forecast and the full calculation. If the error still exceeds the tolerance, the
                     meshes and the time step are refined in the required ratio and the calculation is repeated ({OWN}).
                 </P>
                 <Note title="What the estimate does not include">

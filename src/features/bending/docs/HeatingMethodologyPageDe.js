@@ -4,7 +4,7 @@
 // Aufgabe entwickelt gekennzeichnet; Abkürzungen bei der ersten Verwendung ausgeschrieben
 import React from "react";
 import { Bullets, Cite, CrossSectionFigure, Formula, Legend, M, MethodologyPage, Note, P, REFERENCES, Steps } from "./MethodologyLayout";
-import { FORMULAS, errorBound } from "./formulas";
+import { FORMULAS } from "./formulas";
 
 const OWN = "für diese Aufgabe entwickelt";
 
@@ -407,7 +407,7 @@ const sections = [
                         <><b>Zeitschema</b> — implizites BDF2-Verfahren (Backward Differentiation Formula, Rückwärtsdifferenzenformel zweiter Ordnung) mit variabler Schrittweite, formuliert für die Enthalpie <Cite k="hairer" />. Erster Schritt einer Phase und Schritte nach Sprüngen der Randbedingungen — implizites Euler-Verfahren. BDF2 wird bei einem Verhältnis benachbarter Schritte <M>{String.raw`\omega<1+\sqrt2`}</M> angewandt — der Grenze der Nullstabilität von BDF2 auf variablem Gitter <Cite k="grigorieff" />.</>,
                         <><b>Nichtlinearität</b> (Strahlung <M>T^4</M>, Wärmekapazität im Glasübergang) — Picard-Iterationen (Fixpunktiteration: Koeffizienten werden mit der letzten Näherung neu berechnet) in jedem Schritt <Cite k="patankar" />. Die Iterationen laufen, solange ihr Restfehler (abgeschätzt aus der Konvergenzgeschwindigkeit) größer als 1 % der Toleranz des Zeitschritts ist: Dann ist er klein gegenüber dem Fehler des Schritts selbst. Die Regel folgt <Cite k="hairer" />, wo für diesen Anteil 1–10 % empfohlen werden.</>,
                         <><b>Lineares Gleichungssystem</b> je Schritt — Bandmatrix, LU-Zerlegung (in eine untere L- und eine obere U-Dreiecksmatrix) <Cite k="press" />. Die Zerlegung wird für die Fehlerabschätzung wiederverwendet.</>,
-                        <><b>Zeitschritt</b> wird automatisch nach der Schätzung des lokalen Fehlers gewählt <Cite k="hairer" />: am Phasenbeginn (schnelle Reaktion der Oberfläche) klein, danach wachsend.</>,
+                        <><b>Zeitschritt</b> wird automatisch nach der Schätzung des lokalen Fehlers gewählt <Cite k="hairer" />: am Phasenbeginn (schnelle Reaktion der Oberfläche) klein, danach wachsend — je Schritt höchstens um den Faktor <M>{String.raw`1+\sqrt2`}</M>.</>,
                         <><b>Zeitpunkt des Zielerreichens</b> wird exakt bestimmt ({OWN}): Überschreitet ein Schritt das Ziel um mehr als dieselbe Schwelle — 1 % der Toleranz des Zeitschritts —, wird er kürzer wiederholt.</>
                     ]}
                 />
@@ -433,52 +433,65 @@ const sections = [
                     Der Fehler wird mit Vorzeichen bestimmt und deshalb aus dem Ergebnis herausgerechnet: Zur Temperatur
                     wird <M>{String.raw`e=e_x+e_y+e_t`}</M> addiert, Heizzeit und Biegezonengrenze werden entsprechend
                     verschoben ({OWN}). Übrig bleibt nur die Ungenauigkeit der Abschätzung von <M>e</M> selbst. Sie ist
-                    für jeden Anteil eine andere, und der angezeigte Fehler ist ihre Summe:
+                    für jeden Anteil eine andere. Diese Ungenauigkeiten hängen nicht zusammen: Sie stammen von verschiedenen
+                    Gittern und vom Zeitschritt, jede mit eigenem Vorzeichen. Deshalb werden sie wie unabhängige Abweichungen
+                    zusammengesetzt — als Wurzel aus der Summe der Quadrate:
                 </P>
                 <Formula
-                    title="Obere Fehlerschranke"
-                    tex={errorBound(true)}
-                    source={<>Form der Terme — die nächsten Glieder der Fehlerentwicklung eines Verfahrens zweiter Ordnung; die Koeffizienten der Gitteranteile (für Temperaturen in Kelvin) sind {OWN}: aus dem Vergleich mit Rechnungen auf feinen Gittern, mit Reserve.</>}
+                    title="Angezeigter Fehler"
+                    tex={FORMULAS.errorBound}
+                    source={<>Maß der Gitterkonvergenz <M>R_1</M> — Grid Convergence Index (GCI) <Cite k="roache" />; Zusammensetzung unabhängiger Abweichungen — <Cite k="gum" />; die Anwendung des Maßes auf ein Ergebnis, aus dem der Fehler bereits herausgerechnet ist, und die Größe <M>r_t</M> sind {OWN}.</>}
                 >
                     <M>r_x</M>, <M>r_y</M>, <M>r_t</M> — Ungenauigkeit der Abschätzung über die Dicke, über die Breite und
-                    in der Zeit; <M>c_y</M> — 3 auf der Achse und 5 an der Biegezonengrenze; <M>{String.raw`e_{t2}`}</M> — zweites
-                    Glied des Zeitfehlers, <M>{String.raw`\widehat{|e_{t2}|}`}</M> — sein größter in der Rechnung erreichter Wert unter
-                    Berücksichtigung des Abklingens;{" "}
-                    <M>{String.raw`e_{Pic}`}</M> — Rest der Picard-Iterationen.
+                    in der Zeit; <M>R_k</M> — Ungenauigkeit auf dem Probegitter <M>k</M> (1 — das feinste, jedes weitere hat
+                    halb so viele Intervalle); <M>{String.raw`\Delta_k`}</M> — größte Abweichung zwischen den Ergebnissen auf
+                    den Gittern <M>k</M> und <M>k+1</M>; <M>p</M> — Ordnung, mit der der Fehler selbst von Gitter zu Gitter
+                    abnimmt; <M>{String.raw`e_{t2}`}</M> — zweites Glied des Zeitfehlers,{" "}
+                    <M>{String.raw`\widehat{|e_{t2}|}`}</M> — sein größter in der Rechnung erreichter Wert unter
+                    Berücksichtigung des Abklingens; <M>{String.raw`e_{Pic}`}</M> — Rest der Picard-Iterationen.
                 </Formula>
                 <P>
-                    Der Gitterfehler ist dem Quadrat der Schrittweite proportional, die Ungenauigkeit seiner Abschätzung
-                    der vierten Potenz, also <M>e^2</M>; weitere 5 % von <M>e</M> sind eine Reserve für die allgemeine
-                    Ungenauigkeit. Über die Breite ist der Koeffizient größer: Am Schlitzrand ändert sich die Temperatur
-                    auf einer Strecke von der Größenordnung der Schrittweite, und die Biegezonengrenze liegt nahe an
-                    diesem Rand.
+                    Die Ungenauigkeit der Gitteranteile wird nicht vorgegeben, sondern für jede Aufgabe gemessen ({OWN}). Vor
+                    der vollständigen Rechnung wird dieselbe Aufgabe auf Probegittern gelöst: über die Dicke auf drei (Rechnung
+                    nur über die Dicke, auf der Achse), über die Breite auf zwei, jedes mit doppelt so vielen Intervallen wie
+                    das vorige. Aus jedem Ergebnis wird sein eigener Fehler herausgerechnet; wäre er genau bestimmt, würden die
+                    Ergebnisse übereinstimmen. So weit sie voneinander abweichen, so ungenau ist die Abschätzung.
                 </P>
                 <P>
-                    Für den Zeitschritt gibt es keine angepassten Koeffizienten ({OWN}). Der Fehler wird in zwei Glieder
-                    zerlegt: Das erste folgt aus der dritten zeitlichen Ableitung des Wärmeinhalts, das zweite, eine
-                    Größenordnung kleinere, aus der Änderung dieser Ableitung während eines Schritts. Beide werden
-                    abgezogen, und das zweite zeigt, wie ungenau das Ergebnis noch ist.
+                    Für das Gitter der vollständigen Rechnung wird der Wert zwischen den Probegittern genommen, entsprechend
+                    seinem Fehler. Ist es feiner als alle Probegitter, nimmt die Ungenauigkeit wie <M>e^2</M> ab: Der
+                    Gitterfehler ist dem Quadrat der Schrittweite proportional, die Ungenauigkeit seiner Abschätzung der
+                    vierten Potenz.
+                </P>
+                <P>
+                    Für den Zeitschritt wird die Ungenauigkeit direkt in der vollständigen Rechnung bestimmt ({OWN}). Der
+                    Fehler wird in zwei Glieder zerlegt: Das erste folgt aus der dritten zeitlichen Ableitung des
+                    Wärmeinhalts, das zweite, eine Größenordnung kleinere, aus der Änderung dieser Ableitung während eines
+                    Schritts. Beide werden abgezogen, und das zweite zeigt, wie ungenau das Ergebnis noch ist.
                 </P>
                 <P>
                     Stellenweise liegt der Fehler selbst zufällig nahe null, obwohl die Rechnung dort nicht genauer ist
                     als daneben: Bei Schwankungen der Heizkörpertemperatur wechselt der Zeitfehler das Vorzeichen, und
                     an der Biegezonengrenze wechselt der Fehler über die Breite das Vorzeichen. Deshalb wird für die Zeit
-                    der größte erreichte Wert mit seinem Abklingen verwendet und für die Zonengrenze der größte Betrag{" "}
-                    <M>|e_y|</M> zwischen Achse und Grenze.
+                    der größte erreichte Wert mit seinem Abklingen verwendet, für die Gitter der größte Fehler über die
+                    Plattendicke auf der Achse und für die Zonengrenze der größte zwischen Achse und Grenze.
                 </P>
                 <P>
-                    Die Schranke wird an den Punkten gebildet, an denen das Modell Ergebnisse liefert: auf der Achse und
-                    an der Biegezonengrenze, am Ende der Erwärmung und im Moment des Biegens; angezeigt wird die größte.
+                    Der Fehler wird an den Punkten abgeschätzt, an denen das Modell Ergebnisse liefert: auf der Achse und
+                    an der Biegezonengrenze, am Ende der Erwärmung und im Moment des Biegens; angezeigt wird der größte.
                 </P>
                 <P>
-                    Die Abschätzung wurde auf zwei Wegen geprüft. 216 Rechnungen wurden mit einer unabhängigen Rechnung
-                    nach einem anderen Verfahren verglichen (explizites Schema auf feinem Gitter), weitere 252 wurden auf
-                    dreifach feineren Gittern und mit feineren Zeitschritten wiederholt: zwei Linien, Platten 2–10 mm,
-                    Pause 10 s, alle Genauigkeitsmodi, mit und ohne Schwankungen der Heizkörpertemperatur. Der tatsächliche
-                    Fehler lag nie über dem angezeigten: Im ungünstigsten Fall erreichte er das 0,89-Fache davon. Außerhalb
-                    dieser Bedingungen kann die Abschätzung zu niedrig ausfallen: Bei 18–31 Minuten Erwärmung mit schwachen
-                    Heizkörpern betrug der Temperaturfehler bis zu 0,14 K bei angezeigten 0,07 K, bei 2 s Pause der
-                    Fehler der Biegezonengrenze bis zu 0,09 mm bei angezeigten 0,07 mm.
+                    Die Abschätzung wurde an 616 Rechnungen geprüft, die auf dreifach feineren Gittern und mit feineren
+                    Zeitschritten wiederholt wurden. 336 davon betreffen übliche Bedingungen: zwei Linien, Platten 2–10 mm,
+                    Pause 10 s, alle Genauigkeitsmodi, mit und ohne Schwankungen der Heizkörpertemperatur, verschiedene
+                    Abstände und Schlitzbreiten. Der tatsächliche Fehler lag nie über dem angezeigten: Im ungünstigsten Fall
+                    erreichte er das 0,95-Fache davon. Die übrigen 280 betreffen Grenzbedingungen: Platten bis 12 mm, ohne Pause
+                    und mit 2 s und 60 s Pause, schwache Heizkörper (Erwärmung bis 31 Minuten), halbe und dreifache
+                    Wärmeleitfähigkeit. Dort war die Abschätzung in 11 von 280 Rechnungen zu niedrig: Der Temperaturfehler
+                    betrug bis zu 0,23 K bei angezeigten 0,12 K (12-mm-Platte mit halber Wärmeleitfähigkeit), der Fehler der
+                    Biegezonengrenze bis zu 0,08 mm bei angezeigten 0,04 mm (breiter Schlitz, Pause 2 s). Die Lösung der
+                    Gleichungen selbst wurde mit einer unabhängigen Rechnung nach einem anderen Verfahren verglichen
+                    (explizites Schema auf feinem Gitter, 216 Rechnungen).
                 </P>
                 <P>
                     Der Genauigkeitsmodus besteht aus zwei Zahlen, die für alle Heizziele gleich sind: dem größten
@@ -520,16 +533,17 @@ const sections = [
                 </P>
                 <P>
                     Die Proberechnungen über die Breite beginnen mit einem halb so feinen Gitter, und die Intervallzahl wird
-                    verdoppelt, bis der Fehler gesetzmäßig abnimmt; aus dem letzten Paar ergibt sich, wie schnell er
-                    abnimmt, und das nötige Gitter. Liegt das nötige Gitter zwischen zwei geprüften, wird sein Fehler
-                    daraus interpoliert; liegt es außerhalb, wird es mit einer weiteren Proberechnung geprüft, bis
-                    die Wahl mit einem geprüften Gitter übereinstimmt ({OWN}). So stützt sich das endgültige Gitter
-                    immer auf Rechnungen und nicht auf eine weite Extrapolation.
+                    verdoppelt, bis der Fehler gesetzmäßig abnimmt. Daraus ergibt sich, wie schnell er abnimmt, und das
+                    nötige Gitter. Ist es mehr als doppelt so fein wie das feinste Probegitter, wird es mit einer weiteren
+                    Proberechnung geprüft ({OWN}). Die Gitter über die Dicke und der Zeitschritt werden mit einer schnellen
+                    Rechnung über die Dicke auf der Achse geprüft — auf denselben Gittern und mit derselben Toleranz des Zeitschritts
+                    wie in der vollständigen Rechnung — und angepasst, bis sich die Wahl nicht mehr ändert.
                 </P>
                 <P>
-                    Am Ende wird der Fehler anhand der vollständigen Rechnung selbst abgeschätzt. Liegt er dennoch über
-                    der Toleranz, werden Gitter und Zeitschritt im erforderlichen Verhältnis verfeinert, und die Rechnung
-                    wird wiederholt ({OWN}).
+                    Am Ende wird der Fehler anhand der vollständigen Rechnung selbst abgeschätzt. Damit er auf Anhieb innerhalb
+                    der Toleranz liegt, bleiben bei der Wahl der Gitter und des Zeitschritts 5 % der Toleranz als Reserve — für
+                    die Abweichung der Vorhersage von der vollständigen Rechnung. Liegt der Fehler dennoch über der Toleranz,
+                    werden Gitter und Zeitschritt im erforderlichen Verhältnis verfeinert, und die Rechnung wird wiederholt ({OWN}).
                 </P>
                 <Note title="Was die Abschätzung nicht enthält">
                     Die Abschätzung betrifft die numerische Lösung der Modellgleichungen. Den Unterschied zwischen Modell

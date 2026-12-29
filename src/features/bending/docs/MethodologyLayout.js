@@ -444,6 +444,22 @@ export const REFERENCES = [
         doi: "10.1115/1.1792254"
     },
     {
+        key: "roache",
+        authors: "Roache, P. J.",
+        year: 1994,
+        title: "Perspective: A Method for Uniform Reporting of Grid Refinement Studies",
+        source: "Journal of Fluids Engineering 116(3), 405–413.",
+        doi: "10.1115/1.2910291"
+    },
+    {
+        key: "gum",
+        authors: "JCGM",
+        year: 2008,
+        title: "Evaluation of measurement data — Guide to the expression of uncertainty in measurement (GUM)",
+        source: "JCGM 100:2008. Bureau International des Poids et Mesures (BIPM).",
+        doi: "10.59161/JCGM100-2008E"
+    },
+    {
         key: "rasmussen",
         authors: "Rasmussen, C. E.; Williams, C. K. I.",
         year: 2006,

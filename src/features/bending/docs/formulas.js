@@ -12,9 +12,7 @@ export const FORMULAS = {
     pauseFlux: String.raw`q=h_p\,\big(T_a-T\big)+\varepsilon_s\,\sigma\,\big(T_{sur}^4-T^4\big)`,
     minCriterion: String.raw`\min_{x}\,T\big(x,\,0,\,t_{heat}\big)=T_{target},\qquad T_{target}^{\,default}=\tfrac12\big(T_{f,min}+T_{f,max}\big)`,
     bendZone: String.raw`b=\max\Big\{\,y:\ \min_{x}\,T\big(x,\,y,\,t_{bend}\big)\ \ge\ T_{f,min}\Big\}`,
+    // R_k — неточность оценки на пробной сетке k (1 — самая частая), Δ_k — расхождение результатов на сетках k и k + 1
+    errorBound: String.raw`\begin{aligned}e_{\Sigma}&=\sqrt{r_x^2+r_y^2+r_t^2}+e_{Pic}\\[4pt] r_t&=\widehat{|e_{t2}|}\\[4pt] r_x,\,r_y:\quad R_1&=\frac{\Delta_1}{2^{\,p}-1},\quad 1\le p\le 2\\[2pt] R_{k+1}&=R_k+\Delta_k\end{aligned}`,
     timeError: String.raw`\Delta t = \frac{|e|}{\dot T},\qquad \Delta b = \frac{|e|}{\left|\partial T/\partial y\right|}`
 };
-
-// Верхняя граница ошибки: числа с десятичной запятой или точкой
-const ERROR_BOUND = String.raw`\begin{aligned}e_{max}&=r_x+r_y+r_t+e_{Pic}\\[4pt] r_x&=|e_x|\,\big(0.05+0.2\,|e_x|\big)\\ r_y&=|e_y|\,\big(0.05+c_y\,|e_y|\big)\\ r_t&=\widehat{|e_{t2}|}\end{aligned}`;
-export const errorBound = (hasComma) => (hasComma ? ERROR_BOUND.replace(/(\d)\.(?=\d)/g, "$1{,}") : ERROR_BOUND);

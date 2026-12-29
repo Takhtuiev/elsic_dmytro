@@ -8,8 +8,8 @@
  *    расчёта, пока до края доходит боковое тепло (внешние столбцы заранее считаются как 1D);
  *  - шаг по времени — по допуску в моменты использования результата (конец нагрева, гибка).
  * Ошибка расчёта — уравнение переноса ошибки (части X, Y, T, со знаком). В итоговом расчёте она вычитается
- * из результата; errorBoundC — оценка остатка сверху (сумма остатков частей в выходной точке + остаток
- * итераций Пикара).
+ * из результата; errorBoundC — оценка остатка (остатки частей в выходной точке, сложенные как независимые
+ * погрешности, + остаток итераций Пикара).
  *
  * temperatureProfile: координаты по ширине общие; у 'heating' (конец нагрева) и 'pause' (момент гибки)
  * свои координаты по толщине.
@@ -22,8 +22,8 @@ import { coldestPoint, lagrangeStencil, lagrangeWeights } from "./thicknessProfi
 // ===========================================================================
 
 // Допуски по режимам точности — единственное, чем они отличаются; одинаковы для всех целей нагрева.
-// temperatureK — допустимая ошибка температуры (К): оценка сверху в выходных точках (ось и граница зоны гибки),
-// сумма частей — сетка по толщине, по ширине, шаг по времени. Модель сама делит её между частями так, чтобы
+// temperatureK — допустимая ошибка температуры (К) в выходных точках (ось и граница зоны гибки): части — сетка по
+// толщине, по ширине, шаг по времени — складываются как независимые (combinedError). Модель сама делит её между частями так, чтобы
 // нагрузка была наименьшей (planErrorBudget).
 // heatingTimeS — допустимая ошибка времени нагрева (с), если оно не задано. Шаг таймера станка — 1 с,
 // точность — половина шага
@@ -93,25 +93,14 @@ const ITERATION_ERROR_SHARE = 0.01;
 export const ERROR_RESOLUTION_K = 0.001;
 // Поправка на ошибку: уравнение переноса даёт ошибку сеток и шага по времени со знаком, и в результате
 // она вычитается (T + e). Допуски и показанная ошибка относятся к исправленному результату, т.е. к остатку —
-// ошибке самой оценки. У каждой части он свой:
-//  - сетки (e — найденная ошибка, К): несколько процентов от e (REMAINDER_SHARE) и члены следующего порядка,
-//    которых оценка не видит. Они ∝ h⁴, а e ∝ h², поэтому растут как e² — по ширине намного быстрее, чем по
-//    толщине: у края проёма температура меняется на масштабе шага сетки. Граница зоны гибки рядом с этим
-//    краем, поэтому у неё коэффициент ещё больше, а ошибка — наибольшая от оси до границы: сама она там
-//    меняет знак (evaluateOutputs);
-//  - шаг по времени: остаток не подбирается, а считается вместе с самой ошибкой — по следующему члену
-//    разложения ошибки шага (nextOrderSource, поле M).
-// Коэффициенты сеток — по 252 расчётам (обе линии, 2–10 мм, с колебаниями ТЭНов и без, 118–133 °C, пауза 10 с, все
-// режимы), повторённым на втрое более мелких сетках и с более мелким шагом: фактическая ошибка — не больше
-// 0,89 оценки. Итог сверен с независимым эталоном (явная схема)
-const REMAINDER_SHARE = 0.05;
-const REMAINDER_X_PER_K = 0.2;
-const REMAINDER_Y_PER_K = 3;
-const REMAINDER_Y_ZONE_PER_K = 5;
-const remainderXK = (e) => e * (REMAINDER_SHARE + REMAINDER_X_PER_K * e);
-const remainderYK = (e, atZone = false) => e * (REMAINDER_SHARE + (atZone ? REMAINDER_Y_ZONE_PER_K : REMAINDER_Y_PER_K) * e);
-// ошибка сетки по толщине, остаток которой равен remainderK
-const errorXForRemainderK = (remainderK) => (Math.sqrt(REMAINDER_SHARE * REMAINDER_SHARE + 4 * REMAINDER_X_PER_K * remainderK) - REMAINDER_SHARE) / (2 * REMAINDER_X_PER_K);
+// ошибке самой оценки. Подобранных коэффициентов в нём нет:
+//  - сетки — остаток измеряется для каждой задачи по паре пробных расчётов (gridRemainders);
+//  - шаг по времени — остаток считается вместе с самой ошибкой, по следующему члену разложения ошибки шага
+//    (nextOrderSource, поле M)
+// Остатки трёх частей не связаны между собой: они от разных сеток и от шага по времени, и знак у каждого свой. Поэтому
+// они складываются как независимые погрешности — корень из суммы квадратов (GUM, JCGM 100:2008). Сумма модулей
+// предполагала бы, что все три наибольшие и направлены в одну сторону
+const combinedError = (x, y, t) => Math.sqrt(x * x + y * y + t * t);
 // Шаг по времени выбирается по локальной ошибке схемы второго порядка (∝ dt³), поэтому число шагов
 // ∝ допуск^(−1/3) (измерено −0,27…−0,33), а остаток по времени ∝ dt³ — пропорционален допуску
 const stepCountFactor = (toleranceFromK, toleranceToK) => Math.cbrt(toleranceFromK / toleranceToK);
@@ -124,9 +113,8 @@ const chordPassCost = (size2D, bandWidth) => size2D * (2 * bandWidth + ASSEMBLY_
 const picardPassCost = (size2D, bandWidth) => size2D * bandWidth * bandWidth + chordPassCost(size2D, bandWidth);
 
 // Регулятор шага по времени. Шаг выбирается по ошибке (без запаса: шаги по ошибке не отклоняются,
-// запас был бы тем же, что меньший timeToleranceK). Пределы изменения шага за один шаг сглаживают
-// скачки оценки ошибки; без них нагрузка при той же ошибке в среднем на 3 % больше, местами на 35 %
-const DT_MAX_GROWTH_FACTOR = 1.45;
+// запас был бы тем же, что меньший timeToleranceK). Растёт он за шаг не больше чем в BDF2_MAX_STEP_RATIO раз —
+// предел, до которого схема устойчива; уменьшается — не больше чем вдвое: это сглаживает скачки оценки ошибки
 const DT_MIN_SUCCESS_SHRINK = 0.50;
 // Проба на старте фазы: ошибка пробы (удвоение шага Эйлера) растёт с шагом h как h^q, q ∈ [1/2, 2].
 // Нижняя граница — отклик полубесконечного тела на скачок граничных условий (~√t), верхняя —
@@ -139,6 +127,8 @@ const DT_FAILURE_SHRINK = 0.5;
 // Схема по времени: BDF2 (второй порядок) с переменным шагом; первый шаг фазы и шаги после разрывов — неявный Эйлер.
 // BDF2 с переменным шагом нуль-устойчив при отношении соседних шагов ω < 1 + √2; при большем — шаг Эйлера
 const BDF2_MAX_STEP_RATIO = 1 + Math.SQRT2;
+// шаг, выросший ровно до предела, — ещё BDF2 (отношение считается с округлением)
+const isBdf2StepRatio = (ratio) => ratio > 0 && ratio <= BDF2_MAX_STEP_RATIO * (1 + 4 * Number.EPSILON);
 
 // Цель нагрева «средняя температура при гибке»: в момент гибки (после паузы) профиль по толщине как можно ближе
 // к target.value (не задано — середина диапазона формования материала) — средняя по толщине равна ей. Время нагрева сдвигает
@@ -329,11 +319,11 @@ function surfaceRefinedCoordinatesX(thicknessMm, intervals) {
 // ρ ∝ √|T''|. По уравнению теплопроводности T'' = Ṫ/α — узлы гуще там, где температура меняется
 // быстрее: у поверхностей сразу после выключения нагрева (слой остывания толщиной √(α·t)).
 // Ошибка оценивается по всей толщине, поэтому кривизна — по всей толщине, без весов по месту.
-// profile — расчёт, по которому берётся кривизна: максимум |T''| в конце нагрева и в момент гибки
+// profile — расчёт, по которому берётся кривизна: максимум |T''| в конце нагрева и в момент гибки; more — ещё профили оси
+// (по грубому 2D-расчёту: отток тепла вбок изгибает профиль и там, где 1D-профиль прямой)
 function curvatureCoordinatesX(profile, intervals) {
-    const { Ny } = profile;
     // √|T''| каждой фазы на её сетке
-    const densities = [profile.heating, profile.pause].map(({ xCoordinatesMm: px, T }) => {
+    const densities = [profile.heating, profile.pause, ...(profile.more || [])].map(({ xCoordinatesMm: px, T, Ny = profile.Ny }) => {
         const m = px.length, d = new Float64Array(m);
         for (let i = 1; i < m - 1; i++) {
             const h0 = px[i] - px[i - 1], h1 = px[i + 1] - px[i];
@@ -627,333 +617,410 @@ function autoZoneIntervalsY({ thicknessMm, material, machine, simulation, heatin
     return { intervals, errorK: runs.get(intervals).errorK, cpuUnits, run: runs.get(intervals), runs, probe: (n) => (Number.isFinite(errorAt(n)) ? runs.get(n) : null), cpu: () => cpuUnits };
 }
 
-// Деление общей цели E между частями ошибки. В выходной точке ошибка — сумма остатков частей (после
-// вычитания найденной ошибки): сетка по толщине X, по ширине Y, шаг по времени T. Выходные точки — ось
-// (каждый узел по толщине) и граница зоны гибки, в конце нагрева и в момент гибки. Части распределены по
-// ним по-разному, и их наибольшие значения почти никогда не совпадают в одной точке, поэтому сумма
-// считается в каждой точке:
-//   Rx(Xп·(N₀/N)² + Xн·(Nc/Nh)²) + Ry(Y·(n₀/n)^p) + Rt·tol/tol₀  ≤  E,
-// Rx, Ry — остаток по ошибке сетки (remainderXK, remainderYK), Rt — остаток по времени пробного расчёта,
-// Xн — ошибка по толщине от сетки нагрева (Nh узлов; в конце нагрева — вся, в момент гибки — пришедшая
-// из нагрева), Xп — набранная в паузе (сетка паузы, N). Распределения — из пробных расчётов:
-//  - 1D-подбор сетки по толщине под всю цель: N₀ и профиль для расстановки узлов;
-//  - по ширине — 2D-расчёты с сеткой по толщине из Y_SEARCH_INTERVALS_X интервалов: Y на оси и на
-//    границе, ошибка ∝ n^−p (p — по двум расчётам);
-//  - грубый 2D (по ширине — наименьшая из проб, по толщине — как у основного: пауза N₀, нагрев Nc ≈ N₀/2,
-//    допуск по времени — на уровне цели): X по фазам и остаток по времени на оси и на границе.
-// Для каждых (n, N, Nh) наибольший допуск по времени — по самой нагруженной точке; выбирается
-// наименьшая нагрузка (число шагов — stepCountFactor × проход итерации по модели нагрузки, по фазам).
-// Сетки по толщине строятся прямо по плану с той же расстановкой, что у проб
-// limits — допуски: temperatureK — в каждой выходной точке; timeS — время нагрева (ошибка в критической точке в
-// момент цели); meanK — ошибка средней по толщине в момент гибки (время нагрева для цели FORMING_CENTER_TARGET).
-// probeTargetK — масштаб пробных расчётов: самый строгий из допусков
-function planErrorBudget({ thicknessMm, material, machine, simulation }, probeTargetK, limits) {
-    const is1D = simulation.oneDimensional === true;
+// ОСТАТОК СЕТОК. Найденная ошибка сеток вычитается из результата, и остаётся ошибка самой оценки. Она измеряется, а
+// не подбирается: задача решается на нескольких сетках, у каждой следующей интервалов вдвое больше, и исправленные
+// результаты сравниваются. Расхождение соседних Δ — остаток редкой минус остаток частой, поэтому
+//   остаток самой частой сетки  R = Δ/(2^p − 1)  (Grid Convergence Index, Роуч),
+//   остаток каждой более редкой  R′ ≤ R + Δ.
+// Порядок p — тот, с которым между последними сетками убывает сама ошибка (не выше порядка схемы): остаток убывает
+// быстрее, поэтому оценка — с запасом
+const SCHEME_ORDER = 2, MIN_ERROR_ORDER = 1;
+const observedOrder = (e1, n1, e2, n2) => (e1 > 0 && e2 > 0 ? Math.log(e1 / e2) / Math.log(n2 / n1) : NaN);
+// порядок вне пределов схемы — сетки ещё не в асимптотике: наименьший, прогноз с запасом
+const limitedOrder = (q) => (q >= MIN_ERROR_ORDER ? Math.min(SCHEME_ORDER, q) : MIN_ERROR_ORDER);
+const maxOf = (values) => values.reduce((m, v) => Math.max(m, v), 0);
+const meanOverX = (x, values) => {
+    let sum = 0;
+    for (let i = 0; i + 1 < x.length; i++) sum += 0.5 * (values[i] + values[i + 1]) * (x[i + 1] - x[i]);
+    return sum / (x[x.length - 1] - x[0]);
+};
+// Измеренный остаток: [ошибка сетки, остаток] от частой сетки к редкой; errors — ошибки сеток от редкой к частой,
+// diffs — расхождения соседних
+function measuredRemainder(errors, diffs) {
+    const last = errors.length - 1;
+    let rest = diffs[last - 1] / (2 ** limitedOrder(observedOrder(errors[last - 1], 1, errors[last], 2)) - 1);
+    const known = [[errors[last], rest]];
+    for (let i = last - 1; i >= 0; i--) known.push([errors[i], rest += diffs[i]]);
+    return known;
+}
+// Остаток сетки с ошибкой errorK: между измеренными — степенной закон; у сетки чаще всех измеренных остаток убывает как
+// квадрат ошибки (члены следующего порядка ∝ h⁴, сама ошибка ∝ h²), у более редкой растёт пропорционально ей.
+// wide — остаток другого снимка: если ошибка больше всех измеренных в своём (1D-профиль в конце долгого нагрева почти
+// прямой, и ошибки сетки в нём нет, а в 2D она есть), доля остатка берётся из него
+const remainderAt = ({ known, wide }, errorK) => {
+    const last = known.length - 1;
+    if (errorK > known[last][0]) return wide ? remainderAt({ known: wide }, errorK) : known[last][1] * (known[last][0] > 0 ? errorK / known[last][0] : 1);
+    const i = known.findIndex(([e]) => e >= errorK), [e, r] = known[i];
+    if (i === 0) return e > 0 ? r * (errorK / e) ** 2 : r;
+    const [e0, r0] = known[i - 1];
+    return e0 > 0 && r0 > 0 && e > e0 ? r * Math.pow(errorK / e, Math.log(r / r0) / Math.log(e / e0)) : r;
+};
+// Остатки по расчётам на сетках от редкой к частой (runs — их errorSnapshots) для каждого снимка — конца нагрева и
+// момента гибки. part — "X" или "Y": какой сеткой отличаются расчёты. Величины: axis — наибольший по толщине на оси,
+// mean — средняя по толщине, critical — в точке, по которой задана цель (в момент цели), zone — у границы зоны гибки (по
+// сдвигу границы и по температуре самого холодного слоя от оси до неё). Ошибка сетки — наибольшая по толщине на оси:
+// в отдельной точке она меняет знак и бывает случайно близка к нулю
+function gridRemainders(runs, part) {
+    const perSnapshot = runs[0].map((_, s) => {
+        const snaps = runs.map((r) => r[s]), pairs = snaps.slice(1).map((f, i) => [snaps[i], f]);
+        const errors = snaps.map((o) => maxOf(o.axis[part]));
+        // расхождение исправленных профилей оси в узлах редкой сетки
+        const diffs = pairs.map(([c, f]) => c.axis.x.map((x, i) => {
+            const { nodes, w } = lagrangeStencil(f.axis.x, x, 4);
+            return Math.abs(c.axis.C[i] - nodes.reduce((sum, k, m) => sum + w[m] * f.axis.C[k], 0));
+        }));
+        const axis = measuredRemainder(errors, diffs.map(maxOf));
+        const out = { axis, mean: measuredRemainder(errors, diffs.map((d, i) => meanOverX(pairs[i][0].axis.x, d))), critical: axis, zone: axis };
+        if (snaps.every((o) => o.crit?.rateKps > 0)) {
+            out.critical = measuredRemainder(snaps.map((o) => o.crit[`axis${part}`]), pairs.map(([c, f]) => Math.abs(c.crit.timeS - f.crit.timeS) * f.crit.rateKps));
+        }
+        if (part === "Y" && snaps.every((o) => o.zone)) {
+            out.zone = measuredRemainder(snaps.map((o, i) => Math.max(errors[i], o.zone.Y)), pairs.map(([{ zone: c }, { zone: f }], i) => {
+                const same = c.cold.map(([y, valueC]) => [valueC, f.cold.find(([yF]) => Math.abs(yF - y) < MIN_GEOMETRIC_STEP_MM)]).filter(([, q]) => q);
+                return Math.max(maxOf(diffs[i]), Math.abs(c.positionMm - f.positionMm) * f.slopeKPerMm, maxOf(same.map(([valueC, q]) => Math.abs(valueC - q[1]))));
+            }));
+        }
+        return out;
+    });
+    const reach = (o, kind) => o[kind][o[kind].length - 1][0];
+    return perSnapshot.map((out) => Object.fromEntries(Object.keys(out).map((kind) => {
+        const widest = perSnapshot.reduce((a, b) => (reach(b, kind) > reach(a, kind) ? b : a));
+        return [kind, { known: out[kind], wide: widest === out ? null : widest[kind] }];
+    })));
+}
+
+// ПРОБНЫЕ РАСЧЁТЫ: по ним измеряется остаток сеток и строится прогноз ошибок.
+//  - по толщине — 1D-расчёты оси на трёх сетках: MIN_GRID_NODES_X интервалов, вдвое и вчетверо чаще (узлы — по кривизне
+//    профиля, как у основного расчёта);
+//  - по ширине — 2D-расчёты с Y_SEARCH_INTERVALS_X интервалами по толщине: от половины наименьшего верного числа
+//    интервалов зоны (resolvingZoneIntervals) удвоением, пока ошибка не начнёт убывать закономерно
+function probeGrids({ thicknessMm, material, machine, simulation }, probeTargetK) {
     const params = { thicknessMm, material, machine };
     const probe = { ...simulation, exportErrorFields: true, accuracyMode: { gridErrorXK: probeTargetK, gridErrorYK: probeTargetK, timeToleranceK: probeTargetK } };
-    let cpuUnits = 0;
-    // по толщине — под всю цель: распределения по толщине от сетки почти не зависят (масштаб — 1/N²),
-    // а расчёты на более редкой сетке дешевле
-    const xs = searchGridX({ ...params, simulation: probe }, errorXForRemainderK(probeTargetK));
-    if (!xs) return null;
-    cpuUnits += xs.cpuUnits;
-    // по ширине: nMin — наименьшее число интервалов, при котором оценка ошибки по ширине верна
-    let Y = null, ys = null, nMin = 0, nLow = MIN_ZONE_INTERVALS_Y;
-    if (!is1D) {
-        nMin = Math.min(MAX_NODES_Y / 2, resolvingZoneIntervals(material, normalizeMachine(machine), simulation.temperatures.initialC, xs.heatingTimeSeconds, simulation.cooling?.timeSeconds || 0));
-        nLow = Math.max(MIN_ZONE_INTERVALS_Y, Math.ceil(nMin / 2));
-        // Сетка по толщине у пробных расчётов — по кривизне 1D-профиля: на нагреве Y_SEARCH_INTERVALS_X интервалов,
-        // на паузе вдвое больше (слой остывания у поверхностей). При равномерной сетке слой остывания
-        // не разрешён: самый холодный слой и граница зоны сдвинуты, ошибка на границе — не та
-        const P = xs.profile;
-        const searchX = (simulation.cooling?.timeSeconds || 0) > 0
-            ? { heating: curvatureCoordinatesX({ Ny: P.Ny, heating: P.heating, pause: P.heating }, Y_SEARCH_INTERVALS_X), pause: curvatureCoordinatesX(P, 2 * Y_SEARCH_INTERVALS_X) }
-            : { heating: curvatureCoordinatesX(P, Y_SEARCH_INTERVALS_X), pause: null };
-        // Пробные расчёты по ширине — от половины nMin удвоением, пока ошибка не начнёт убывать
-        // закономерно (порядок по паре не ниже 1). Подбора под долю цели нет: пробы дают масштаб, а выбор
-        // планировщика проверяется дальше: внутри вилки проверенных чисел — интерполяцией по паре, за её
-        // пределами — расчётом при выбранном числе
-        ys = autoZoneIntervalsY({ ...params, simulation: probe, heatingTimeS: xs.heatingTimeSeconds }, probeTargetK, null, null, null, searchX, probeTargetK);
-        const SCHEME_ORDER = 2, MIN_ORDER_Y = 1;
-        const orderOf = (e1, n1, e2, n2) => (e1 > 0 && e2 > 0 ? Math.log(e1 / e2) / Math.log(n2 / n1) : NaN);
-        let nC = nLow, lowRun = ys.probe(nC);
-        if (!lowRun) return null;
-        let nF = 2 * nC, rF = ys.probe(nF);
-        if (!rF) return null;
-        let q = orderOf(lowRun.errorK, nC, rF.errorK, nF);
-        while (!(q >= MIN_ORDER_Y) && 2 * nF <= MAX_NODES_Y - 1) {
-            const finer = ys.probe(2 * nF);
-            if (!finer) break;
-            nC = nF; lowRun = rF; nF = 2 * nC; rF = finer; q = orderOf(lowRun.errorK, nC, rF.errorK, nF);
-        }
-        cpuUnits += ys.cpu();
-        // вне пределов наблюдаемого (1…2) — наименьший: прогноз с запасом
-        const p = q >= MIN_ORDER_Y ? Math.min(SCHEME_ORDER, q) : MIN_ORDER_Y;
-        Y = { n0: nF, p, snapshots: rF.snapshots || [], tol0: rF.timeToleranceK, zonePosMm: rF.zonePosMm, outer: rF.Ny - (nF + 1), nMax: Math.min(MAX_NODES_Y - 1, 4 * nF), margin: 1 };
-    }
-    const N0 = xs.coords.length - 1;
-    // допуск по времени пробного расчёта — вся цель: остаток по времени не строго пропорционален допуску,
-    // и пробный допуск должен быть близок к выбранному (обычно 0,5…2 цели)
-    const tolProbe = probeTargetK;
-    // Ошибки по толщине и по времени — по грубому 2D-расчёту: сетка по толщине — пробная, по ширине —
-    // наименьшая из проб (зона нагрева nLow интервалов). Отток тепла вбок и ошибка по времени
-    // в 2D иные, чем в 1D (у толстых листов ошибка по толщине ниже, по времени — в 1D бывает вдвое выше),
-    // а грубость сетки по ширине на них почти не влияет
-    // Сетки по толщине — как у основного расчёта: на паузе пробная (N₀), на нагреве — каждый второй её
-    // узел (нагреву хватает реже; длинный нагрев так вдвое дешевле). Прогноз ошибки ∝ 1/N² верен
-    // только для сеток не реже пробной, поэтому и выбор: пауза — от N₀, нагрев — от Nc. Без паузы
-    // сетка одна — пробная
-    const hasPause = (simulation.cooling?.timeSeconds || 0) > 0;
-    const halfX = xs.coords.filter((_, i) => i % 2 === 0 || i === xs.coords.length - 1);
-    const coarseX = hasPause && halfX.length >= MIN_GRID_NODES_X ? halfX : xs.coords;
-    const Nc = coarseX.length - 1;
-    const ax = simulate2DHeating({ ...params, simulation: probe, subtractError: false, gridCoordinatesX: coarseX, ...(hasPause ? { gridCoordinatesXPause: xs.coords } : {}), ...(is1D ? {} : { gridZoneIntervalsY: nLow, heatingTimeEstimateS: xs.heatingTimeSeconds }) });
-    if (!ax?.temperatureProfile) return null;
-    cpuUnits += ax.technicalMetrics.cpuWorkloadUnits;
-    // шагов по фазам: у нагрева своя сетка по толщине (реже — в конце нагрева тонких слоёв нет)
-    const stepsH0 = ax.technicalMetrics.iterations.heatingTimeSteps;
-    const stepsP0 = Math.max(0, ax.technicalMetrics.iterations.totalTimeSteps - stepsH0);
-    const hasZone = !!Y;
-    // точки: X, Y — ошибки сеток (масштабируются сетками), Tper — остаток по времени на единицу допуска
-    const buildPoints = () => {
-        const points = [];
-        ax.errorSnapshots.forEach((snap, s) => {
-            const ySnap = Y && Y.snapshots[s];
-            const yAt = (x) => {
-                if (!ySnap?.axis) return 0;
-                const xs2 = ySnap.axis.x;
-                let k = 0;
-                while (k < xs2.length - 2 && xs2[k + 1] < x) k++;
-                const t = Math.min(1, Math.max(0, (x - xs2[k]) / (xs2[k + 1] - xs2[k])));
-                return ySnap.axis.Y[k] + t * (ySnap.axis.Y[k + 1] - ySnap.axis.Y[k]);
-            };
-            const heatingEnd = s === 0 && ax.errorSnapshots.length > 1;
-            // ошибка по толщине: в конце нагрева — вся от сетки нагрева; в момент гибки — пришедшая из
-            // нагрева (сетка нагрева) и набранная в паузе (сетка паузы)
-            // (без паузы — одна сетка, вся ошибка от неё)
-            const single = ax.errorSnapshots.length === 1;
-            const xParts = (X, XP, XC) => (heatingEnd || single || XP == null ? { XH: X, X: 0 } : { XH: XC, X: XP });
-            const marginY = Y ? Y.margin : 1;
-            // время нагрева: ошибка в критической точке в момент цели (вся по толщине — от сетки нагрева)
-            if (limits.timeS > 0 && snap.crit?.rateKps > 0) {
-                points.push({ heatingEnd: true, XH: snap.crit.X, X: 0, Y: (ySnap?.crit ? ySnap.crit.Y : 0) * marginY, Tper: snap.crit.M / tolProbe, target: heatingTimeLimitK(limits.timeS, snap.crit.rateKps) });
-            }
-            // время нагрева для цели «средняя при гибке»: средняя по толщине ошибка в конце расчёта
-            if (limits.meanK > 0 && s === ax.errorSnapshots.length - 1) {
-                const { x, X, XP, XC, M } = snap.axis, last = x.length - 1;
-                const mean = (at) => {
-                    let sum = 0;
-                    for (let i = 0; i < last; i++) sum += 0.5 * (at(i) + at(i + 1)) * (x[i + 1] - x[i]);
-                    return sum / (x[last] - x[0]);
-                };
-                points.push({ heatingEnd, ...xParts(mean((i) => X[i]), XP ? mean((i) => XP[i]) : null, XC ? mean((i) => XC[i]) : null), Y: mean((i) => yAt(x[i])) * marginY, Tper: mean((i) => M[i]) / tolProbe, target: limits.meanK });
-            }
-            snap.axis.x.forEach((x, i) => points.push({ heatingEnd, ...xParts(snap.axis.X[i], snap.axis.XP?.[i], snap.axis.XC?.[i]), Y: yAt(x) * marginY, Tper: snap.axis.M[i] / tolProbe, target: limits.temperatureK }));
-            if (hasZone && ySnap?.zone && snap.zone) points.push({ heatingEnd, atZone: true, ...xParts(snap.zone.X, snap.zone.XP, snap.zone.XC), Y: ySnap.zone.Y * Y.margin, Tper: snap.zone.M / tolProbe, target: limits.temperatureK });
+    const pauseS = simulation.cooling?.timeSeconds || 0;
+    const out = { cpuUnits: 0, probe };
+    // 1D-расчёт оси; без допуска по времени (Infinity) — только ради профиля
+    out.run1D = (heating, pause, timeToleranceK) => {
+        const run = simulate2DHeating({
+            ...params, subtractError: false, gridCoordinatesX: heating, gridCoordinatesXPause: pauseS > 0 ? pause : null,
+            simulation: { ...probe, oneDimensional: true, accuracyMode: { gridErrorXK: probeTargetK, gridErrorYK: probeTargetK, timeToleranceK: Math.min(timeToleranceK, Number.MAX_VALUE) } }
         });
-        return points;
+        out.cpuUnits += run?.technicalMetrics?.cpuWorkloadUnits || 0;
+        return run?.temperatureProfile ? run : null;
     };
-    // Перебор сочетаний: число интервалов по ширине n, узлов по толщине в паузе N и в нагреве Nh — самое
-    // дешёвое, укладывающееся в цель. Отсечения не меняют выбор (отбрасывается только то, что не дешевле
-    // найденного): вклады ошибок неотрицательны, поэтому допуск по времени tol только убывает с ростом
-    // вклада по толщине — при меньших Nh, а наименьшая стоимость расчёта нагрева — при наименьшем Nh;
-    // стоимость расчёта паузы растёт с N
-    // nFixed — выбор только при этом числе интервалов по ширине
-    const solve = (points, nFixed = null) => {
+    // Расстановка узлов — одна у всех сеток, по кривизне профиля: на грубой равномерной сетке слой остывания у поверхности
+    // не виден, поэтому профиль уточняется ещё одним расчётом
+    const first = out.run1D(uniformCoordinatesX(thicknessMm, MIN_GRID_NODES_X), null, Infinity);
+    const second = first && out.run1D(curvatureCoordinatesX(first.temperatureProfile, 2 * MIN_GRID_NODES_X), null, Infinity);
+    if (!second) return null;
+    // порядок у последней пары ниже первого — сетки ещё не в асимптотике, нужна следующая (неразличимо малая ошибка — не в счёт)
+    const regular = (a, b) => a.errorSnapshots.every((c, s) => {
+        const coarseK = maxOf(c.axis.X), fineK = maxOf(b.errorSnapshots[s].axis.X);
+        return fineK <= ERROR_RESOLUTION_K || observedOrder(coarseK, 1, fineK, 2) >= MIN_ERROR_ORDER;
+    });
+    const runs = [];
+    for (let intervals = MIN_GRID_NODES_X; intervals < MAX_NODES_X; intervals *= 2) {
+        const run = out.run1D(curvatureCoordinatesX(second.temperatureProfile, intervals), null, probeTargetK), last = runs.length;
+        if (!run) return null;
+        runs.push(run);
+        if (last >= 2 && regular(runs[last - 1], run)) break;
+    }
+    // редкие сетки, ещё не в асимптотике, — не в счёт
+    while (runs.length > 2 && !regular(runs[0], runs[1])) runs.shift();
+    const X = gridRemainders(runs.map((r) => r.errorSnapshots), "X");
+    const finest = runs[runs.length - 1];
+    Object.assign(out, {
+        runs, profile: finest.temperatureProfile, heatingTimeSeconds: finest.heatingTimeSeconds,
+        heatingSteps: finest.technicalMetrics.iterations.heatingTimeSteps, totalSteps: finest.technicalMetrics.iterations.totalTimeSteps
+    });
+    if (simulation.oneDimensional === true) {
+        out.remainders = X.map((x) => ({ X: x, Y: null }));
+        return out;
+    }
+    // Сетка по толщине у пробных расчётов по ширине — по кривизне 1D-профиля: на нагреве Y_SEARCH_INTERVALS_X
+    // интервалов, на паузе вдвое больше (слой остывания у поверхностей). При равномерной сетке слой остывания
+    // не разрешён: самый холодный слой и граница зоны сдвинуты, ошибка на границе — не та
+    const P = out.profile;
+    const searchX = pauseS > 0
+        ? { heating: curvatureCoordinatesX({ Ny: P.Ny, heating: P.heating, pause: P.heating }, Y_SEARCH_INTERVALS_X), pause: curvatureCoordinatesX(P, 2 * Y_SEARCH_INTERVALS_X) }
+        : { heating: curvatureCoordinatesX(P, Y_SEARCH_INTERVALS_X), pause: null };
+    out.searchX = searchX;
+    // nMin — наименьшее число интервалов зоны, при котором оценка ошибки по ширине верна
+    out.nMin = Math.min(MAX_NODES_Y / 2, resolvingZoneIntervals(material, normalizeMachine(machine), simulation.temperatures.initialC, out.heatingTimeSeconds, pauseS));
+    const ys = autoZoneIntervalsY({ ...params, simulation: probe, heatingTimeS: out.heatingTimeSeconds }, probeTargetK, null, null, null, searchX, Y_SEARCH_TIME_TOLERANCE_K);
+    let nC = Math.max(MIN_ZONE_INTERVALS_Y, Math.ceil(out.nMin / 2)), rC = ys.probe(nC), rF = rC && ys.probe(2 * nC);
+    if (!rF) return null;
+    while (!(observedOrder(rC.errorK, 1, rF.errorK, 2) >= MIN_ERROR_ORDER) && 4 * nC <= MAX_NODES_Y - 1) {
+        const finer = ys.probe(4 * nC);
+        if (!finer) break;
+        nC *= 2; rC = rF; rF = finer;
+    }
+    out.cpuUnits += ys.cpu();
+    const Y = gridRemainders([rC.snapshots, rF.snapshots], "Y");
+    out.ys = ys;
+    out.run2D = rF;
+    out.outerY = rF.Ny - (2 * nC + 1);
+    // расстановка узлов основного расчёта — и по 2D-профилю: отток тепла вбок изгибает его и там, где 1D-профиль прямой
+    out.profile = { ...P, more: rF.snapshots.map(({ axis }) => ({ xCoordinatesMm: axis.x, T: axis.C, Ny: 1 })) };
+    out.remainders = X.map((x, s) => ({ X: x, Y: Y[s] }));
+    return out;
+}
+// Остатки сеток для расчётов с отдельными допусками частей (задачи Grid): от допусков они не зависят, поэтому
+// измеряются один раз на задачу — с допуском по времени режима optimal
+const remaindersCache = new Map();
+function measuredRemainders(params) {
+    const key = cacheKeyOf(params);
+    if (!remaindersCache.has(key)) {
+        if (remaindersCache.size >= PLAN_CACHE_LIMIT) remaindersCache.delete(remaindersCache.keys().next().value);
+        remaindersCache.set(key, probeGrids(params, ACCURACY_TOLERANCES.optimal.temperatureK)?.remainders ?? null);
+    }
+    return remaindersCache.get(key);
+}
+
+// ДЕЛЕНИЕ ОБЩЕЙ ЦЕЛИ между сетками по толщине и ширине и шагом по времени — по наименьшей нагрузке основного расчёта.
+// Допуски относятся к исправленному результату, то есть к остаткам. В каждой выходной величине (ось в конце нагрева и
+// в момент гибки, средняя по толщине, граница зоны, время нагрева)
+//   √(Rx(e_x)² + Ry(e_y)² + M(tol)²)  ≤  допуск  (combinedError).
+//  - Rx, Ry — измеренные остатки сеток (gridRemainders) при ошибке этой сетки;
+//  - e_x — ошибка по толщине: по 1D-расчётам, отдельно от сетки нагрева (Nh) и от сетки паузы (N), с поправкой на 2D
+//    (отток тепла вбок) — отношением 2D-пробы к 1D-расчёту на той же сетке;
+//  - e_y — ошибка по ширине: по пробам, между ними и дальше них — степенным законом;
+//  - M — остаток по времени: из той же 2D-пробы, от допуска tol — по 1D-расчётам (timeCurve).
+// Для каждых (n, N, Nh) наибольший допуск по времени — по самой нагруженной величине; выбирается наименьшая нагрузка
+// (число шагов — stepCountFactor × проход итерации по модели нагрузки, по фазам).
+// Выбор проверяется 1D-расчётом на выбранных сетках с выбранным допуском, а число интервалов по ширине далеко за
+// пробами — ещё одной пробой. Прогноз уточняется, и выбор повторяется, пока не перестанет меняться.
+// limits — допуски: temperatureK — в каждой выходной точке; timeS — время нагрева (ошибка в критической точке в
+// момент цели); meanK — ошибка средней по толщине в момент гибки (время нагрева для цели FORMING_CENTER_TARGET).
+// probeTargetK — самый строгий из допусков: допуск по времени 1D-расчётов
+const MAX_PLAN_CHECKS = 4;
+// Допуск по времени — непрерывная величина, и без запаса план попадал бы точно в цель, а полный расчёт — то чуть ниже, то
+// чуть выше неё (прогноз расходится с ним на единицы процентов). Повтор удваивает работу, а запас почти ничего не стоит:
+// шагов по времени больше лишь на треть его доли. На точность запас не влияет — только на число повторов. С этой же
+// точностью проверяется выбор
+const PLAN_MARGIN = 0.05;
+// Остаток по времени ∝ tol^q, q ≤ 1: Δt ∝ tol^⅓, а остаток убывает с шагом не медленнее, чем сам шаг, — отсюда q ≥ ⅓
+const TIME_ORDER_MIN = 1 / 3;
+function planErrorBudget({ thicknessMm, material, machine, simulation }, probeTargetK, limits) {
+    const params = { thicknessMm, material, machine };
+    const probes = probeGrids({ ...params, simulation }, probeTargetK);
+    if (!probes) return null;
+    const { remainders, ys = null, nMin = 0 } = probes;
+    // Ошибки по толщине и остаток по времени в 2D — из самой частой пробы по ширине: отток тепла вбок меняет их против
+    // 1D. reference — 1D-расчёт на той же сетке по толщине с тем же допуском: отношение 2D к 1D от сетки почти не зависит
+    const reference = ys ? probes.run1D(probes.searchX.heating, probes.searchX.pause, Y_SEARCH_TIME_TOLERANCE_K) : probes.runs[1];
+    if (!reference) return null;
+    const snapshots = ys ? probes.run2D.snapshots : reference.errorSnapshots;
+    let cpuUnits = 0;
+    const lastSnapshot = snapshots.length - 1;
+    const measure1D = (run) => run.errorSnapshots.map(({ axis, crit }) => ({
+        X: maxOf(axis.X), XP: maxOf(axis.XP), XC: maxOf(axis.XC), axis: maxOf(axis.M), mean: meanOverX(axis.x, axis.M), critical: crit?.M || 0
+    }));
+    const base1D = measure1D(reference);
+    // Ошибки 1D-расчётов по числу интервалов: нагрева — в его конце и пришедшая из него к моменту гибки, паузы — набранная
+    // в ней; между расчётами и за ними — по порядку соседней пары
+    const tables = { X: new Map(), XC: new Map(), XP: new Map() };
+    const note = (run, tol) => {
+        const errors = measure1D(run), { heating, pause } = run.temperatureProfile;
+        tables.X.set(heating.Nx - 1, errors[0].X);
+        tables.XC.set(heating.Nx - 1, errors[lastSnapshot].XC);
+        tables.XP.set(pause.Nx - 1, errors[lastSnapshot].XP);
+        return { N: pause.Nx - 1, Nh: heating.Nx - 1, tol, errors };
+    };
+    const noted = probes.runs.map((run) => note(run, probeTargetK));
+    // Остаток по времени M от допуска — по 1D-расчётам checks с разными допусками. Он растёт вместе с допуском, но не
+    // быстрее его. Отдельный расчёт бывает случайно удачным (шаги легли точно к событиям), поэтому значения
+    // поднимаются до этих двух границ по соседям; между ними — степенной закон, за крайними — с запасом: вверх M ∝ tol,
+    // вниз M ∝ tol^⅓ (Δt ∝ tol^⅓, а остаток убывает не медленнее шага)
+    const checks = [noted[1]];
+    const timeCurve = (s, key) => {
+        const sorted = [...checks].sort((a, b) => a.tol - b.tol), last = sorted.length - 1;
+        const tol = sorted.map((c) => c.tol), rest = sorted.map((c) => c.errors[s][key]);
+        for (let i = 1; i <= last; i++) rest[i] = Math.max(rest[i], rest[i - 1]);
+        for (let i = last - 1; i >= 0; i--) rest[i] = Math.max(rest[i], rest[i + 1] * tol[i] / tol[i + 1]);
+        // показатели участков: до первой точки, между точками, после последней
+        const order = [TIME_ORDER_MIN, ...rest.slice(1).map((m, i) => Math.log(m / rest[i]) / Math.log(tol[i + 1] / tol[i])), 1];
+        // закон участка: values — координаты точек, value — где ищем; опорная точка — верхний край участка (у последнего — нижний)
+        const piece = (values, value) => { let i = 0; while (i <= last && values[i] < value) i++; return i; };
+        return {
+            restAt: (t) => { const i = piece(tol, t), k = Math.min(i, last); return rest[k] * Math.pow(t / tol[k], order[i]); },
+            toleranceAt: (m) => {
+                if (!(rest[last] > 0)) return Infinity;
+                const i = piece(rest, m), k = Math.min(i, last);
+                return rest[k] > 0 && order[i] > 0 ? tol[k] * Math.pow(m / rest[k], 1 / order[i]) : tol[k];
+            }
+        };
+    };
+    const stepsH0 = probes.heatingSteps, stepsP0 = Math.max(0, probes.totalSteps - stepsH0);
+    // степенной закон по таблице [число интервалов, ошибка] (по возрастанию): ближайшая точка не реже n, порядок — соседней пары
+    const powerLaw = (table, n) => {
+        let i = table.findIndex(([k]) => k >= n);
+        if (i < 0) i = table.length - 1;
+        const [a, b] = [table[Math.max(0, i - 1)], table[Math.max(1, i)]];
+        return table[i][1] * Math.pow(table[i][0] / n, limitedOrder(observedOrder(a[1], a[0], b[1], b[0])));
+    };
+    const sortedTable = (map) => [...map].sort((a, b) => a[0] - b[0]);
+    // выходные величины: XH, XP — ошибки по толщине в узлах (от сеток нагрева и паузы) в долях ошибки 1D-расчёта на той же
+    // сетке, y(снимок пробы) — по ширине, M — остаток по времени в долях остатка того же 1D-расчёта
+    const points = snapshots.flatMap((snap, s) => {
+        const heatingEnd = s === 0 && lastSnapshot > 0, single = lastSnapshot === 0;
+        const { X, Y } = remainders[s];
+        // ошибка по толщине в конце нагрева — вся от сетки нагрева; в момент гибки — пришедшая из нагрева и набранная
+        // в паузе; без паузы сетка одна
+        const parts = (o) => (heatingEnd || single ? [o.X, o.X.map(() => 0)] : [o.XC, o.XP]);
+        const keyH = heatingEnd || single ? "X" : "XC";
+        // (меньше, чем в 1D, прогноз не бывает: на грубой сетке пробы ошибка бывает случайно мала)
+        const perUnit = (values, base) => (base > 0 ? 1 / Math.min(base, maxOf(values) || base) : 0);
+        const kH = perUnit(parts(snap.axis)[0], base1D[s][keyH]), kP = single ? 0 : perUnit(parts(snap.axis)[1], base1D[s].XP);
+        const point = (kind, o, rx, ry, y, M, timeKey, target) => {
+            const [XH, XP] = parts(o);
+            return { kind, keyH, s, rx, ry, y, XH: Float64Array.from(XH, (v) => v * kH), XP: Float64Array.from(XP, (v) => v * kP), M: base1D[s][timeKey] > 0 ? M / base1D[s][timeKey] : 0, timeKey, target };
+        };
+        const { axis, zone, crit } = snap;
+        const axisY = (p) => maxOf(p.axis.Y);
+        const points = [point("axis", axis, X.axis, Y?.axis, axisY, maxOf(axis.M), "axis", limits.temperatureK)];
+        if (limits.meanK > 0 && s === lastSnapshot) points.push(point("mean", axis, X.mean, Y?.mean, axisY, meanOverX(axis.x, axis.M), "mean", limits.meanK));
+        if (limits.timeS > 0 && crit?.rateKps > 0) {
+            points.push(point("critical", { X: [crit.axisX], XC: [crit.axisX], XP: [0] }, X.critical, Y?.critical, (p) => p.crit?.axisY ?? axisY(p), crit.M, "critical", heatingTimeLimitK(limits.timeS, crit.rateKps)));
+        }
+        if (Y && zone) {
+            const withZone = { X: [...axis.X, zone.X], XC: [...axis.XC, zone.XC], XP: [...axis.XP, zone.XP] };
+            points.push(point("zone", withZone, X.axis, Y.zone, (p) => Math.max(axisY(p), p.zone?.Y || 0), zone.M, "axis", limits.temperatureK));
+        }
+        return points;
+    });
+    const probedY = () => [...ys.runs.keys()].filter((k) => ys.runs.get(k)?.errorK > 0).sort((a, b) => a - b);
+    // ошибка по ширине в точке при n интервалах
+    const errorYTable = (nTo) => {
+        const probed = probedY();
+        return points.map((pt) => {
+            const table = probed.map((k) => [k, pt.y(ys.runs.get(k).snapshots[pt.s])]);
+            return Float64Array.from({ length: nTo + 1 }, (_, n) => (n < 1 ? 0 : powerLaw(table, n)));
+        });
+    };
+    // остаток сеток в точке: ошибки 1D-расчёта от сеток нагрева и паузы, ошибка по ширине
+    const errorXAt = (pt, e1D) => {
+        let e = 0;
+        for (let i = 0; i < pt.XH.length; i++) e = Math.max(e, pt.XH[i] * e1D[pt.keyH] + pt.XP[i] * e1D.XP);
+        return e;
+    };
+    // остатки сеток по толщине (Nh, N) во всех точках; 0 — без ошибки этой сетки
+    const restTableX = () => {
+        // ошибки 1D-расчёта по числу интервалов — заранее: перебор спрашивает их тысячи раз
+        const byIntervals = (map) => { const table = sortedTable(map); return Float64Array.from({ length: MAX_NODES_X }, (_, n) => (n ? powerLaw(table, n) : 0)); };
+        const X = byIntervals(tables.X), XC = byIntervals(tables.XC), XP = byIntervals(tables.XP), known = [];
+        return (Nh, N) => ((known[Nh] ??= [])[N] ??= Float64Array.from(points, (pt) => remainderAt(pt.rx, errorXAt(pt, { X: X[Nh], XC: XC[Nh], XP: XP[N] }))));
+    };
+    const restTableY = (nTo) => errorYTable(nTo).map((e, k) => e.map((v) => remainderAt(points[k].ry, v)));
+    // Перебор сочетаний: число интервалов по ширине n, по толщине в паузе N и в нагреве Nh — самое дешёвое,
+    // укладывающееся в цель. Отсечения не меняют выбор (отбрасывается только то, что не дешевле найденного): остатки
+    // неотрицательны, поэтому допуск по времени только убывает при меньших Nh, а стоимость паузы растёт с N
+    // start — прошлый выбор: его стоимость сразу отсекает почти весь перебор
+    const solve = (nMax, start = null) => {
         let best = null;
-        const count = points.length;
-        const pX = Float64Array.from(points, (pt) => pt.X), pXH = Float64Array.from(points, (pt) => pt.XH);
-        const pY = Float64Array.from(points, (pt) => pt.Y), pT = Float64Array.from(points, (pt) => pt.Tper);
-        const pG = Float64Array.from(points, (pt) => pt.target), atZone = points.map((pt) => pt.atZone === true);
-        const canPrune = points.every((pt) => pt.X >= 0 && pt.XH >= 0 && pt.Y >= 0);
-        // допуск по времени при данных множителях ошибок сеток; 0 — цель недостижима
-        const tolFor = (sx, sxh, sy) => {
+        const restX = restTableX(), restY = ys ? restTableY(nMax) : null;
+        const room = points.map((pt) => pt.target * (1 - PLAN_MARGIN));
+        const curves = points.map((pt) => timeCurve(pt.s, pt.timeKey));
+        // наибольший допуск по времени; 0 — цель недостижима. Nh = N = 0 — без ошибок по толщине
+        const tolFor = (Nh, N, n) => {
+            const rx = restX(Nh, N);
             let tol = Infinity;
-            for (let k = 0; k < count; k++) {
-                const a = remainderXK(pX[k] * sx + pXH[k] * sxh) + remainderYK(pY[k] * sy, atZone[k]);
-                if (a >= pG[k]) return 0;
-                if (pT[k] > 0) tol = Math.min(tol, (pG[k] - a) / pT[k]);
+            for (let k = 0; k < points.length; k++) {
+                const ry = restY ? restY[k][n] : 0, left2 = room[k] * room[k] - rx[k] * rx[k] - ry * ry;
+                if (!(left2 > 0)) return 0;
+                if (points[k].M > 0) tol = Math.min(tol, curves[k].toleranceAt(Math.sqrt(left2) / points[k].M));
             }
             return tol;
         };
-        const nRange = Y ? (nFixed ? [nFixed, nFixed] : [nMin, Y.nMax]) : [0, 0];
-        for (let n = nRange[0]; n <= nRange[1]; n++) {
-            const sy = Y ? Math.pow(Y.n0 / n, Y.p) : 0;
-            const Ny = Y ? n + 1 + Y.outer : 1;
-            // наибольший возможный допуск при этом n — без вкладов по толщине
-            const tolYOnly = canPrune ? tolFor(0, 0, sy) : Infinity;
-            for (let N = Math.max(hasPause ? N0 : Nc, MIN_GRID_NODES_X); N <= Math.min(MAX_NODES_X - 1, 4 * N0); N++) {
-                // ошибка по толщине: от сетки паузы N (XP) и от сетки нагрева Nh ≤ N (XH)
-                const sx = hasPause ? (N0 / N) * (N0 / N) : (Nc / N) * (Nc / N);
-                const pausePass = picardPassCost((N + 1) * Ny, Math.min(N + 1, Ny));
-                // (не реже пробной: ошибка ∝ 1/N² — асимптотика, на более редких сетках она не выполняется)
-                const NhMin = stepsP0 > 0 ? Math.max(Nc, MIN_GRID_NODES_X) : N;
-                const passFloor = stepsH0 * picardPassCost((NhMin + 1) * Ny, Math.min(NhMin + 1, Ny)) + stepsP0 * pausePass;
-                // ни при каком Nh и ни при большем N не дешевле найденного
-                if (best && canPrune && stepCountFactor(tolProbe, tolYOnly) * passFloor >= best.cost) break;
+        const passAt = (n) => { const Ny = ys ? n + 1 + probes.outerY : 1; return (N) => picardPassCost((N + 1) * Ny, Math.min(N + 1, Ny)); };
+        const costOf = (tol, Nh, N, pass) => stepCountFactor(probeTargetK, tol) * (stepsH0 * pass(Nh) + stepsP0 * pass(N));
+        if (start) {
+            const tol = tolFor(start.Nh, start.N, start.n);
+            if (tol > 0 && Number.isFinite(tol)) best = { ...start, tol, cost: costOf(tol, start.Nh, start.N, passAt(start.n)) };
+        }
+        for (let n = ys ? nMin : 0; n <= (ys ? nMax : 0); n++) {
+            const pass = passAt(n);
+            const factorFloor = stepCountFactor(probeTargetK, tolFor(0, 0, n));
+            for (let N = MIN_GRID_NODES_X; N < MAX_NODES_X; N++) {
+                const pausePass = pass(N), NhMin = stepsP0 > 0 ? MIN_GRID_NODES_X : N;
+                const passFloor = stepsH0 * pass(NhMin) + stepsP0 * pausePass;
+                if (best && factorFloor * passFloor >= best.cost) break;
                 for (let Nh = N; Nh >= NhMin; Nh--) {
-                    const sxh = (Nc / Nh) * (Nc / Nh);
-                    const tol = tolFor(sx, sxh, sy);
+                    const tol = tolFor(Nh, N, n);
                     if (!(tol > 0)) break;
                     if (!Number.isFinite(tol)) continue;
-                    const factor = stepCountFactor(tolProbe, tol);
-                    // ни при этом, ни при меньших Nh не дешевле найденного
-                    if (best && canPrune && factor * passFloor >= best.cost) break;
-                    const cost = factor * (stepsH0 * picardPassCost((Nh + 1) * Ny, Math.min(Nh + 1, Ny)) + stepsP0 * pausePass);
-                    if (!best || cost < best.cost) best = { cost, N, Nh, n, sx, sxh, sy, tol };
+                    if (best && stepCountFactor(probeTargetK, tol) * passFloor >= best.cost) break;
+                    const cost = costOf(tol, Nh, N, pass);
+                    if (!best || cost < best.cost) best = { cost, N, Nh, n, tol };
                 }
             }
         }
         return best;
     };
-    const nLimit = Y ? MAX_NODES_Y - 1 - Y.outer : 0;
-    let points = buildPoints();
-    let best = solve(points);
-    // Цель не достигается в пределах прогноза (не дальше 4× от опоры — дальше экстраполяция по порядку
-    // ненадёжна): расчёт подбора на этом пределе становится опорой, предел отодвигается
-    while (!best && Y && Y.nMax < nLimit) {
-        const before = ys.cpu();
-        const rN = ys.probe(Y.nMax);
-        cpuUnits += ys.cpu() - before;
-        if (!(rN && rN.errorK > 0)) break;
-        const prevErr = ys.runs.get(Y.n0).errorK;
-        const q = Math.log(prevErr / rN.errorK) / Math.log(Y.nMax / Y.n0);
-        Y.p = q >= 1 ? Math.min(2, q) : Y.p;
-        Object.assign(Y, { n0: Y.nMax, snapshots: rN.snapshots || [], zonePosMm: Number.isFinite(rN.zonePosMm) ? rN.zonePosMm : Y.zonePosMm, nMax: Math.min(nLimit, 4 * Y.nMax) });
-        points = buildPoints();
-        best = solve(points);
-    }
-    // Распределение по ширине пересчитано из ближайшего расчёта подбора по n^−p: если выбрано другое
-    // число интервалов, оно уточняется расчётом подбора при нём (опорой становится он, порядок — по паре),
-    // пока выбор не совпадёт с опорой
-    // Промах прогноза: каждый уточняющий расчёт — проверка прогноза ошибки по ширине при выбранном числе
-    // интервалов (по ближайшему расчёту и порядку). Наибольший недобор прогноза (измерено / предсказано > 1)
-    // закладывается запасом в окончательный выбор, если он взят из прогноза. У числа интервалов, при котором
-    // расчёт подбора уже сделан, ошибка измерена, и запас не нужен: он отнимал бы допуск у сетки по толщине
-    // и шага по времени, и они измельчались в разы
-    // Уточнение — до совпадения выбора с опорой: окончательное число интервалов всегда проверено расчётом
-    // подбора (без этого выбор вытягивается из прогноза по порядку, который на редких сетках падает).
-    // Каждый шаг — новое число интервалов либо уже рассчитанное; если выбор вернулся к бывшей опоре
-    // (колебание между двумя сетками) — берётся более частая из них, проверенная
-    let underPrediction = 1, nFixed = null;
-    const references = new Set(Y ? [Y.n0] : []);
-    // Выбор между двумя проверенными числами интервалов — внутри вилки ошибка по ширине предсказывается
-    // интерполяцией по паре (опора — верхний край, порядок — по паре); расчёт подбора нужен только
-    // при экстраполяции за проверенное
-    const bracketOf = (n) => {
-        const probed = [...ys.runs.keys()].filter((k) => ys.runs.get(k)?.errorK > 0).sort((a, b) => a - b);
-        for (let i = 0; i + 1 < probed.length; i++) if (probed[i] < n && n < probed[i + 1]) return [probed[i], probed[i + 1]];
-        return null;
-    };
-    const bracketsUsed = new Set();
-    while (best && Y && best.n !== Y.n0) {
-        const br = bracketOf(best.n);
-        if (br && !bracketsUsed.has(br.join())) {
-            bracketsUsed.add(br.join());
-            const [lo, hi] = br, rHi = ys.runs.get(hi), eLo = ys.runs.get(lo).errorK;
-            const q = Math.log(eLo / rHi.errorK) / Math.log(hi / lo);
-            Y.p = q >= 1 ? Math.min(2, q) : Y.p;
-            Object.assign(Y, { n0: hi, snapshots: rHi.snapshots || [], zonePosMm: Number.isFinite(rHi.zonePosMm) ? rHi.zonePosMm : Y.zonePosMm });
-            references.add(hi);
-            points = buildPoints();
-            const inside = solve(points);
-            if (inside && bracketOf(inside.n)?.join() === br.join()) { best = inside; break; }
-            best = inside;
-            continue;
-        }
-        if (references.has(best.n)) {
-            const n = Math.max(best.n, Y.n0), r = ys.runs.get(n);
-            const saved = { n0: Y.n0, snapshots: Y.snapshots, zonePosMm: Y.zonePosMm };
-            Object.assign(Y, { n0: n, snapshots: r.snapshots || [], zonePosMm: Number.isFinite(r.zonePosMm) ? r.zonePosMm : Y.zonePosMm });
-            const fixedPoints = buildPoints(), fixed = solve(fixedPoints, n);
-            if (fixed) ({ points, best, nFixed } = { points: fixedPoints, best: fixed, nFixed: n });
-            else Object.assign(Y, saved);
-            break;
-        }
-        const before = ys.cpu();
-        const rN = ys.probe(best.n);
-        cpuUnits += ys.cpu() - before;
-        if (!(rN && rN.errorK > 0)) break;
-        const prevErr = ys.runs.get(Y.n0).errorK;
-        const predicted = prevErr * Math.pow(Y.n0 / best.n, Y.p);
-        if (predicted > 0) underPrediction = Math.max(underPrediction, rN.errorK / predicted);
-        const q = Math.log(prevErr / rN.errorK) / Math.log(best.n / Y.n0);
-        Y.p = q >= 1 ? Math.min(2, q) : Y.p;
-        Y.n0 = best.n;
-        references.add(best.n);
-        Y.snapshots = rN.snapshots || [];
-        Y.zonePosMm = Number.isFinite(rN.zonePosMm) ? rN.zonePosMm : Y.zonePosMm;
-        points = buildPoints();
-        best = solve(points);
-    }
-    if (best && Y && underPrediction > 1 && best.n !== Y.n0) {
-        // с запасом цель недостижима в пределах сеток — выбор без запаса (лучшее возможное)
-        const unmargined = { points, best };
-        Y.margin = underPrediction;
-        points = buildPoints();
-        best = solve(points, nFixed);
-        if (!best) ({ points, best } = unmargined);
-    }
-    if (!best) return null;
-    const maxPart = (key, scale) => Math.max(...points.map((pt) => pt[key])) * scale;
-    // Ошибка по толщине: в момент гибки — по сетке паузы, в конце нагрева — по сетке нагрева
-    // (её планировщик выбирает сам: реже — дешевле длинный нагрев, но остаток цели в точках конца
-    // нагрева уходит на неё)
-    const endX = Math.max(0, ...points.filter((pt) => !pt.heatingEnd).map((pt) => pt.X * best.sx + pt.XH * best.sxh));
-    // Разрешение плана: число узлов целое, и соседний выбор (на один узел или интервал меньше) меняет
-    // ошибку в точке на ΔX + ΔXн + ΔY. Точнее этого итог по прогнозу не попадает в цель
-    const stepUp = (k, p) => (k > 1 ? Math.pow(k / (k - 1), p) - 1 : 0);
-    let resolutionK = 0;
-    for (const pt of points) {
-        const x = pt.X * best.sx + pt.XH * best.sxh, y = Y ? pt.Y * best.sy : 0;
-        const d = remainderXK(x + pt.X * best.sx * stepUp(best.N, 2) + pt.XH * best.sxh * stepUp(best.Nh, 2)) - remainderXK(x)
-            + (Y ? remainderYK(y * (1 + stepUp(best.n, Y.p)), pt.atZone) - remainderYK(y, pt.atZone) : 0);
-        resolutionK = Math.max(resolutionK, d);
-    }
-    // Сетки по толщине — прямо по плану: число узлов паузы N и нагрева Nh выбраны по ошибкам в
-    // выходных точках (грубый 2D), расстановка — та же, что у пробных расчётов (по кривизне
-    // 1D-профиля): прогноз ошибки ∝ 1/N² верен для сеток той же расстановки. Отдельный 1D-подбор
-    // под максимум ошибки разошёлся бы с планом
     const xGridFor = (N, Nh) => {
-        const pause = curvatureCoordinatesX(xs.profile, N);
+        const pause = curvatureCoordinatesX(probes.profile, N);
         const split = stepsP0 > 0 && Nh < N;
         return {
-            coords: split ? curvatureCoordinatesX(xs.profile, Nh) : pause,
-            pauseCoords: split ? pause : null,
-            errorK: endX,
-            cpuUnits: 0,
-            heatingTimeSeconds: xs.heatingTimeSeconds,
-            heatingSteps: xs.heatingSteps,
-            totalSteps: xs.totalSteps
+            coords: split ? curvatureCoordinatesX(probes.profile, Nh) : pause, pauseCoords: split ? pause : null, cpuUnits: 0,
+            heatingTimeSeconds: probes.heatingTimeSeconds, heatingSteps: probes.heatingSteps, totalSteps: probes.totalSteps
         };
     };
-    // Тот же план с остатком, уменьшенным в ratio раз: узлы — по порядку сходимости (по толщине 2, по ширине —
-    // найденный), допуск по времени — с запасом: при крупных шагах остаток убывает медленнее допуска
-    // (измерено: ∝ допуск^0,6…0,9), и точное деление приближалось бы к цели, не достигая её
+    const nLimit = ys ? MAX_NODES_Y - 1 - probes.outerY : 0;
+    const probeY = (n) => {
+        const before = ys.cpu(), r = ys.probe(n);
+        cpuUnits += ys.cpu() - before;
+        return r;
+    };
+    // Прогноз по порядку верен до вдвое большего числа интервалов, чем у самой частой пробы (таков шаг между пробами);
+    // выбор дальше проверяется пробой, поэтому перебор идёт ещё на одно удвоение
+    const trustedY = () => (ys ? 2 * Math.max(...probedY()) : 0);
+    const reachY = () => Math.min(nLimit, 2 * trustedY());
+    let best = null;
+    for (let check = 0; ; check++) {
+        best = solve(reachY(), best);
+        while (!best && ys && Math.max(...probedY()) < nLimit && probeY(reachY())) best = solve(reachY());
+        if (!best) return null;
+        if (check === MAX_PLAN_CHECKS) break;
+        const { N, Nh, n, tol } = best;
+        const known = checks.some((c) => N === c.N && Nh === c.Nh && Math.abs(tol / c.tol - 1) <= PLAN_MARGIN);
+        if (n > trustedY()) { if (!probeY(n)) break; } else if (known) break;
+        if (!known) {
+            const grid = xGridFor(N, Nh), run = probes.run1D(grid.coords, grid.pauseCoords, tol);
+            if (!run) break;
+            checks.push(note(run, tol));
+        }
+    }
+    cpuUnits += probes.cpuUnits;
+    const chosen = ({ N, Nh, n }) => {
+        const restY = ys ? restTableY(n) : null;
+        return Array.from(restTableX()(Nh, N), (v, k) => combinedError(v, restY ? restY[k][n] : 0, 0));
+    };
+    // Разрешение плана: число узлов целое, и соседний выбор (на один узел или интервал меньше) меняет остаток
+    const restK = chosen(best), coarserK = chosen({ N: Math.max(1, best.N - 1), Nh: Math.max(1, best.Nh - 1), n: Math.max(1, best.n - 1) });
+    const resolutionK = maxOf(restK.map((v, k) => coarserK[k] - v));
+    const errorX = maxOf(points.map((pt) => errorXAt(pt, { X: powerLaw(sortedTable(tables.X), best.Nh), XC: powerLaw(sortedTable(tables.XC), best.Nh), XP: powerLaw(sortedTable(tables.XP), best.N) })));
+    const errorY = ys ? maxOf(errorYTable(best.n).map((e) => e[best.n])) : errorX;
+    const curves = points.map((pt) => timeCurve(pt.s, pt.timeKey));
+    const tolForLessRest = (tol, ratio) => Math.min(...curves.map((c) => c.toleranceAt(c.restAt(tol) / ratio)));
+    // Тот же план с остатком, уменьшенным в ratio раз: узлы — по порядку схемы, допуск по времени —
+    // по измеренной зависимости остатка от него
     const refined = (plan, { N, Nh, n }, ratio) => {
-        const choice = {
-            N: Math.min(MAX_NODES_X - 1, Math.ceil(N * Math.sqrt(ratio))),
-            Nh: Math.min(MAX_NODES_X - 1, Math.ceil(Nh * Math.sqrt(ratio))),
-            n: Y ? Math.min(MAX_NODES_Y - 1 - Y.outer, Math.ceil(n * Math.pow(ratio, 1 / Y.p))) : n
-        };
+        const grow = (k, limit) => Math.min(limit, Math.ceil(k * Math.pow(ratio, 1 / SCHEME_ORDER)));
+        const choice = { N: grow(N, MAX_NODES_X - 1), Nh: grow(Nh, MAX_NODES_X - 1), n: ys ? grow(n, nLimit) : n };
         const next = {
             ...plan,
-            gridErrorXK: plan.gridErrorXK / ratio, gridErrorYK: plan.gridErrorYK / ratio, timeToleranceK: plan.timeToleranceK / Math.pow(ratio, 1.5),
-            zoneIntervalsY: Y ? choice.n : null,
+            gridErrorXK: plan.gridErrorXK / ratio, gridErrorYK: plan.gridErrorYK / ratio, timeToleranceK: tolForLessRest(plan.timeToleranceK, ratio),
+            zoneIntervalsY: ys ? choice.n : null,
             xGrid: xGridFor(choice.N, choice.Nh)
         };
         next.refine = (r) => refined(next, choice, r);
         return next;
     };
     const plan = {
-        resolutionK,
-        gridErrorXK: endX > 0 ? endX : maxPart("X", best.sx),
-        gridErrorYK: Y ? maxPart("Y", best.sy) : maxPart("X", best.sx),
-        timeToleranceK: best.tol,
-        zoneIntervalsY: Y ? best.n : null,
-        xGrid: xGridFor(best.N, best.Nh),
-        // расчёт подбора по ширине при выбранном числе интервалов — для прогноза нагрузки (прогресс)
-        yRun: Y && ys ? ys.runs.get(best.n) || null : null,
+        remainders, resolutionK, gridErrorXK: errorX, gridErrorYK: errorY, timeToleranceK: best.tol,
+        zoneIntervalsY: ys ? best.n : null, xGrid: xGridFor(best.N, best.Nh),
+        // проба по ширине и число узлов по ширине в плане — для прогноза нагрузки (прогресс)
+        yRun: probes.run2D || null, nodesY: ys ? best.n + 1 + probes.outerY : 1,
         cpuUnits
     };
     plan.refine = (ratio) => refined(plan, best, ratio);
@@ -1367,9 +1434,12 @@ function makeExchangeFactor(geometry) {
 // обмена), т.е. G ≤ ε_s/ε_eff · min_y (F_щели/F)
 // Точки листа — под равными углами от вертикали под серединой щели: так они охватывают лист любой ширины
 const GAIN_LIMIT_SCAN_ANGLES = 3000;
+const gainLimitCache = new Map();
 function radiationGainLimit(heater, epsS) {
     const geometry = getHeaterGeometry(heater);
     const epsH = heater.box.heaterEmissivity;
+    const key = JSON.stringify([geometry.key, geometry.wallBrightness, epsH, epsS]);
+    if (gainLimitCache.has(key)) return gainLimitCache.get(key);
     const epsEff = (epsH * epsS) / (epsH + epsS - epsH * epsS);
     const box = makeBoxViewFactor(geometry), view = makeExchangeFactor(geometry);
     const f0 = view(0);
@@ -1379,7 +1449,9 @@ function radiationGainLimit(heater, epsS) {
         const f = view(y);
         if (f > 1e-6 * f0) minRatio = Math.min(minRatio, box(y) / f);
     }
-    return (epsS / epsEff) * Math.min(1 / 1e-9, minRatio);
+    const limit = (epsS / epsEff) * Math.min(1 / 1e-9, minRatio);
+    gainLimitCache.set(key, limit);
+    return limit;
 }
 // Изломы долей излучения по ширине (для интегрирования по ячейкам): там, где точка листа на одной прямой
 // с двумя вершинами контура (вершина заслоняет вершину) или на касательной из вершины к ТЭНу, и у боковых
@@ -1799,8 +1871,7 @@ function buildAccuracyMetrics(mode, maxLinearResidual, maxPicardError, outputs, 
         accuracyMode: mode,
         // заданная цель по ошибке (К), если расчёт шёл под общую цель
         errorTargetK: Number.isFinite(errorTargetK) ? errorTargetK : null,
-        // Оценка сверху: сумма модулей частей ошибки в одной выходной точке (гашение частей не
-        // засчитывается — его знак зависит от сценария) + остаток итераций Пикара
+        // Части ошибки в одной выходной точке, сложенные как независимые (combinedError), + остаток итераций Пикара
         errorBoundC: outputs.bound + maxPicardError,
         timeIntegrationErrorC: outputs.T,
         spatialGridErrorXC: outputs.X,
@@ -1814,7 +1885,7 @@ function buildAccuracyMetrics(mode, maxLinearResidual, maxPicardError, outputs, 
         bendZoneBoundaryPosMm: outputs.zonePosMm,
         picardConvergenceErrorC: maxPicardError,
         linearResidual: maxLinearResidual,
-        // та же оценка сверху в единицах результата
+        // та же оценка в единицах результата
         heatingTimeErrorS: outputs.heatingTimeErrorS,
         bendingZoneBoundaryErrorMm: outputs.zoneMm,
         heatingTimeErrorParts: outputs.heatingTimeParts || null,
@@ -1930,7 +2001,7 @@ export function bendingProfileC(result) {
 //    ошибка различима) или расчёт вышел за допуск, он повторяется при уточнённом времени
 const FORMING_CENTER_MAX_RUNS = 12;
 // Грубый поиск: интервалов по толщине на нагреве и в паузе (слой остывания у поверхности тоньше) и допуск
-const CENTER_SEARCH_INTERVALS_X = [6, 9];
+const CENTER_SEARCH_INTERVALS_X = [4, 7];
 const CENTER_SEARCH_TOLERANCE_K = 1;
 // Сдвиг допустим, пока его ошибка не больше этой доли погрешности расчёта
 const CENTER_SHIFT_ERROR_SHARE = 0.1;
@@ -2020,8 +2091,9 @@ function simulateFormingCenter(args) {
     // Ошибка времени нагрева — как у остальных целей: ошибка величины цели / скорость её роста. Остаток
     // подбора времени отнесён к шагу по времени (это тоже неточность момента)
     const meanError = r.technicalMetrics.accuracy.axisMeanErrorParts;
+    const searchErrorK = Math.abs(p.f) + r.meanTarget.errorK;
     const timeParts = meanError && perK > 0
-        ? { thicknessS: meanError.thicknessC * perK, widthS: meanError.widthC * perK, timeS: (meanError.timeC + Math.abs(p.f) + r.meanTarget.errorK) * perK }
+        ? { thicknessS: meanError.thicknessC * perK, widthS: meanError.widthC * perK, timeS: (meanError.timeC + searchErrorK) * perK }
         : null;
     // выход за диапазон меньше погрешности расчёта неразличим
     const errorK = r.technicalMetrics.accuracy.errorBoundC || 0;
@@ -2042,7 +2114,7 @@ function simulateFormingCenter(args) {
             cpuWorkloadUnits: cpuUnits,
             accuracy: {
                 ...r.technicalMetrics.accuracy, heatingRateKps: rate, heatingTimePerKelvinS: perK,
-                heatingTimeErrorS: timeParts ? timeParts.thicknessS + timeParts.widthS + timeParts.timeS : null,
+                heatingTimeErrorS: timeParts ? (combinedError(meanError.thicknessC, meanError.widthC, meanError.timeC) + searchErrorK) * perK : null,
                 heatingTimeErrorParts: timeParts
             }
         }
@@ -2131,6 +2203,11 @@ export function simulate2DHeating(args) {
     const currentPlan = cachedPlan || { budget };
     if (cacheKey) rememberPlan(cacheKey, currentPlan);
     if (planned && planHolder) planHolder.plan = currentPlan;
+    // Остатки сеток — из плана; у расчётов с отдельными допусками частей (задачи Grid) — измеренные один раз на задачу.
+    // У расчётов на заданных сетках (пробных) их нет: оценкой служит вся найденная ошибка
+    const remainders = !corrected ? null : budget ? budget.remainders : gridCoordinatesX || gridZoneIntervalsY ? null
+        : planHolder?.remainders || measuredRemainders({ thicknessMm, material, machine, simulation: { ...simulation, accuracyMode: null } });
+    if (planHolder && remainders) planHolder.remainders = remainders;
     const partsMode = budget ? { gridErrorXK: budget.gridErrorXK, gridErrorYK: budget.gridErrorYK, timeToleranceK: budget.timeToleranceK } : null;
     const cfg = partsMode ? { ...cfgGiven, ...partsMode, heatingTimeToleranceK: partsMode.timeToleranceK } : cfgGiven;
     const simulationParts = partsMode ? { ...simulation, accuracyMode: partsMode } : simulation;
@@ -2437,7 +2514,7 @@ export function simulate2DHeating(args) {
     let totalPicardIterations = 0;
     let totalCpuUnits = searchCpuUnits;
     const searchRunY = autoY?.run || budget?.yRun;
-    const mainCpuPredicted = searchRunY ? predictMainCpuUnits(searchRunY, nodesXMean, cfg.timeToleranceK) : 0;
+    const mainCpuPredicted = searchRunY ? predictMainCpuUnits(searchRunY, nodesXMean, cfg.timeToleranceK, budget?.nodesY ?? searchRunY.Ny) : 0;
     let currentStepCpuUnits = 0;
     let heatingProfileC = null;
     let heatingXCoords = null;      // сетка по толщине конца нагрева (после неё сетка перестраивается)
@@ -2770,7 +2847,7 @@ export function simulate2DHeating(args) {
     const remeshX = (newCoords) => {
         const oldX = gridX.x, oSX = strideX, oSY = strideY;
         const s4 = Array.from(newCoords, (xq) => lagrangeStencil(oldX, xq, 4));
-        const s5 = Array.from(newCoords, (xq) => lagrangeStencil(oldX, xq, 5));
+        const s5 = Array.from(newCoords, (xq) => lagrangeStencil(oldX, xq, Math.min(5, oldX.length)));
         const at = (st, get) => { let v = 0; for (let m = 0; m < st.nodes.length; m++) v += st.w[m] * get(st.nodes[m]); return v; };
         const Tcur = buffers[step % 3];
         Nx = newCoords.length;
@@ -2964,7 +3041,7 @@ export function simulate2DHeating(args) {
         const w = (fromA ? a : b).worst;
         r.worst = w ? { ...w, moment: a ? (fromA ? "heatingEnd" : "bend") : (totalCoolingTime > 0 ? "bend" : "heatingEnd") } : null;
         // граница зоны — тоже с поправкой
-        if (corrected) r.zonePosMm += r.zoneShiftMm;
+        if (corrected) r.zonePosMm = Math.max(0, r.zonePosMm + r.zoneShiftMm); // не дальше оси
         return r;
     };
     // Ошибка расчёта в долях допуска: во столько раз уплотняется план сеток, если больше 1
@@ -2973,7 +3050,7 @@ export function simulate2DHeating(args) {
         const snapshots = [gridErr.heatingEnd, gridErr.now].filter(Boolean), ht = gridErr.heatingTime;
         return Math.max(
             ...snapshots.map((o) => o.bound / limits.temperatureK),
-            ht && limits.timeS > 0 ? (ht.X + ht.Y + ht.T) / heatingTimeLimitK(limits.timeS, ht.rateKps) : 0,
+            ht && limits.timeS > 0 ? combinedError(ht.X, ht.Y, ht.T) / heatingTimeLimitK(limits.timeS, ht.rateKps) : 0,
             meanErrorShare
         );
     };
@@ -3402,60 +3479,65 @@ export function simulate2DHeating(args) {
         }
     };
     // Части ошибки, с которыми выдаётся результат (К, по модулю): где ошибка вычитается (corrected), —
-    // остаток, иначе — она сама
-    const partX = (x) => (corrected ? remainderXK(Math.abs(x)) : Math.abs(x));
-    const partY = (y, atZone = false) => (corrected ? remainderYK(Math.abs(y), atZone) : Math.abs(y));
+    // остаток, иначе — она сама. Остаток сетки — один на величину (ось, средняя, критическая точка, граница
+    // зоны): по наибольшей ошибке этой сетки на оси и измеренному остатку пробной пары
+    const remaindersNow = () => (remainders ? remainders[currentPhase === "heating" ? 0 : remainders.length - 1] : null);
+    const largestOnAxis = (field) => { let m = 0; for (let i = 0; i <= lastX; i++) m = Math.max(m, Math.abs(field[i * strideX])); return m; };
     const partT = (t, m) => (corrected ? Math.max(0, m) : Math.abs(t));
     // Ошибка на оси y = 0 и на границе зоны гибки; сдвиг границы δy = e/|dT/dy|
     const evaluateOutputs = (T) => {
         const eX = gridErr.e.X[1], eY = gridErr.e.Y[1], eT = gridErr.e.T[1], eM = gridErr.e.M[1], eQ = trackXPhase ? gridErr.e.Q[1] : eX;
         const out = emptyOutputs();
         const Y = gridY.y;
+        const rest = remaindersNow(), axisX = largestOnAxis(eX), axisY = largestOnAxis(eY);
+        // часть ошибки величины kind: остаток при ошибке сетки errorK, без измеренных остатков — сама ошибка
+        const partX = (kind, valueK, errorK = axisX) => (rest ? remainderAt(rest.X[kind], errorK) : Math.abs(valueK));
+        const partY = (kind, valueK, errorK = axisY) => (rest ? (rest.Y ? remainderAt(rest.Y[kind], errorK) : 0) : Math.abs(valueK));
         // точка, где оценка наибольшая, и части ошибки в ней (для показа: из чего складывается итог)
         const noteWorst = (b, [thicknessC, widthC, timeC], point, depthMm) => {
             if (b >= out.bound) out.worst = { thicknessC, widthC, timeC, point, depthMm };
         };
         const take = (k, depthMm) => {
-            const x = partX(eX[k]), y = partY(eY[k]), t = partT(eT[k], eM[k]);
+            const x = partX("axis", eX[k]), y = partY("axis", eY[k]), t = partT(eT[k], eM[k]);
             out.X = Math.max(out.X, x);
             out.Y = Math.max(out.Y, y);
             out.T = Math.max(out.T, t);
-            // Оценка сверху при любых знаках частей — в той же точке (сумма максимумов частей завышала бы:
-            // максимумы частей обычно в разных местах). Гашение частей не засчитывается: его знак
-            // зависит от сценария
-            const b = x + y + t;
+            // части — в той же точке: их наибольшие значения обычно в разных местах
+            const b = combinedError(x, y, t);
             noteWorst(b, [x, y, t], "axis", depthMm);
             out.bound = Math.max(out.bound, b);
         };
         // распределения частей по выходным точкам — для деления общей цели (расчёты подбора)
         if (simulation.exportErrorFields) {
-            // XP — ошибка по толщине, набранная в текущей фазе, XC — пришедшая из прошлой
-            out.axis = { x: Array.from(gridX.x), X: [], Y: [], M: [], XP: [], XC: [] };
+            // XP — ошибка по толщине, набранная в текущей фазе, XC — пришедшая из прошлой; C — исправленный результат
+            out.axis = { x: Array.from(gridX.x), X: [], Y: [], M: [], XP: [], XC: [], C: [] };
             for (let i = 0; i <= lastX; i++) {
                 const k = i * strideX;
                 out.axis.X.push(Math.abs(eX[k])); out.axis.Y.push(Math.abs(eY[k])); out.axis.M.push(Math.max(0, eM[k]));
                 out.axis.XP.push(Math.abs(eQ[k])); out.axis.XC.push(Math.abs(eX[k] - eQ[k]));
+                out.axis.C.push(T[k] + eX[k] + eY[k] + eT[k]);
             }
             out.zone = null;
         }
         // ось y = 0 — по всей толщине
         for (let i = 0; i <= lastX; i++) {
             take(i * strideX, gridX.x[i]);
-            out.YAxis = Math.max(out.YAxis, partY(eY[i * strideX]));
-            if (i === 0 || i === lastX) out.XSurf = Math.max(out.XSurf, partX(eX[i * strideX]));
+            out.YAxis = Math.max(out.YAxis, partY("axis", eY[i * strideX]));
+            if (i === 0 || i === lastX) out.XSurf = Math.max(out.XSurf, partX("axis", eX[i * strideX]));
         }
-        // ошибка средней по толщине температуры на оси: среднее от частей в узлах (оценка сверху)
+        // ошибка средней по толщине температуры на оси: среднее от частей в узлах
         const meanOf = (partAt) => {
             let sum = 0;
             for (let i = 0; i < lastX; i++) sum += 0.5 * (partAt(i * strideX) + partAt((i + 1) * strideX)) * (gridX.x[i + 1] - gridX.x[i]);
             return sum / (gridX.x[lastX] - gridX.x[0]);
         };
-        out.axisMean = { thicknessC: meanOf((k) => partX(eX[k])), widthC: meanOf((k) => partY(eY[k])), timeC: meanOf((k) => partT(eT[k], eM[k])) };
+        out.axisMean = { thicknessC: meanOf((k) => partX("mean", eX[k])), widthC: meanOf((k) => partY("mean", eY[k])), timeC: meanOf((k) => partT(eT[k], eM[k])) };
         // граница зоны гибки — там, где самый холодный слой сечения опускается до T min формования
         // (как зона считается в интерфейсе: вся толщина не холоднее T min); ошибка — у этого слоя
         if (!cfg.is1D && Ny >= 4) {
             const cold = Array.from({ length: Ny }, (_, j) => coldestPoint(gridX.x, Nx, (i) => T[i * strideX + j * strideY]));
             const coldK = Float64Array.from(cold, (c) => c.value);
+            const correctedColdK = (j) => coldestPoint(gridX.x, Nx, (i) => { const k = i * strideX + j * strideY; return T[k] + eX[k] + eY[k] + eT[k]; }).value;
             // значение поля в самой холодной точке сечения j
             const atCold = (j) => {
                 const { nodes, w } = lagrangeStencil(gridX.x, cold[j].x, 4);
@@ -3474,23 +3556,23 @@ export function simulate2DHeating(args) {
                 const yMm = 0.5 * (lo + hi);
                 const w = lagrangeWeights(stencil.ys, yMm), dw = lagrangeDerivWeights(stencil.ys, yMm);
                 const heatingRate = gridErr.rate?.[1];
-                let x = 0, y = 0, t = 0, rest = 0, q = 0, slope = 0, dTdt = 0;
+                let x = 0, y = 0, t = 0, restT = 0, q = 0, slope = 0, dTdt = 0;
                 for (let m = 0; m < 4; m++) {
                     const c = stencil.cols[m], at = atCold(c);
                     if (heatingRate) dTdt += w[m] * at(heatingRate);
-                    x += w[m] * at(eX); y += w[m] * at(eY); t += w[m] * at(eT); rest += w[m] * at(eM); q += w[m] * at(eQ);
+                    x += w[m] * at(eX); y += w[m] * at(eY); t += w[m] * at(eT); restT += w[m] * at(eM); q += w[m] * at(eQ);
                     slope += dw[m] * coldK[c];
                 }
                 const dTdyAbs = Math.abs(slope);
                 // У границы ошибка по ширине меняет знак, и точно на ней бывает случайно близка к нулю, а
-                // неточность оценки — нет: остаток — по наибольшей ошибке от оси до границы
+                // неточность оценки — нет: остаток — по наибольшей ошибке от оси до границы (по самому холодному слою)
                 let yScale = Math.abs(y);
                 for (let c = 0; c <= j; c++) yScale = Math.max(yScale, Math.abs(atCold(c)(eY)));
-                const px = partX(x), py = corrected ? partY(yScale, true) : partY(y), pt = partT(t, rest);
+                const px = partX("axis", x, Math.max(axisX, Math.abs(x))), py = partY("zone", y, Math.max(axisY, yScale)), pt = partT(t, restT);
                 out.X = Math.max(out.X, px);
                 out.Y = Math.max(out.Y, py);
                 out.T = Math.max(out.T, pt);
-                const bound = px + py + pt;
+                const bound = combinedError(px, py, pt);
                 noteWorst(bound, [px, py, pt], "zone", null);
                 out.bound = Math.max(out.bound, bound);
                 out.XSurf = Math.max(out.XSurf, px);
@@ -3499,7 +3581,10 @@ export function simulate2DHeating(args) {
                 out.zoneShiftMm = slope !== 0 ? -(x + y + t) / slope : 0; // поправка положения границы
                 // скорость, с которой граница уходит от оси, если греть дольше (мм/с)
                 if (heatingRate && slope !== 0) out.zoneRateMmps = -dTdt / slope;
-                if (simulation.exportErrorFields) out.zone = { X: Math.abs(x), Y: yScale, M: Math.max(0, rest), XP: Math.abs(q), XC: Math.abs(x - q) };
+                if (simulation.exportErrorFields) {
+                    // cold — исправленная температура самого холодного слоя в сечениях от оси до границы: [y, К]
+                    out.zone = { X: Math.abs(x), Y: yScale, M: Math.max(0, restT), XP: Math.abs(q), XC: Math.abs(x - q), positionMm: yMm + out.zoneShiftMm, slopeKPerMm: dTdyAbs, cold: Array.from({ length: j + 1 }, (_, c) => [Y[c], correctedColdK(c)]) };
+                }
                 if (dTdyAbs > 0 && bound / dTdyAbs >= out.zoneMm) {
                     out.zoneMm = bound / dTdyAbs;
                     out.zoneParts = { thicknessMm: px / dTdyAbs, widthMm: py / dTdyAbs, timeMm: pt / dTdyAbs };
@@ -3513,12 +3598,13 @@ export function simulate2DHeating(args) {
     const heatingTimeError = (field, target) => {
         const at = criticalValueOf(field, target);
         const eX = at(gridErr.e.X[1]), eY = at(gridErr.e.Y[1]), eT = at(gridErr.e.T[1]), M = Math.max(0, at(gridErr.e.M[1]));
+        const rest = remaindersNow(), axisX = largestOnAxis(gridErr.e.X[1]), axisY = largestOnAxis(gridErr.e.Y[1]);
         if (!(target.rateKps > 0)) return null;
-        // как и итоговая ошибка — оценка сверху (сумма частей)
         // части — для плана сеток (допуск по времени нагрева): до переноса ошибки в сдвиг момента цели
         // signedS — сдвиг момента цели со знаком: точный момент = расчётный + signedS
-        const X = partX(eX), Y = partY(eY), T = partT(eT, M);
-        return { signedS: -(eX + eY + eT) / target.rateKps, seconds: (X + Y + T) / target.rateKps, X, Y, T, M, rateKps: target.rateKps };
+        const X = rest ? remainderAt(rest.X.critical, axisX) : Math.abs(eX);
+        const Y = rest ? (rest.Y ? remainderAt(rest.Y.critical, axisY) : 0) : Math.abs(eY), T = partT(eT, M);
+        return { signedS: -(eX + eY + eT) / target.rateKps, seconds: combinedError(X, Y, T) / target.rateKps, X, Y, T, M, axisX, axisY, rateKps: target.rateKps };
     };
 
 // --- 7.5. Основной временной цикл ---
@@ -3616,7 +3702,7 @@ export function simulate2DHeating(args) {
         // Делим на a0: [E(n+1) − E(n)] = (dt/a0)·L(T(n+1)) + (a2/a0)·[E(n) − E(n−1)],
         // т.е. та же матрица, что у Эйлера, с шагом dtStep = dt/a0 и добавкой истории в правую часть
         const stepRatio = prevAcceptedDt > 0 ? dt / prevAcceptedDt : 0;
-        const stepIsBdf2 = useBdf2Scheme && smoothHistorySteps >= 1 && stepRatio > 0 && stepRatio < BDF2_MAX_STEP_RATIO;
+        const stepIsBdf2 = useBdf2Scheme && smoothHistorySteps >= 1 && isBdf2StepRatio(stepRatio);
         let dtStep = dt;
         let bdfA0 = 1.0, bdfA1 = -1.0, bdfA2 = 0.0;
         if (stepIsBdf2) {
@@ -4201,14 +4287,13 @@ export function simulate2DHeating(args) {
         // Локальная ошибка ∝ dt² у Эйлера и ∝ dt³ у BDF2
         const dtAccuracy = (currentStepTimeErr > 0)
             ? dt * (stepIsBdf2 ? Math.cbrt(stepTimeTol / currentStepTimeErr) : Math.sqrt(stepTimeTol / currentStepTimeErr))
-            : dt * DT_MAX_GROWTH_FACTOR;
+            : dt * BDF2_MAX_STEP_RATIO;
         // Отдельных «физических» ограничений шага нет: попадание в цель и порог разложения
         // решаются точным пересчётом шага до события, ошибку по времени держит регулятор
         const maxGrowthAllowed = residualOut.value > 1e-11
             ? 1.0
-            // после удвоения на старте фазы шаг задаёт измеренная ошибка полушагов; рост — до предела,
-            // при котором следующий шаг ещё считается по BDF2
-            : (probeStage === 2 ? BDF2_MAX_STEP_RATIO : DT_MAX_GROWTH_FACTOR);
+            // рост — до предела, при котором следующий шаг ещё считается по BDF2
+            : BDF2_MAX_STEP_RATIO;
         dt = clamp(dtAccuracy, dt * DT_MIN_SUCCESS_SHRINK, dt * maxGrowthAllowed);
         if (probeStage === 1) {
             // второй полушаг — тоже Эйлер и той же длины
@@ -4304,7 +4389,7 @@ export function simulate2DHeating(args) {
     accuracyMetrics.heatingTimePerKelvinS = heatingRateKps > 0 ? 1 / heatingRateKps : null;
     // ошибка средней при гибке: части ошибки и сдвиг конца нагрева
     const meanParts = accuracyMetrics.axisMeanErrorParts;
-    const meanErrorK = meanParts ? meanParts.thicknessC + meanParts.widthC + meanParts.timeC + (meanTarget?.errorK || 0) : 0;
+    const meanErrorK = meanParts ? combinedError(meanParts.thicknessC, meanParts.widthC, meanParts.timeC) + (meanTarget?.errorK || 0) : 0;
     // допуск времени нагрева (с): шире заданного только близко к равновесию с ТЭНами
     const timeRateKps = limits.meanK > 0 ? meanTarget?.rateKps : heatingRateKps;
     const timeLimitK = (limits.meanK > 0 || limits.timeS > 0) && timeRateKps > 0 ? heatingTimeLimitK(cfgGiven.heatingTimeToleranceS, timeRateKps) : null;
@@ -4389,7 +4474,7 @@ export function simulate2DHeating(args) {
             }
             : null,
         ...(storeHistory && { history: { ...history, heaterCurveC: { top: heaterCurveC(mach.heaters[0], ambT, heatingTimeC), bottom: heaterCurveC(mach.heaters[1], ambT, heatingTimeC) } } }),
-        ...(simulation.exportErrorFields && { errorSnapshots: [gridErr.heatingEnd, gridErr.now].filter(Boolean).map((o) => ({ axis: o.axis, zone: o.zone, crit: o === gridErr.heatingEnd || !gridErr.heatingEnd ? gridErr.heatingTime : null })) }),
+        ...(simulation.exportErrorFields && { errorSnapshots: [gridErr.heatingEnd, gridErr.now].filter(Boolean).map((o) => ({ axis: o.axis, zone: o.zone, crit: gridErr.heatingTime && (o === gridErr.heatingEnd || !gridErr.heatingEnd) ? { ...gridErr.heatingTime, timeS: time + gridErr.heatingTime.signedS } : null })) }),
         temperatureProfile: {
             yCoordinatesMm: Array.from(gridY.y),
             Ny,
