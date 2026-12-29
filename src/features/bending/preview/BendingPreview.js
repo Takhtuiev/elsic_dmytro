@@ -92,11 +92,10 @@ const ChartsMenu = ({ hidden, has2D, onToggle, saveError }) => {
 // Одна оценка зоны — у показателя и у требуемой ширины на графике
 const ZONE_VERDICT = { success: "heating.zoneOk", warning: "heating.zoneLimit", error: "heating.zoneNarrow" };
 
-// Телефон: графики друг под другом во всю ширину, высота постоянная (хватает на подписи и три строки легенды).
-// Несколько в ряд: ширина вдвое больше высоты
-const CHART_MIN_HEIGHT = "9rem";
-const SEVERAL_IN_ROW = "@container preview (min-width: 40rem)";
-const CHART_SIZE = { height: CHART_MIN_HEIGHT, [SEVERAL_IN_ROW]: { height: "auto", aspectRatio: "2 / 1", minHeight: CHART_MIN_HEIGHT } };
+// Высота графика: на телефоне (друг под другом, во всю ширину) — 10rem, а если экран шире, то растёт с ним, чтобы график не
+// был плоским (5:2); несколько в ряд — ширина вдвое больше высоты
+const SEVERAL_IN_ROW = "@container preview (min-width: 34rem)";
+const CHART_SIZE = { aspectRatio: "5 / 2", minHeight: "10rem", [SEVERAL_IN_ROW]: { aspectRatio: "2 / 1" } };
 // Широкая панель: все данные слева, чертёж справа, графики под ними во всю ширину. Колонка данных — по самой широкой
 // из них, таблице нагрева; остальное — чертежу. Ширина берётся у самой панели, а не у экрана: на бумагу она выводится у́же — там всё друг под другом
 const TWO_COLUMNS = "@container preview (min-width: 72rem)";
