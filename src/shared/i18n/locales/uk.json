@@ -600,6 +600,7 @@
     "equilibrium": "▲ Близько до рівноваги: 1 К ≈ {{s}} с нагрівання"
   },
   "library": {
+    "properties": "Властивості…",
     "choose": "Вибрати: {{label}}",
     "copyAsNew": "Копіювати як нове",
     "sameAsTopHeater": "Як верхній нагрівач",

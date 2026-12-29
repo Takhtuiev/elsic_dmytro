@@ -16,7 +16,6 @@ import {
     useMediaQuery
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
-import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import EditIcon from "@mui/icons-material/EditOutlined";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import TuneIcon from "@mui/icons-material/Tune";
@@ -31,6 +30,7 @@ import BendingPreview from "./preview/BendingPreview";
 import useFold from "./ui/useFold";
 import Figure, { CAPTION_SX } from "./ui/Figure";
 import SimulationBar from "./settings/SimulationBar";
+import CatalogMenu, { catalogDetail } from "./settings/CatalogMenu";
 import { SectionHeader, NUMERIC_SX, TOUCH, TOUCH_SIZE } from "./ui/uiKit";
 import { calculateMass } from "./simulation/bendingMetrics";
 import { valueKey } from "./simulation/physicsProfile";
@@ -140,10 +140,12 @@ const SetupRow = ({ label, hint, children }) => (
     </Box>
 );
 
-// Выбор из справочника / открытие настроек: кнопка во всю ширину, текст слева, шеврон справа;
-// detail — вторая строка мелко (например, ключевые параметры)
-const PickerButton = ({ value, detail, onClick }) => (
+// Выбор из справочника: кнопка во всю ширину, текст слева, справа стрелка — как у полей с частыми значениями;
+// detail — вторая строка мелко (ключевые параметры)
+const PickerButton = ({ value, detail, isOpen, onClick }) => (
     <ButtonBase
+        aria-haspopup="true"
+        aria-expanded={isOpen}
         onClick={onClick}
         focusRipple
         sx={(theme) => ({
@@ -151,7 +153,8 @@ const PickerButton = ({ value, detail, onClick }) => (
             display: "flex",
             alignItems: "center",
             gap: 1,
-            px: 1,
+            pl: 1,
+            pr: 0.25,
             py: 0.5,
             minHeight: 34,
             textAlign: "left",
@@ -167,7 +170,7 @@ const PickerButton = ({ value, detail, onClick }) => (
             <Typography noWrap sx={{ fontSize: "0.85rem", fontWeight: 600, lineHeight: 1.3 }}>{value || "—"}</Typography>
             {detail && <Typography noWrap sx={{ ...NUMERIC_SX, fontSize: "0.75rem", color: "text.secondary", lineHeight: 1.3 }}>{detail}</Typography>}
         </Box>
-        <ChevronRightIcon fontSize="small" sx={{ color: "text.secondary", flexShrink: 0 }} />
+        <KeyboardArrowDownIcon fontSize="small" sx={{ color: "text.secondary", flexShrink: 0 }} />
     </ButtonBase>
 );
 
@@ -417,6 +420,18 @@ function BendingWorkspace({ initialState }) {
         saveSettings({ simulation: savedSimulation(simulation, savedSettings) });
     }, [state.simulation, saveSettings, savedSettings, settingsError]);
 
+    const chooseCatalogItem = useCallback((kind, item) => setState((prev) => ({
+        ...prev,
+        [kind]: item,
+        ...(kind === "material" && { simulation: retargetSimulation(prev.simulation, prev.material, item) })
+    })), []);
+
+    // Выбор материала или станка на месте; kind остаётся и у закрытого списка — он закрывается плавно
+    const [choice, setChoice] = useState({ kind: "material", anchor: null });
+    const openedChoice = choice.anchor ? choice.kind : null;
+    const openChoice = useCallback((kind) => (e) => setChoice({ kind, anchor: e.currentTarget }), []);
+    const closeChoice = () => setChoice((prev) => ({ ...prev, anchor: null }));
+
     // Результат диалогов справочников
     // Результаты окон правки справочников (*-edit, *-new) — не здесь: их сохраняет окно справочника, которое
     // после закрытия окна правки монтируется заново (содержимое окна — в портале, на рендер позже),
@@ -428,13 +443,7 @@ function BendingWorkspace({ initialState }) {
         const value = data?.value;
 
         if (value && dialogType === "simulation") applySimulation(value);
-        if (value !== undefined && ["material", "machine"].includes(dialogType)) {
-            setState((prev) => ({
-                ...prev,
-                [dialogType]: value,
-                ...(dialogType === "material" && { simulation: retargetSimulation(prev.simulation, prev.material, value) })
-            }));
-        }
+        if (value !== undefined && ["material", "machine"].includes(dialogType)) chooseCatalogItem(dialogType, value);
         // Открыть сохранённую деталь: геометрия и материал (если он ещё есть в справочнике); вид — сначала
         if (dialogType === "parts" && value?.id) {
             rememberLastPart(value.id);
@@ -458,7 +467,7 @@ function BendingWorkspace({ initialState }) {
             setVerticalShelfIndex(null);
         }
         dispatch(clearDialogDataReturned());
-    }, [lastReturnedData, dispatch, catalog.materials, applySimulation]);
+    }, [lastReturnedData, dispatch, catalog.materials, applySimulation, chooseCatalogItem]);
 
     const { material, machine, geometry, simulation, view } = state;
     const { thickness, width, shelves, bends } = geometry;
@@ -746,10 +755,9 @@ function BendingWorkspace({ initialState }) {
                 <SetupRow label={t("profile.material")}>
                     <PickerButton
                         value={material?.name}
-                        detail={Number.isFinite(Number(material?.minFormingTemp))
-                            ? t("profile.formingRange", { min: material.minFormingTemp, max: material.maxFormingTemp })
-                            : undefined}
-                        onClick={openMaterialDialog}
+                        detail={catalogDetail(t, "material", material)}
+                        isOpen={openedChoice === "material"}
+                        onClick={openChoice("material")}
                     />
                 </SetupRow>
                 <SetupRow label={t("profile.thickness")}>
@@ -808,8 +816,9 @@ function BendingWorkspace({ initialState }) {
             <Box sx={{ px: 1.5 }}>
                 <PickerButton
                     value={machine?.name}
-                    detail={Number.isFinite(Number(machine?.rTool)) ? t("profile.toolRadius", { r: machine.rTool, k: machine.kFactor ?? "—" }) : undefined}
-                    onClick={openMachineDialog}
+                    detail={catalogDetail(t, "machine", machine)}
+                    isOpen={openedChoice === "machine"}
+                    onClick={openChoice("machine")}
                 />
             </Box>
         </>
@@ -853,8 +862,8 @@ function BendingWorkspace({ initialState }) {
                         rotationPreview={rotationPreview}
                         activeField={activeField}
                         onEditField={editField}
-                        onEditMaterial={openMaterialDialog}
-                        onEditMachine={openMachineDialog}
+                        openChoice={openChoice}
+                        openedChoice={openedChoice}
                         drawingRef={drawingRef}
                         isDrawingSticky={isNarrow}
                         blankBar={(
@@ -908,6 +917,17 @@ function BendingWorkspace({ initialState }) {
                     {editor}
                 </Paper>
             )}
+
+            {/* список один на оба места, откуда выбирают: шапка и ввод */}
+            <CatalogMenu
+                kind={choice.kind}
+                anchor={choice.anchor}
+                items={choice.kind === "material" ? catalog.materials : catalog.machines}
+                value={state[choice.kind]}
+                onSelect={(item) => chooseCatalogItem(choice.kind, item)}
+                onOpenLibrary={choice.kind === "material" ? openMaterialDialog : openMachineDialog}
+                onClose={closeChoice}
+            />
 
             <BayesianLogDialog
                 open={isLogOpen}

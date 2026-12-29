@@ -590,6 +590,7 @@
     "equilibrium": "▲ Near equilibrium: 1 K ≈ {{s}} s of heating time"
   },
   "library": {
+    "properties": "Properties…",
     "choose": "Select {{label}}",
     "copyAsNew": "Copy as new",
     "sameAsTopHeater": "Same as top heater",

@@ -19,6 +19,7 @@ import { useAuth } from "../../../shared/auth/AuthProvider";
 import { useHeatingSimulation } from "../simulation/useHeatingSimulation";
 import { physicsProfileOf } from "../simulation/physicsProfile";
 import { resolveMachine, useCatalog } from "../data/catalog";
+import Figure from "../ui/Figure";
 import { ChartCard, NUMERIC_SX, SectionHeader, TOUCH, TOUCH_SIZE } from "../ui/uiKit";
 import { ACCURACY_MODES, FORMING_CENTER_TARGET, HEATING_TIME_SENSITIVITY_WARNING_S_PER_K } from "../simulation/heating2DModel";
 import {
@@ -125,33 +126,25 @@ const StatusBadge = ({ isCalculating, progress, status }) => {
     );
 };
 
-// Для чего расчёт: деталь, материал, машина. Нажатие — правка. В узком блоке материал и машина — второй строкой, подписи над ними;
+// Для чего расчёт: деталь, материал, машина. Нажатие на деталь — правка имени, на материал и машину — выбор на месте
+// (openChoice(вид) — обработчик нажатия, openedChoice — чей список открыт). В узком блоке материал и машина — второй строкой;
 // ширина берётся у самого блока, а не у экрана: на бумагу с телефона он выводится широким. На бумаге вместо «Готово» —
 // дата, а у машины её данные, от которых зависят размеры
 const NARROW_HEADER = "@container (max-width: 34rem)";
-const PartHeader = React.memo(({ partName, materialName, machine, isCalculating, progress, status, onEditField, onEditMaterial, onEditMachine }) => {
+const PartHeader = React.memo(({ partName, materialName, machine, isCalculating, progress, status, onEditField, openChoice, openedChoice }) => {
     const { t } = useTranslation();
     const isReady = !isCalculating && status?.type === "ok";
-    const nameSx = { fontSize: "0.8rem", fontWeight: 600, cursor: "pointer", minWidth: 0, [NARROW_HEADER]: { lineHeight: 1.3 } };
-    const captionSx = { fontSize: "0.75rem", fontWeight: 400, color: "text.secondary", mr: 0.5, [NARROW_HEADER]: { display: "block", fontSize: "0.7rem", lineHeight: 1.2 } };
     return (
         <Box sx={{ containerType: "inline-size", flexShrink: 0 }}>
-            <Box className="bend-preview-header" sx={{ px: 1.5, py: 0.75, display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 2, borderBottom: "1px solid", borderColor: "divider" }}>
+            <Box className="bend-preview-header" sx={{ px: 1.5, py: 0.75, display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 3, borderBottom: "1px solid", borderColor: "divider" }}>
                 <Typography noWrap title={partName} onClick={() => onEditField("name")} sx={{ fontSize: "0.95rem", fontWeight: 700, cursor: "pointer", flexShrink: 1, minWidth: 0, [NARROW_HEADER]: { flex: 1 } }}>
                     {partName || t("part.untitled")}
                 </Typography>
-                <Box sx={{ display: "flex", alignItems: "baseline", columnGap: 2, minWidth: 0, [NARROW_HEADER]: { order: 1, width: "100%", mt: 0.25 } }}>
-                    <Typography noWrap title={materialName} onClick={onEditMaterial} sx={nameSx}>
-                        <Box component="span" sx={captionSx}>{t("material.title")}</Box>{materialName || "—"}
-                    </Typography>
-                    <Typography noWrap title={machine?.name} onClick={onEditMachine} sx={nameSx}>
-                        <Box component="span" sx={captionSx}>{t("machine.title")}</Box>{machine?.name || "—"}
-                    </Typography>
-                    {isNum(machine?.rTool) && (
-                        <Typography className="print-only" noWrap sx={{ ...NUMERIC_SX, fontSize: "0.75rem", color: "text.secondary" }}>
-                            {t("profile.toolRadius", { r: machine.rTool, k: machine.kFactor ?? "—" })}
-                        </Typography>
-                    )}
+                <Box sx={{ display: "flex", alignItems: "center", columnGap: 3, minWidth: 0, [NARROW_HEADER]: { order: 1, width: "100%", mt: 0.25, columnGap: 1 } }}>
+                    <Figure isName label={t("material.title")} value={materialName || "—"} title={materialName} isOpen={openedChoice === "material"} onClick={openChoice("material")} />
+                    <Figure isName label={t("machine.title")} value={machine?.name || "—"} title={machine?.name} isOpen={openedChoice === "machine"} onClick={openChoice("machine")} />
+                    {isNum(machine?.rTool) && <Figure className="print-only" label={`${t("machine.toolRadius")}, ${t("units.mm")}`} value={formatNumber(machine.rTool)} />}
+                    {isNum(machine?.kFactor) && <Figure className="print-only" label={t("machine.kFactor")} value={formatNumber(machine.kFactor)} />}
                 </Box>
                 <Box sx={{ ml: "auto", flexShrink: 0 }}>
                     <Box className={isReady ? "no-print" : undefined}><StatusBadge isCalculating={isCalculating} progress={progress} status={status} /></Box>
@@ -692,7 +685,7 @@ function pressedField(drawing, { clientX, clientY, nativeEvent }) {
     return field;
 }
 
-const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulation, rotationPreview, onHeatingTimeChange, activeField, onEditField, onEditMaterial, onEditMachine, drawingRef, isDrawingSticky, blankBar, editor, simulationBar, simulationSettingsButton, tools }) => {
+const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulation, rotationPreview, onHeatingTimeChange, activeField, onEditField, openChoice, openedChoice, drawingRef, isDrawingSticky, blankBar, editor, simulationBar, simulationSettingsButton, tools }) => {
     const { t } = useTranslation();
     const theme = useTheme();
     const containerRef = useRef(null);
@@ -914,8 +907,8 @@ const BendingPreview = ({ profile, geometry, bendSetups, onSelectBend, simulatio
                 progress={progress}
                 status={status}
                 onEditField={onEditField}
-                onEditMaterial={onEditMaterial}
-                onEditMachine={onEditMachine}
+                openChoice={openChoice}
+                openedChoice={openedChoice}
             />
 
             {/* Чертёж на фоне масштабной сетки, под ним — размер заготовки; на узком экране там же раскрывается ввод.

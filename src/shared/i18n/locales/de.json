@@ -590,6 +590,7 @@
     "equilibrium": "▲ Nahe am Gleichgewicht: 1 K ≈ {{s}} s Heizzeit"
   },
   "library": {
+    "properties": "Eigenschaften…",
     "choose": "{{label}} auswählen",
     "copyAsNew": "Als neu kopieren",
     "sameAsTopHeater": "Wie oberer Heizkörper",
